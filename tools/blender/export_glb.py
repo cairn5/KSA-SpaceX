@@ -50,6 +50,39 @@ def is_marker(name):
 collections = sorted((c for c in bpy.data.collections
                       if c.name == ATLAS or c.name.startswith(STEM + "_Prefab_")), key=lambda c: c.name)
 atlas_shapes = set()
+
+# Bake: most shapes are built by modifiers (geometry nodes), and the glTF exporter names a mesh made
+# by geometry nodes "Mesh". So every modified object gets its evaluated shape as a plain mesh under
+# its own mesh's name; prefab objects that show an atlas subpart share that subpart's bake. Driven
+# transforms (flap boxes, aft hard points) are fixed where they are first: their drivers read
+# modifier inputs. None of this is saved.
+exported = [o for c in collections for o in c.all_objects]
+depsgraph = bpy.context.evaluated_depsgraph_get()
+for o in exported:
+    if o.animation_data and o.animation_data.drivers:
+        basis = o.matrix_basis.copy()
+        o.animation_data_clear()
+        o.matrix_basis = basis
+baked = {}
+plan = []
+for o in sorted(exported, key=lambda o: (o.users_collection[0].name != ATLAS, o.name)):
+    if o.type == 'MESH' and o.modifiers:
+        key = o.data.name
+        if key not in baked:
+            mesh = bpy.data.meshes.new_from_object(o.evaluated_get(depsgraph))
+            # A UV map made by geometry nodes may not be the active one, and without an active UV
+            # map the exporter quietly leaves out the tangents.
+            uv_map = mesh.uv_layers.get("UVMap")
+            if uv_map is not None:
+                mesh.uv_layers.active = uv_map
+                uv_map.active_render = True
+            baked[key] = mesh
+        plan.append((o, key))
+for o, key in plan:
+    o.modifiers.clear()
+    o.data = baked[key]
+for key, mesh in baked.items():
+    claim(bpy.data.meshes, mesh, key)
 for coll in collections:
     atlas = coll.name == ATLAS
     objects = list(coll.all_objects)
@@ -77,10 +110,12 @@ for coll in collections:
 
     if atlas:
         names = {o.name for o in coll.all_objects}
+        depsgraph = bpy.context.evaluated_depsgraph_get()
         for o in list(coll.all_objects):
             if o.type == 'MESH' and not o.name.startswith("_") and not o.name.endswith("_VM") \
                     and o.name + "_VM" not in names:
-                view = bpy.data.objects.new(o.name + "_VM", o.data.copy())
+                # The shape as it shows, modifiers and all (most subparts are built by them).
+                view = bpy.data.objects.new(o.name + "_VM", bpy.data.meshes.new_from_object(o.evaluated_get(depsgraph)))
                 claim(bpy.data.objects, view, o.name + "_VM")
                 claim(bpy.data.meshes, view.data, o.name + "_VM")
                 view.matrix_world = o.matrix_world

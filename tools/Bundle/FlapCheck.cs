@@ -130,8 +130,8 @@ internal static class FlapCheck
         return failures;
     }
 
-    /// <summary>The aft flap's trailing edge behind its hinge, m: the planform's c_te for a 10 m root and 6 m tip chord (make_model.py).</summary>
-    private const double AftTrailingEdgeOffset = (10.0 * 10.0 + 10.0 * 6.0 + 6.0 * 6.0) / (3.0 * (10.0 + 6.0));
+    /// <summary>The aft flap's trailing edge behind its hinge, m: the planform's c_te for a 13 m root and 10 m tip chord (the aft flaps' "KSA Flap" inputs in model/KSAStarship.blend).</summary>
+    private const double AftTrailingEdgeOffset = (13.0 * 13.0 + 13.0 * 10.0 + 10.0 * 10.0) / (3.0 * (13.0 + 10.0));
 
     private readonly record struct Box(double3 Centre, double3 Size, double3 X, double3 Y, double3 Z);
 

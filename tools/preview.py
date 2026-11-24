@@ -24,14 +24,14 @@ def load(path):
         a = j["accessors"][i]; v = j["bufferViews"][a["bufferView"]]
         dt = {5126: np.float32, 5123: np.uint16, 5125: np.uint32}[a["componentType"]]
         n = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[a["type"]]
-        arr = np.frombuffer(blob, dt, a["count"] * n, v["byteOffset"])
+        arr = np.frombuffer(blob, dt, a["count"] * n, v.get("byteOffset", 0) + a.get("byteOffset", 0))
         return arr.reshape(a["count"], n) if n > 1 else arr
 
     out = {}
     for m in j["meshes"]:
         p = m["primitives"][0]
         out[m["name"]] = (acc(p["attributes"]["POSITION"]).astype(float), acc(p["indices"]).reshape(-1, 3),
-                          acc(p["attributes"]["TEXCOORD_0"]))
+                          acc(p["attributes"]["TEXCOORD_0"]) if "TEXCOORD_0" in p["attributes"] else None)
     return out, j
 
 
