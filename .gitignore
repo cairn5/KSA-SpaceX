@@ -1,0 +1,6 @@
+bin/
+obj/
+
+# Blender autosave backups
+*.blend1
+*.blend2

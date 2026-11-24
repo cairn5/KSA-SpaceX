@@ -1,0 +1,524 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  KSAStarship game data, by hand: what each part is, beyond the shapes KSAStarshipAssets.xml (written
+  by tools/Bundle from model/source) gives it. Patches those parts, the way stock *GameData.xml files
+  patch their *Assets.xml. KSAStarshipRcsWiring.xml (also written by tools/Bundle) wires each RCS
+  thruster to its part's RcsTank.
+
+  A 9 m, 50 m ship for AFC testing:
+   - Nose (17 m): flight computer (control, avionics, battery), methalox header tank, forward RCS.
+   - Body (33 m): one barrel to the base. The methalox tank above, the skirt below with the thrust
+     puck and six internal engine mounts up inside it, aft RCS.
+   - Raptor (sea level, gimbals 15 deg) and Raptor Vacuum (fixed): separate parts, each its own
+     engine controller, so each is lit, throttled and shut down on its own.
+   - Port and starboard aft and forward flaps that KSAero flies.
+   - Optional 10 m stretch tank between nose and body.
+  The belly, tiled, is +Z: KSA's helm (the nose's frame) is X forward, Y right, Z down, and the
+  navball draws helm -Z at its top, so flown belly down the navball shows sky up; AFC's orbital
+  entry also takes a craft's own belly as +Z. The ship's mirror plane is the one through belly and
+  back (XZ); with the belly down and the nose forward, starboard is +Y and port -Y.
+
+  One propellant system. Both tanks hold methalox at 3.6 and serve the Engine and Thruster roles.
+  The Raptors draw from the main tank through the mounts, and from the header through the nose's
+  bottom connector, as the real headers feed the landing burn. The RCS is hot-gas thrusters burning
+  the same methalox at 3.6 from the same tanks, so there is no separate RCS propellant and the
+  tanks keep their ratio. Every thruster, nose and body, draws on the main tank first and the header
+  last, so the header is kept for the landing burn (KSAStarshipRcsWiring.xml). Propellant is set
+  per vehicle in the editor, as for stock tanks.
+
+  Engine numbers are Raptor 2-like: methalox at 3.6, 300 bar. tools/engine_estimate.py puts them at
+  about 2.07 MN / 325 s at sea level and the vacuum engine at 2.71 MN / 361 s in vacuum, from KSA's own
+  reaction tables; the game's figures are the ones to trust.
+
+  Tank radii are true. Stock tanks give OuterRadius as twice their true radius (four times the
+  volume); these don't, so the propellant mass is the real ship's: about 1,400 t in the body
+  and 14 t in the header.
+-->
+<Assets>
+
+  <!-- ===== Nose: flight computer, forward RCS ===== -->
+  <Part Id="KSAStarship_Prefab_NoseA" Modify="Patch" DisplayName="Starship Nose">
+    <EditorTags Modify="Extend">
+      <EditorTag Ref="Capsules" />
+    </EditorTags>
+    <Diameters Modify="Extend">
+      <Diameter M="9" />
+    </Diameters>
+    <!-- The stock large probe core's components, so the ship needs no separate core. The battery
+         is a thousand times the core's (10 MJ against 10 kJ): the core's 12 W draw would drain the
+         stock one in 14 minutes, this one lasts about ten days. -->
+    <Components Modify="Extend">
+      <Control />
+      <Battery>
+        <MaximumCapacity J="10000000" />
+      </Battery>
+      <PowerConsumer PowerSwitch="true" HasStatusLight="true">
+        <Consumed W="12" />
+      </PowerConsumer>
+      <Avionics ToleranceGy="1000" UpsetDoseMSv="900" />
+      <RadiationShield Key="AvionicsBox" HullGPerCm2="1" />
+      <!-- Header tank: a 1.6 m steel sphere, about 17 m3 of methalox (about 14 t), for the
+           landing burn and the forward RCS. -->
+      <Tank Key="HeaderTank">
+        <SphericalTank>
+          <LocationAsmb X="6" />
+          <Material Ref="Steel.304L" Phase="Solid" />
+          <OuterRadius M="1.6" />
+          <WallThickness Mm="6" />
+          <RoleAffinity>Engine Thruster</RoleAffinity>
+        </SphericalTank>
+      </Tank>
+    </Components>
+    <Connectors Modify="Extend">
+      <Connector Key="_connectorBottom" Modify="Patch">
+        <Capabilities>BulkFluid</Capabilities>
+      </Connector>
+    </Connectors>
+    <InertMasses Modify="Extend">
+      <!-- 8 mm of steel stands in for skin, tiles, header tanks and flap actuators: about 16 t. -->
+      <HollowOpenOgiveMass>
+        <LocationAsmb X="0" />
+        <Material Ref="Steel.304L" Phase="Solid" />
+        <Height M="17" />
+        <Radius M="4.5" />
+        <WallThickness Mm="8" />
+      </HollowOpenOgiveMass>
+      <!-- The forward RCS clusters' hardware. -->
+      <SolidCylinderMass>
+        <Mass Kg="400" />
+        <LocationAsmb X="9" />
+        <Length M="0.5" />
+        <Radius M="3.5" />
+      </SolidCylinderMass>
+    </InertMasses>
+  </Part>
+
+  <!-- ===== Body: tank, skirt, engine mounts, aft RCS ===== -->
+  <Part Id="KSAStarship_Prefab_BodyA" Modify="Patch" DisplayName="Starship Body">
+    <EditorTags Modify="Extend">
+      <EditorTag Ref="Fuel Tanks" />
+      <EditorTag Ref="NoFaceSnapping" />
+    </EditorTags>
+    <Diameters Modify="Extend">
+      <Diameter M="9" />
+    </Diameters>
+    <Components Modify="Extend">
+      <!-- The methalox tank: the barrel from just above the thrust puck (X = -11.85) to the top
+           (X = +16.5), 28 m. -->
+      <Tank Key="MainTank">
+        <CylindricalTank>
+          <LocationAsmb X="2.5" />
+          <Material Ref="Steel.304L" Phase="Solid" />
+          <Length M="28" />
+          <OuterRadius M="4.5" />
+          <WallThickness Mm="4" />
+          <RoleAffinity>Engine Thruster</RoleAffinity>
+        </CylindricalTank>
+      </Tank>
+    </Components>
+    <!-- Propellant reaches the engines through the mounts, as through a stock tank's internal
+         connectors. The mounts are internal: only parts no bigger than them (the engines) fit. -->
+    <Connectors Modify="Extend">
+      <Connector Key="_connectorTop" Modify="Patch">
+        <Capabilities>BulkFluid</Capabilities>
+      </Connector>
+      <Connector Key="_connectorBottom" Modify="Patch">
+        <Capabilities>BulkFluid</Capabilities>
+      </Connector>
+      <Connector Key="_connectorSeaA" Modify="Patch">
+        <Capabilities>BulkFluid</Capabilities>
+        <Flags>Internal</Flags>
+      </Connector>
+      <Connector Key="_connectorSeaB" Modify="Patch">
+        <Capabilities>BulkFluid</Capabilities>
+        <Flags>Internal</Flags>
+      </Connector>
+      <Connector Key="_connectorSeaC" Modify="Patch">
+        <Capabilities>BulkFluid</Capabilities>
+        <Flags>Internal</Flags>
+      </Connector>
+      <Connector Key="_connectorVacA" Modify="Patch">
+        <Capabilities>BulkFluid</Capabilities>
+        <Flags>Internal</Flags>
+      </Connector>
+      <Connector Key="_connectorVacB" Modify="Patch">
+        <Capabilities>BulkFluid</Capabilities>
+        <Flags>Internal</Flags>
+      </Connector>
+      <Connector Key="_connectorVacC" Modify="Patch">
+        <Capabilities>BulkFluid</Capabilities>
+        <Flags>Internal</Flags>
+      </Connector>
+    </Connectors>
+    <SymmetryGroups Modify="Extend">
+      <SymmetryGroup>
+        <Connectors>
+          <Connector KeyRef="_connectorSeaA" />
+          <Connector KeyRef="_connectorSeaB" />
+          <Connector KeyRef="_connectorSeaC" />
+        </Connectors>
+      </SymmetryGroup>
+      <SymmetryGroup>
+        <Connectors>
+          <Connector KeyRef="_connectorVacA" />
+          <Connector KeyRef="_connectorVacB" />
+          <Connector KeyRef="_connectorVacC" />
+        </Connectors>
+      </SymmetryGroup>
+    </SymmetryGroups>
+    <InertMasses Modify="Extend">
+      <!-- The skirt's barrel below the tank: 4 mm of steel, 4.65 m from the base to the puck. -->
+      <HollowOpenCylinderMass>
+        <LocationAsmb X="-14.175" />
+        <Material Ref="Steel.304L" Phase="Solid" />
+        <Length M="4.65" />
+        <OuterRadius M="4.5" />
+        <WallThickness Mm="4" />
+      </HollowOpenCylinderMass>
+      <!-- Thrust puck and plumbing, just above the engine mounts. -->
+      <SolidCylinderMass>
+        <Mass Kg="6000" />
+        <LocationAsmb X="-11.65" />
+        <Length M="0.4" />
+        <Radius M="4.35" />
+      </SolidCylinderMass>
+      <!-- Heat tiles on the belly half, stringers, and the aft RCS clusters' hardware. -->
+      <SolidCylinderMass>
+        <Mass Kg="12000" />
+        <LocationAsmb X="0" />
+        <Length M="33" />
+        <Radius M="4.5" />
+      </SolidCylinderMass>
+    </InertMasses>
+  </Part>
+
+  <!-- ===== Stretch tank (optional) ===== -->
+  <Part Id="KSAStarship_Prefab_TankShortA" Modify="Patch" DisplayName="Starship Stretch Tank 10 m">
+    <EditorTags Modify="Extend">
+      <EditorTag Ref="Fuel Tanks" />
+    </EditorTags>
+    <Diameters Modify="Extend">
+      <Diameter M="9" />
+    </Diameters>
+    <Components Modify="Extend">
+      <Tank>
+        <CylindricalTank>
+          <Material Ref="Steel.304L" Phase="Solid" />
+          <Length M="10" />
+          <OuterRadius M="4.5" />
+          <WallThickness Mm="4" />
+        </CylindricalTank>
+      </Tank>
+    </Components>
+    <Connectors Modify="Extend">
+      <Connector Key="_connectorTop" Modify="Patch">
+        <Capabilities>BulkFluid</Capabilities>
+      </Connector>
+      <Connector Key="_connectorBottom" Modify="Patch">
+        <Capabilities>BulkFluid</Capabilities>
+      </Connector>
+    </Connectors>
+  </Part>
+
+  <!-- ===== RCS thruster, built into the nose and body =====
+       A hot-gas thruster on the main propellant: it burns methane and LOX at 3.6, the Raptors' mix,
+       from the main tank first and the header last, crossfed through the BulkFluid connectors
+       (KSAStarshipRcsWiring.xml), so every tank keeps its ratio whatever the RCS does and the
+       header is kept for the landing burn. (The first, methane-only gas thruster stripped the methane out
+       of both tanks on the first entry flights, 6-15 t through the RCS, leaving only LOX.) SpaceX
+       planned hot-gas thrusters like these; the flown ships use cold gas on tank gas.
+
+       6 bar, about tank pressure, through a 0.35 m exit at area ratio 6. tools/engine_estimate.py:
+       about 16 kN / 293 s in vacuum and 6.3 kN at sea level, 6.0 kg/s, exiting at 15 kPa. Each
+       thruster is its own thruster controller, like a stock RCS block's.
+
+       The plume: KSA draws a vacuum plume out to FxExitRadius x (exit pressure / 1e-4 Pa)^(1/2
+       gamma), so a high exit pressure or a large drawn exit makes a huge cloud. At 15 kPa and a
+       0.03 m drawn exit it is ~41 m, as a stock RD-4's (~31 m), in the stock RCS flame. -->
+  <SubPart Id="KSAStarship_Subpart_RcsThruster" Modify="Patch">
+    <RocketThrusterControllers Modify="Extend">
+      <RocketThrusterController Key="StarshipRcs">
+        <Rockets>
+          <Rocket KeyRef="Thruster" />
+        </Rockets>
+      </RocketThrusterController>
+    </RocketThrusterControllers>
+    <Rockets Modify="Extend">
+      <Rocket Key="Thruster">
+        <Core KeyRef="Chamber" />
+        <Nozzles>
+          <Nozzle KeyRef="Nozzle" />
+        </Nozzles>
+        <MinimumPulseTime Seconds="0.02" />
+      </Rocket>
+    </Rockets>
+    <RocketCores Modify="Extend">
+      <Combustor Key="Chamber">
+        <FeedsFroms>
+          <FeedsFrom FromParent="true" />
+        </FeedsFroms>
+        <Plumbing>Service</Plumbing>
+        <Reaction Ref="Methalox">
+          <MixtureRatio>3.6</MixtureRatio>
+        </Reaction>
+        <MaxPressure Bar="6" />
+        <ThermalEfficiency Value="0.95" />
+      </Combustor>
+    </RocketCores>
+    <RocketNozzles Modify="Extend">
+      <DeLavalNozzle Key="Nozzle">
+        <ExitDiameter M="0.35" />
+        <!-- Drawn from a small exit, as stock RCS blocks draw theirs (the RD-4: 0.071 m from 0.4 m). -->
+        <FxExitDiameter M="0.03" />
+        <AreaRatio Value="6" />
+        <FlowEfficiency Value="1" />
+        <ExpansionEfficiency Value="0.9" />
+        <ExhaustLocation X="-0.004" Y="0.0" Z="0.0" />
+        <ExhaustDirection X="-1.0" Y="0.0" Z="0.0" />
+        <ReactionPlumes>
+          <ReactionPlume Default="true">
+            <VolumetricExhaust Ref="RCS" />
+          </ReactionPlume>
+        </ReactionPlumes>
+        <SoundEvent Ref="DefaultRcsThruster" Action="On" />
+      </DeLavalNozzle>
+    </RocketNozzles>
+  </SubPart>
+
+  <!-- ===== Raptor (sea level) ===== -->
+  <SubPart Id="KSAStarship_Subpart_RaptorSea" Modify="Patch">
+    <Rockets Modify="Extend">
+      <Rocket Key="Engine">
+        <Core KeyRef="ThrustChamber" />
+        <Nozzles>
+          <Nozzle KeyRef="Nozzle" />
+        </Nozzles>
+        <MinimumThrottle Value="0.4" />
+      </Rocket>
+    </Rockets>
+    <RocketCores Modify="Extend">
+      <Combustor Key="ThrustChamber">
+        <FeedsFroms>
+          <FeedsFrom FromParent="true" />
+        </FeedsFroms>
+        <Reaction Ref="Methalox">
+          <MixtureRatio>3.6</MixtureRatio>
+        </Reaction>
+        <MaxPressure Bar="300" />
+        <ThermalEfficiency Value="1" />
+      </Combustor>
+    </RocketCores>
+    <RocketNozzles Modify="Extend">
+      <DeLavalNozzle Key="Nozzle">
+        <ExitDiameter M="1.3" />
+        <AreaRatio Value="34" />
+        <FlowEfficiency Value="1" />
+        <ExpansionEfficiency Value="1" />
+        <ExhaustLocation X="-3.1" Y="0.0" Z="0.0" />
+        <ExhaustDirection X="-1" Y="0" Z="0" />
+        <ReactionPlumes>
+          <ReactionPlume Default="true">
+            <VolumetricExhaust Ref="EngineAMed" />
+          </ReactionPlume>
+        </ReactionPlumes>
+        <SoundEvent Ref="DefaultEngineSoundBehavior" Action="On" />
+      </DeLavalNozzle>
+    </RocketNozzles>
+  </SubPart>
+
+  <Part Id="KSAStarship_Prefab_RaptorSeaA" Modify="Patch" DisplayName="Raptor">
+    <EditorTags Modify="Extend">
+      <EditorTag Ref="Engines" />
+    </EditorTags>
+    <Diameters Modify="Extend">
+      <Diameter M="1.3" />
+    </Diameters>
+    <RocketEngineControllers Modify="Extend">
+      <RocketEngineController Key="Raptor">
+        <Rockets>
+          <Rocket SubPart="KSAStarship_Subpart_RaptorSea" KeyRef="Engine" />
+        </Rockets>
+      </RocketEngineController>
+    </RocketEngineControllers>
+    <ConsumerFeedWirings Modify="Extend">
+      <ConsumerFeedWiring SubPart="KSAStarship_Subpart_RaptorSea" KeyRef="ThrustChamber">
+        <FeedsFroms>
+          <FeedsFrom>
+            <Connector KeyRef="_connectorTop" />
+          </FeedsFrom>
+        </FeedsFroms>
+      </ConsumerFeedWiring>
+    </ConsumerFeedWirings>
+    <Connectors Modify="Extend">
+      <Connector Key="_connectorTop" Modify="Patch">
+        <Capabilities>BulkFluid</Capabilities>
+      </Connector>
+    </Connectors>
+    <Gimbals Modify="Extend">
+      <Gimbal Key="KSAStarship_Subpart_RaptorSea" Modify="Patch">
+        <MaxAngleY Degrees="15" />
+        <MaxAngleZ Degrees="15" />
+        <ConstrainToCircle Value="true" />
+        <MaxSlewRate DegreesPerSecond="20" />
+      </Gimbal>
+    </Gimbals>
+    <InertMasses Modify="Extend">
+      <SolidCylinderMass>
+        <Mass Kg="1600" />
+        <LocationAsmb X="-0.8" />
+        <Length M="1.6" />
+        <Radius M="0.45" />
+      </SolidCylinderMass>
+    </InertMasses>
+  </Part>
+
+  <!-- ===== Raptor Vacuum (fixed) ===== -->
+  <SubPart Id="KSAStarship_Subpart_RaptorVac" Modify="Patch">
+    <Rockets Modify="Extend">
+      <Rocket Key="Engine">
+        <Core KeyRef="ThrustChamber" />
+        <Nozzles>
+          <Nozzle KeyRef="Nozzle" />
+        </Nozzles>
+        <MinimumThrottle Value="0.4" />
+      </Rocket>
+    </Rockets>
+    <RocketCores Modify="Extend">
+      <Combustor Key="ThrustChamber">
+        <FeedsFroms>
+          <FeedsFrom FromParent="true" />
+        </FeedsFroms>
+        <Reaction Ref="Methalox">
+          <MixtureRatio>3.6</MixtureRatio>
+        </Reaction>
+        <MaxPressure Bar="300" />
+        <ThermalEfficiency Value="1" />
+      </Combustor>
+    </RocketCores>
+    <RocketNozzles Modify="Extend">
+      <DeLavalNozzle Key="Nozzle">
+        <ExitDiameter M="2.3" />
+        <AreaRatio Value="90" />
+        <FlowEfficiency Value="1" />
+        <ExpansionEfficiency Value="1" />
+        <ExhaustLocation X="-4.6" Y="0.0" Z="0.0" />
+        <ExhaustDirection X="-1" Y="0" Z="0" />
+        <ReactionPlumes>
+          <ReactionPlume Default="true">
+            <VolumetricExhaust Ref="EngineALarge" />
+          </ReactionPlume>
+        </ReactionPlumes>
+        <SoundEvent Ref="DefaultEngineSoundBehavior" Action="On" />
+      </DeLavalNozzle>
+    </RocketNozzles>
+  </SubPart>
+
+  <Part Id="KSAStarship_Prefab_RaptorVacA" Modify="Patch" DisplayName="Raptor Vacuum">
+    <EditorTags Modify="Extend">
+      <EditorTag Ref="Engines" />
+    </EditorTags>
+    <Diameters Modify="Extend">
+      <Diameter M="2.3" />
+    </Diameters>
+    <RocketEngineControllers Modify="Extend">
+      <RocketEngineController Key="RaptorVacuum">
+        <Rockets>
+          <Rocket SubPart="KSAStarship_Subpart_RaptorVac" KeyRef="Engine" />
+        </Rockets>
+      </RocketEngineController>
+    </RocketEngineControllers>
+    <ConsumerFeedWirings Modify="Extend">
+      <ConsumerFeedWiring SubPart="KSAStarship_Subpart_RaptorVac" KeyRef="ThrustChamber">
+        <FeedsFroms>
+          <FeedsFrom>
+            <Connector KeyRef="_connectorTop" />
+          </FeedsFrom>
+        </FeedsFroms>
+      </ConsumerFeedWiring>
+    </ConsumerFeedWirings>
+    <Connectors Modify="Extend">
+      <Connector Key="_connectorTop" Modify="Patch">
+        <Capabilities>BulkFluid</Capabilities>
+      </Connector>
+    </Connectors>
+    <InertMasses Modify="Extend">
+      <SolidCylinderMass>
+        <Mass Kg="2000" />
+        <LocationAsmb X="-0.8" />
+        <Length M="1.6" />
+        <Radius M="0.45" />
+      </SolidCylinderMass>
+    </InertMasses>
+  </Part>
+
+  <!-- ===== Flaps, flown by KSAero =====
+       KSAero turns these flaps' subparts (its SurfaceSpecs list them) about the hinge, part Z
+       through the origin, and hands them to AFC's aero controller. Without KSAero they are fixed.
+       Each flap comes as a mirror pair and attaches only at its own hard point: its _connectorRoot
+       (a plain stack connector at the hinge) mates _connectorFlap{Aft,Forward}{Port,Starboard} on
+       the body (aft pair, trailing edges at the base) or the nose (forward pair), which put it on
+       the hinge line, leaning leeward, leading edge forward. Port is -Y (left, belly down and nose
+       forward). The mass sits at the
+       planform's centroid at rest; a box as long in X and Y as the flap reaches along them, and its
+       mean chord along Z. -->
+  <Part Id="KSAStarship_Prefab_FlapAftPortA" Modify="Patch" DisplayName="Starship Aft Flap (Port)">
+    <EditorTags Modify="Extend">
+      <EditorTag Ref="Structural" />
+    </EditorTags>
+    <InertMasses Modify="Extend">
+      <SolidCuboidMass>
+        <Mass Kg="2000" />
+        <LocationAsmb X="-1.90526" Y="1.1" />
+        <LengthX M="4.15692" />
+        <LengthY M="2.4" />
+        <LengthZ M="8" />
+      </SolidCuboidMass>
+    </InertMasses>
+  </Part>
+
+  <Part Id="KSAStarship_Prefab_FlapAftStarboardA" Modify="Patch" DisplayName="Starship Aft Flap (Starboard)">
+    <EditorTags Modify="Extend">
+      <EditorTag Ref="Structural" />
+    </EditorTags>
+    <InertMasses Modify="Extend">
+      <SolidCuboidMass>
+        <Mass Kg="2000" />
+        <LocationAsmb X="-1.90526" Y="1.1" />
+        <LengthX M="4.15692" />
+        <LengthY M="2.4" />
+        <LengthZ M="8" />
+      </SolidCuboidMass>
+    </InertMasses>
+  </Part>
+
+  <Part Id="KSAStarship_Prefab_FlapForwardPortA" Modify="Patch" DisplayName="Starship Forward Flap (Port)">
+    <EditorTags Modify="Extend">
+      <EditorTag Ref="Structural" />
+    </EditorTags>
+    <InertMasses Modify="Extend">
+      <SolidCuboidMass>
+        <Mass Kg="950" />
+        <LocationAsmb X="-1.39406" Y="0.80486" />
+        <LengthX M="3.2909" />
+        <LengthY M="1.9" />
+        <LengthZ M="4.8" />
+      </SolidCuboidMass>
+    </InertMasses>
+  </Part>
+
+  <Part Id="KSAStarship_Prefab_FlapForwardStarboardA" Modify="Patch" DisplayName="Starship Forward Flap (Starboard)">
+    <EditorTags Modify="Extend">
+      <EditorTag Ref="Structural" />
+    </EditorTags>
+    <InertMasses Modify="Extend">
+      <SolidCuboidMass>
+        <Mass Kg="950" />
+        <LocationAsmb X="-1.39406" Y="0.80486" />
+        <LengthX M="3.2909" />
+        <LengthY M="1.9" />
+        <LengthZ M="4.8" />
+      </SolidCuboidMass>
+    </InertMasses>
+  </Part>
+
+</Assets>

@@ -1,0 +1,9 @@
+name = "KSAStarship"
+
+# Part definitions, loaded by the game itself; no DLL. The assets file is written by tools/Bundle from
+# model/source; the game data patches it, so it loads second. The RCS wiring is written by tools/Bundle too.
+assets = [
+    "KSAStarshipAssets.xml",
+    "KSAStarshipGameData.xml",
+    "KSAStarshipRcsWiring.xml",
+]

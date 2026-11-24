@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  KSAStarship's control surfaces, for KSAero: once every mod has loaded, KSAero reads a
+  KSAeroSurfaces.xml from each mod's folder and moves the subparts listed, posing them in stock aero
+  and handing them to AFC's aero controller. Not listed in mod.toml: the game itself does not read
+  it. Without KSAero the flaps are fixed plates.
+
+  The flaps hinge where KSAero's do (part Z through the part origin, folding towards part +Y), are
+  built 60 deg out from tucked, and fold 90 deg at 30 deg/s: the Flap defaults. Each flap subpart
+  carries its own box collider (its flying shape). tools/Bundle's check confirms every flap subpart
+  in KSAStarshipAssets.xml is listed here and lies as KSAero's flaps do.
+-->
+<KSAeroSurfaces>
+  <!-- Aft flaps, port and starboard (mirror images). -->
+  <Flap FoldRangeDeg="90" RestFoldDeg="60" RateDegS="30">
+    <Subpart Id="KSAStarship_Subpart_FlapAftPort" />
+    <Subpart Id="KSAStarship_Subpart_FlapAftStarboard" />
+  </Flap>
+
+  <!-- Forward flaps, port and starboard. -->
+  <Flap FoldRangeDeg="90" RestFoldDeg="60" RateDegS="30">
+    <Subpart Id="KSAStarship_Subpart_FlapForwardPort" />
+    <Subpart Id="KSAStarship_Subpart_FlapForwardStarboard" />
+  </Flap>
+</KSAeroSurfaces>

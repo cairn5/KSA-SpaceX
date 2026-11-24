@@ -1,0 +1,110 @@
+# Writes model/source/*.glb from model/KSAStarship.blend: each collection named KSAStarship_* to the
+# .glb of the same name. tools/Bundle runs it before converting; it doesn't save the .blend.
+#
+#   blender -b model/KSAStarship.blend --python tools/blender/export_glb.py -- <out dir>
+#
+# The converter reads names, and Blender can't give two objects one name, so names are put right
+# here, in this session only:
+#   * a name's Blender suffix (.001) is dropped from connectors, colliders, pivots and atlas objects,
+#     after moving aside whatever else holds the name;
+#   * an atlas subpart's mesh data takes the object's name (the game finds atlas meshes by it), and a
+#     hull collider's mesh data its marker's name (the converter requires it);
+#   * each atlas subpart without its own <id>_VM object gets one, a copy of its shape: the view mesh
+#     the editor picks and attaches to.
+import os
+import re
+import sys
+
+import bpy
+
+STEM = "KSAStarship"
+ATLAS = STEM + "_MeshAtlas"
+
+argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+if not argv:
+    sys.exit("usage: blender -b KSAStarship.blend --python export_glb.py -- <out dir>")
+out_dir = os.path.abspath(argv[0])
+problems = []
+
+
+def base(name):
+    return re.sub(r"\.\d{3}$", "", name)
+
+
+def claim(datablocks, thing, name):
+    """Give thing the exact name, moving aside anything else of that name."""
+    if thing.name == name:
+        return
+    other = datablocks.get(name)
+    if other is not None and other != thing:
+        other.name = name + "~moved"
+    thing.name = name
+    if thing.name != name:
+        problems.append(f"could not name {thing.name} '{name}'")
+
+
+def is_marker(name):
+    return name.startswith(("_connector", "_Col", "_pivot"))
+
+
+collections = sorted((c for c in bpy.data.collections
+                      if c.name == ATLAS or c.name.startswith(STEM + "_Prefab_")), key=lambda c: c.name)
+atlas_shapes = set()
+for coll in collections:
+    atlas = coll.name == ATLAS
+    objects = list(coll.all_objects)
+    seen = set()
+    for o in objects:
+        want = base(o.name)
+        if (atlas and not want.startswith("_")) or is_marker(want):
+            if want in seen:
+                problems.append(f"{coll.name}: two objects named {want}")
+                continue
+            seen.add(want)
+            claim(bpy.data.objects, o, want)
+        if o.type != 'MESH':
+            continue
+        if atlas and not o.name.startswith("_"):
+            if o.data.users > 1 and o.data.name != o.name and base(o.data.name) != o.name:
+                problems.append(f"{coll.name}: {o.name} shares mesh data '{o.data.name}' with another subpart")
+            claim(bpy.data.meshes, o.data, o.name)
+            if not o.name.endswith("_VM"):
+                atlas_shapes.add(o.name)
+        elif o.name.startswith(("_ColPrim_Hull", "_ColMesh")):
+            if o.data.users > 1:
+                o.data = o.data.copy()
+            claim(bpy.data.meshes, o.data, o.name)
+
+    if atlas:
+        names = {o.name for o in coll.all_objects}
+        for o in list(coll.all_objects):
+            if o.type == 'MESH' and not o.name.startswith("_") and not o.name.endswith("_VM") \
+                    and o.name + "_VM" not in names:
+                view = bpy.data.objects.new(o.name + "_VM", o.data.copy())
+                claim(bpy.data.objects, view, o.name + "_VM")
+                claim(bpy.data.meshes, view.data, o.name + "_VM")
+                view.matrix_world = o.matrix_world
+                coll.objects.link(view)
+
+    path = os.path.join(out_dir, coll.name + ".glb")
+    bpy.ops.export_scene.gltf(
+        filepath=path, collection=coll.name, export_format='GLB',
+        export_tangents=True, export_normals=True, export_texcoords=True,
+        export_materials='NONE', export_vertex_color='NONE', export_attributes=False,
+        export_apply=True, export_yup=True, export_extras=False,
+        export_animations=False, export_skins=False, export_morph=False,
+        export_cameras=False, export_lights=False,
+        use_visible=False, use_renderable=False, use_selection=False)
+    print(f"[export] {coll.name}.glb: {len(coll.all_objects)} objects")
+
+# Prefab subparts must be atlas shapes (the converter matches them by mesh data name).
+for coll in collections:
+    if coll.name == ATLAS:
+        continue
+    for o in coll.all_objects:
+        if o.type == 'MESH' and not o.name.startswith("_") and base(o.data.name) not in atlas_shapes:
+            problems.append(f"{coll.name}: {o.name} uses mesh '{o.data.name}', which is no subpart in the atlas")
+
+for p in problems:
+    print("[export] PROBLEM " + p)
+sys.exit(1 if problems else 0)

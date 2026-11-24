@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs KSA's own part converter (KSA.GlbImport.PartAssetBundler, the GlbToXmlUtility that writes
+       the stock *Assets.xml files) over model/source and writes the mod's asset XML, meshes and
+       textures into mod/. No game is launched.
+       Run: dotnet run -project tools/Bundle -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <KsaDir Condition="'$(KsaDir)' == ''">C:\Program Files\Ahwoo\Games\Kitten Space Agency</KsaDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="KSA"><HintPath>$(KsaDir)\KSA.dll</HintPath></Reference>
+    <Reference Include="Brutal.Gltf"><HintPath>$(KsaDir)\Brutal.Gltf.dll</HintPath></Reference>
+    <Reference Include="Brutal.Numerics"><HintPath>$(KsaDir)\Brutal.Numerics.dll</HintPath></Reference>
+    <Reference Include="BepuUtilities"><HintPath>$(KsaDir)\BepuUtilities.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>
