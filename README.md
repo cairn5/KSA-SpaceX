@@ -31,11 +31,19 @@ sea-level engines are the other way round, staggered between them. The mounts ar
 
 **RCS** is integrated as on the real ship: gas thrusters on the main propellant, flush in the skin,
 with no separate RCS system.
-- **Clusters.** There are three in the nose (9 m up it) and three in the body (2.5 m above the
-  base): one on the back centreline and two on the belly side. They're symmetric about the mirror
-  plane and clear of the flaps when they tuck.
-- **Ports.** Each cluster is a low housing set into the skin, tiled or steel to match it, with four
-  flush ports: one firing out from the hull, two round it (roll), one along the ship.
+- **Layout.** 14 single thrusters, no pods; each is a 6 mm flush port, invisible in practice
+  (`RCS thruster …` objects in the .blend, thrust along their local +X). `tools/rcs_check.py` holds
+  the layout and checks it: full 6-DOF for a centre of mass anywhere from x = −2 to +10 m.
+  - Stern, 4: on the base rim at the diagonals, nozzles aft and inward at 45°: forward thrust,
+    pitch and yaw.
+  - Roll, 6: tangential pairs (one firing each way) on the back and belly centrelines forward
+    (x = 13.9 m) and on the back aft, just ahead of the aft flaps (x = −4 m).
+  - Nose, 2: on the back either side of the centreline, nozzles up and forward: push down and back.
+  - Fin fairings, 2: at the forward flaps' leading-edge roots, nozzles down and forward: push up
+    and back.
+  - The old six pods of four ports are kept, unexported, in "Old RCS (not exported)".
+  - It's off-axis by design, so it needs an allocator that solves for the whole wrench (AFC's
+    `KsaRcsTorqueControl`); stock's per-axis RCS cross-couples on it.
 - **Hot gas.** Each port is a methalox combustor burning methane and LOX at 3.6, the Raptors' mix,
   so every tank keeps its ratio. SpaceX planned hot-gas thrusters; the flown ships use cold gas on
   tank gas.
