@@ -32,6 +32,7 @@ from mathutils import Matrix
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import flap_fit  # noqa: E402
+import heat_shield  # noqa: E402
 
 STEM = "KSAStarship"
 ATLAS = STEM + "_MeshAtlas"
@@ -151,6 +152,24 @@ def compile_layout():
                 e.parent = made[o.parent]
                 e.matrix_world = w
 
+    # The heat shield (tools/blender/heat_shield.py: separate objects in the .blend) goes in as a subpart
+    # of the part it covers. Its view mesh is a speck: the editor picks the part by its shell.
+    shield = heat_shield.export_meshes()
+
+    def shield_subpart(sid, mesh, pc):
+        atlas_obj = subpart(sid, lambda: mesh)
+        if sid + "_VM" not in atlas.objects:
+            vm = bpy.data.meshes.new(sid + "_VM")
+            vm.from_pydata([(0, 0, 0), (0.001, 0, 0), (0, 0.001, 0)], [], [(0, 1, 2)])
+            atlas.objects.link(bpy.data.objects.new(sid + "_VM", vm))
+        place(sid, atlas_obj.data, Matrix.Identity(4), pc)
+
+    for pid, root in root_of.items():
+        key = "Body" if pid.endswith("BodyA") else "Nose" if pid.endswith("NoseA") else None
+        if key in shield:
+            shield[key].transform(unit(root.matrix_world).inverted())         # ship -> part frame
+            shield_subpart(f"{STEM}_Subpart_HeatShield{key}", shield[key], prefab(pid))
+
     flaps = {}
     body = next(r for r in roots if r["ksa_part"].endswith("BodyA"))
     mirror = unit(body.matrix_world) @ Matrix.Diagonal((1.0, 1.0, -1.0, 1.0)) @ unit(body.matrix_world).inverted()
@@ -172,7 +191,16 @@ def compile_layout():
         bpy.data.meshes.remove(flat)
         m["hinge_ship_x"] = round(mount.matrix_world.translation.x, 4)
         flaps[kind] = m
+        hs = shield.get(flap.name)                                             # flap's own frame
+        if hs is not None:
+            hs.transform(part["Port"].inverted() @ flap.matrix_world)          # port part frame
         for side in ("Port", "Starboard"):
+            if hs is not None:
+                hs_side = hs if side == "Port" else hs.copy()
+                if side == "Starboard":
+                    hs_side.transform(flap_fit.MIRROR_PART)
+                    hs_side.flip_normals()
+                shield_subpart(f"{STEM}_Subpart_HeatShieldFlap{kind}{side}", hs_side, prefab(f"{P}Flap{kind}{side}A"))
             sid = f"{STEM}_Subpart_Flap{kind}{side}"
             if side == "Port":
                 side_mesh = mesh

@@ -1,0 +1,134 @@
+"""Bake the procedural materials (starship_steel.py's steel on the body, nose and flaps) into the game's
+texture sets: model/textures/KSAStarship_<set>_Diffuse.png (base colour), _PBR.png (R ambient
+occlusion = 1, G roughness, B metallic) and _Normal.png (tangent space, from the material's bump:
+weld grooves, waviness, greeble relief).
+
+Run inside Blender with the ship open (Cycles; uses the GPU when one is set up):
+    ns = {}; exec(open(r"C:/Users/Oliver/Code/KSAStarship/tools/blender/bake_textures.py").read(), ns)
+    ns["bake"](["Body", "Nose"])          # or bake() for every steel set
+
+Each set is baked from copies of the subparts that draw with it, placed where they are on the ship
+(the steel reads its position from the Body root, so a copy must sit where its part does). A
+starboard flap set is baked from the port flap with the starboard material, as its UVs are the
+same. The copies go again afterwards; the .blend is left as it was (not saved).
+"""
+import os
+
+import bpy
+
+STEM = "KSAStarship"
+STEEL_SETS = ("Body", "Nose", "FlapAftPort", "FlapAftStarboard", "FlapForwardPort", "FlapForwardStarboard")
+SIZES = {"Body": 4096, "Nose": 4096}          # raised from 2048 so the greebles survive
+SOURCES = {"Body": "Body shell", "Nose": "Nose shell", "FlapAftPort": "Flap aft", "FlapAftStarboard": "Flap aft",
+           "FlapForwardPort": "Flap forward", "FlapForwardStarboard": "Flap forward"}
+
+
+def _copy(obj, mat):
+    """The evaluated mesh of obj, its Mirror modifiers off, as a new object where obj is, drawing with mat."""
+    mirrors = [m for m in obj.modifiers if m.type == 'MIRROR']
+    for m in mirrors:
+        m.show_viewport = False
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(obj.evaluated_get(dg))
+    for m in mirrors:
+        m.show_viewport = True
+    me.materials.clear(); me.materials.append(mat)
+    for p in me.polygons:
+        p.material_index = 0
+    me.uv_layers.active = me.uv_layers["UVMap"]
+    copy = bpy.data.objects.new(obj.name + " (bake)", me)
+    copy.matrix_world = obj.matrix_world.copy()
+    bpy.context.scene.collection.objects.link(copy)
+    return copy
+
+
+def _image(name, size, colourspace):
+    img = bpy.data.images.new(name, size, size, alpha=False, float_buffer=False)
+    img.colorspace_settings.name = colourspace
+    return img
+
+
+def _bake(obj, mat, img, kind, socket=None):
+    """kind 'EMIT' (socket's colour) or 'NORMAL' (tangent space, the material as it shades)."""
+    nt = mat.node_tree
+    out = next(n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL' and n.is_active_output)
+    was = out.inputs['Surface'].links[0].from_socket if out.inputs['Surface'].is_linked else None
+    temp = []
+    if kind == 'EMIT':
+        emit = nt.nodes.new('ShaderNodeEmission'); temp.append(emit)
+        nt.links.new(socket, emit.inputs['Color'])
+        nt.links.new(emit.outputs[0], out.inputs['Surface'])
+    target = nt.nodes.new('ShaderNodeTexImage'); target.image = img; temp.append(target)
+    for n in nt.nodes:
+        n.select = False
+    target.select = True; nt.nodes.active = target
+    bpy.ops.object.select_all(action='DESELECT')
+    obj.select_set(True); bpy.context.view_layer.objects.active = obj
+    sc = bpy.context.scene
+    sc.render.bake.margin = 16
+    sc.render.bake.use_clear = True
+    if kind == 'NORMAL':
+        sc.render.bake.normal_space = 'TANGENT'
+        bpy.ops.object.bake(type='NORMAL')
+    else:
+        bpy.ops.object.bake(type='EMIT')
+    for n in temp:
+        nt.nodes.remove(n)
+    if was is not None:
+        nt.links.new(was, out.inputs['Surface'])
+
+
+def _pbr_socket(nt, g):
+    """(AO = 1, roughness, metallic) as a colour from the steel group's outputs."""
+    c = nt.nodes.new('ShaderNodeCombineColor')
+    c.inputs[0].default_value = 1.0
+    nt.links.new(g.outputs['Roughness'], c.inputs[1])
+    nt.links.new(g.outputs['Metallic'], c.inputs[2])
+    return c
+
+
+def bake(sets=STEEL_SETS, samples=8):
+    sc = bpy.context.scene
+    keep = (sc.render.engine, sc.cycles.samples, sc.cycles.device, sc.cycles.use_denoising)
+    sc.render.engine = 'CYCLES'; sc.cycles.samples = samples; sc.cycles.use_denoising = False
+    prefs = bpy.context.preferences.addons['cycles'].preferences
+    try:
+        prefs.compute_device_type = 'OPTIX'; prefs.get_devices()
+        sc.cycles.device = 'GPU'
+    except Exception:
+        sc.cycles.device = 'CPU'
+    textures = bpy.path.abspath("//textures")
+    done = []
+    try:
+        for set_name in sets:
+            mat = bpy.data.materials[f"{STEM}_{set_name}"]
+            if set_name in SIZES:
+                mat["ksa_texture_size"] = SIZES[set_name]
+            size = int(mat["ksa_texture_size"])
+            nt = mat.node_tree
+            g = nt.nodes["SS Starship Steel"]
+            sw = nt.nodes["SS switch"]; sw_was = sw.outputs[0].default_value
+            sw.outputs[0].default_value = 1.0                       # bake the procedural, not the old set
+            obj = _copy(bpy.data.objects[SOURCES[set_name]], mat)
+            try:
+                for kind, cs, how, sock in (("Diffuse", 'sRGB', 'EMIT', g.outputs['Base Color']),
+                                            ("PBR", 'Non-Color', 'EMIT', None),
+                                            ("Normal", 'Non-Color', 'NORMAL', None)):
+                    img = _image(f"{STEM}_{set_name}_{kind}_bake", size, cs)
+                    extra = None
+                    if kind == "PBR":
+                        extra = _pbr_socket(nt, g); sock = extra.outputs[0]
+                    _bake(obj, mat, img, how, sock)
+                    if extra is not None:
+                        nt.nodes.remove(extra)
+                    path = os.path.join(textures, f"{STEM}_{set_name}_{kind}.png")
+                    img.filepath_raw = path; img.file_format = 'PNG'; img.save()
+                    bpy.data.images.remove(img)
+                    done.append(os.path.basename(path))
+            finally:
+                me = obj.data
+                bpy.data.objects.remove(obj); bpy.data.meshes.remove(me)
+                sw.outputs[0].default_value = sw_was
+    finally:
+        sc.render.engine, sc.cycles.samples, sc.cycles.device, sc.cycles.use_denoising = keep
+    return done

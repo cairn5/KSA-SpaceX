@@ -169,7 +169,7 @@ def _hex_edge(b, p, a):
     return b.math('DIVIDE', b.math('MAXIMUM', b.math('MAXIMUM', d1, d2), d3), b.math('MULTIPLY', a, c30))
 
 
-def _tile_gaps(b, geo, smear_from, smear_to, rim_per_tile=6):
+def _tile_gaps(b, geo, smear_from, smear_to):
     """Measure the gap round every tile and set its smear. From the middle of each top edge a short ray
     goes out sideways (just under the top face) until it meets a neighbouring tile; the six readings
     are averaged per tile ("tile_gap", up to 3 cm). Smear = how tightly it curves ("tile_R", local
@@ -181,9 +181,18 @@ def _tile_gaps(b, geo, smear_from, smear_to, rim_per_tile=6):
     rim = m2p.outputs['Points']
     pos = b.node('GeometryNodeInputPosition').outputs[0]
     tid = b.named("tile_id")
+    # rim points per tile (6, or more on a subdivided tile), and where each tile's run of them starts
+    cnt = b.node('GeometryNodeAccumulateField', data_type='FLOAT', domain='POINT')
+    b.link(1.0, cnt.inputs['Value']); b.link(tid, cnt.inputs['Group ID'])
+    n_rim = cnt.outputs['Total']
+    eg = b.node('GeometryNodeAccumulateField', data_type='FLOAT', domain='EDGE')        # rim edges before, all
+    b.link(sel, eg.inputs['Value'])
+    et = b.node('GeometryNodeAccumulateField', data_type='FLOAT', domain='EDGE')        # rim edges before, this tile
+    b.link(sel, et.inputs['Value']); b.link(tid, et.inputs['Group ID'])
+    geo = b.store(geo, "rim_first", b.math('SUBTRACT', eg.outputs['Trailing'], et.outputs['Trailing']), domain='EDGE')
     acc = b.node('GeometryNodeAccumulateField', data_type='FLOAT_VECTOR', domain='POINT')
     b.link(pos, acc.inputs['Value']); b.link(tid, acc.inputs['Group ID'])
-    centre = b.vmath('SCALE', acc.outputs['Total'], 1.0 / rim_per_tile)
+    centre = b.vmath('SCALE', acc.outputs['Total'], b.math('DIVIDE', 1.0, n_rim))
     out = b.vmath('NORMALIZE', b.vmath('SUBTRACT', pos, centre))
     n = b.vmath('NORMALIZE', b.named("tile_normal", 'FLOAT_VECTOR'))
     # a point 3 cm out from the edge, just under the top face: covered by a neighbouring tile (seen
@@ -216,9 +225,9 @@ def _tile_gaps(b, geo, smear_from, smear_to, rim_per_tile=6):
     b.link(in_nb, gap.inputs[0]); gap.inputs[2].default_value = reach; b.link(near_gap.outputs[0], gap.inputs[3])
     acc2 = b.node('GeometryNodeAccumulateField', data_type='FLOAT', domain='POINT')
     b.link(gap.outputs[0], acc2.inputs['Value']); b.link(tid, acc2.inputs['Group ID'])
-    rim = b.store(rim, "tgap", b.math('DIVIDE', acc2.outputs['Total'], float(rim_per_tile)))
+    rim = b.store(rim, "tgap", b.math('DIVIDE', acc2.outputs['Total'], n_rim))
     rim = b.store(rim, "egap", gap.outputs[0])
-    tile_gap = b.sample_index(rim, b.named("tgap"), b.math('MULTIPLY', tid, float(rim_per_tile)))
+    tile_gap = b.sample_index(rim, b.named("tgap"), b.math('ROUND', b.named("rim_first")))
     g = b.store(geo, "tile_gap", tile_gap)
     # the gap at each vertex: from the nearest edge middle (a wall's corners take the gap it faces)
     ne = b.node('GeometryNodeSampleNearest', domain='POINT')
@@ -495,6 +504,7 @@ def build_tiles(tile_mat):
     tile = b.store(cyl.outputs['Mesh'], "tile_top", top)
     cp = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
     tile = b.store(tile, "tile_edge", _hex_edge(b, cp, a))
+    tile = b.store(tile, "tile_local", b.xyz(b.math('DIVIDE', cp[0], a), b.math('DIVIDE', cp[1], a), 0.0), data_type='FLOAT_VECTOR')
     sm = b.node('GeometryNodeSetMaterial'); b.link(tile, sm.inputs['Geometry']); sm.inputs['Material'].default_value = tile_mat
     al1 = b.node('FunctionNodeAlignRotationToVector', axis='Z'); b.link(b.named("tile_normal", 'FLOAT_VECTOR'), al1.inputs['Vector'])
     al2 = b.node('FunctionNodeAlignRotationToVector', axis='X', pivot_axis='Z')
@@ -550,6 +560,7 @@ def build_tiles(tile_mat):
     ttile = b.store(ttile, "tip_tile", 1.0)
     tq = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
     ttile = b.store(ttile, "tile_edge", _hex_edge(b, tq, at))
+    ttile = b.store(ttile, "tile_local", b.xyz(b.math('DIVIDE', tq[0], at), b.math('DIVIDE', tq[1], at), 0.0), data_type='FLOAT_VECTOR')
     tsm = b.node('GeometryNodeSetMaterial'); b.link(ttile, tsm.inputs['Geometry']); tsm.inputs['Material'].default_value = tile_mat
     tinst = b.node('GeometryNodeInstanceOnPoints')
     tip_pts = _tile_id(b, tdk.outputs[0], n_rows.outputs['Point Count'])
@@ -965,7 +976,10 @@ def _proximity(b, target, pos, element):
 
 def _nearest_normal(b, mesh, pos):
     n = b.node('GeometryNodeSampleNearestSurface', data_type='FLOAT_VECTOR')
-    b.link(mesh, n.inputs['Mesh']); b.link(b.node('GeometryNodeInputNormal').outputs[0], n.inputs['Value'])
+    # the face's own normal: smoothed corner normals blend across the big flat faces into the bevel
+    fn = b.node('GeometryNodeFieldOnDomain', data_type='FLOAT_VECTOR', domain='FACE')
+    b.link(b.node('GeometryNodeInputNormal').outputs[0], fn.inputs[0])
+    b.link(mesh, n.inputs['Mesh']); b.link(fn.outputs[0], n.inputs['Value'])
     b.link(pos, n.inputs['Sample Position'])
     return n.outputs['Value']
 
@@ -1060,6 +1074,7 @@ def build_flap_tiles(tile_mat):
         ("Grid Origin", 'NodeSocketVector', (0, 0, 0), "Lattice corner (local), clear of the unrolled edge"),
         ("Rows", INT, 30, ""), ("Columns", INT, 60, ""),
         ("Missing Tiles", FLT, 0.0, ""),
+        ("Subdivide Below Radius", FLT, 1.0, "Tiles curving tighter than this (round the edges) are subdivided to bend smoothly, m"),
         ("Smear From Radius", FLT, 2.2, "Mortar smears start where the local radius of curvature drops below this, m"),
         ("Smear To Radius", FLT, 1.0, "Full smearing below this, m"),
     ])
@@ -1111,13 +1126,18 @@ def build_flap_tiles(tile_mat):
     b.link(a, cyl.inputs['Radius']); b.link(G["Tile Thickness"], cyl.inputs['Depth'])
     top = b.cmp('GREATER_THAN', b.sep(b.node('GeometryNodeInputPosition').outputs[0])[2], 0.0)
     tile = b.store(cyl.outputs['Mesh'], "tile_top", top)
-    sub = b.node('GeometryNodeSubdivideMesh'); b.link(tile, sub.inputs['Mesh']); sub.inputs['Level'].default_value = 2
-    tile = sub.outputs[0]                                         # enough vertices to bend round the edge
     cp = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
     tile = b.store(tile, "tile_edge", _hex_edge(b, cp, a))
+    tile = b.store(tile, "tile_local", b.xyz(b.math('DIVIDE', cp[0], a), b.math('DIVIDE', cp[1], a), 0.0), data_type='FLOAT_VECTOR')
     sm = b.node('GeometryNodeSetMaterial'); b.link(tile, sm.inputs['Geometry']); sm.inputs['Material'].default_value = tile_mat
+    sub = b.node('GeometryNodeSubdivideMesh'); b.link(sm.outputs[0], sub.inputs['Mesh']); sub.inputs['Level'].default_value = 1
+    protos = b.node('GeometryNodeGeometryToInstance')
+    # the multi-input lists the last link first: index 0 subdivided, 1 plain
+    b.L.new(sm.outputs[0], protos.inputs[0]); b.L.new(sub.outputs[0], protos.inputs[0])
     inst = b.node('GeometryNodeInstanceOnPoints')                   # flat in the flap plane, corners along X
-    b.link(_tile_id(b, dk.outputs[0]), inst.inputs['Points']); b.link(sm.outputs[0], inst.inputs['Instance'])
+    b.link(_tile_id(b, dk.outputs[0]), inst.inputs['Points']); b.link(protos.outputs[0], inst.inputs['Instance'])
+    inst.inputs['Pick Instance'].default_value = True
+    b.link(b.cmp('GREATER_EQUAL', b.named("tile_R"), G["Subdivide Below Radius"]), inst.inputs['Instance Index'])
     rnd2 = b.node('FunctionNodeRandomValue', data_type='FLOAT')
     g = b.store(inst.outputs[0], "tile_random", rnd2.outputs[0], domain='INSTANCE')
     real = b.node('GeometryNodeRealizeInstances'); b.link(g, real.inputs['Geometry'])
@@ -1131,7 +1151,7 @@ def build_flap_tiles(tile_mat):
     lift = b.math('MULTIPLY_ADD', b.named("tile_top"), G["Tile Thickness"], G["Coating Thickness"])
     spv = b.node('GeometryNodeSetPosition')
     b.link(real.outputs[0], spv.inputs['Geometry']); b.link(b.vmath('ADD', sv, b.vmath('SCALE', nv, lift)), spv.inputs['Position'])
-    gg = _tile_gaps(b, spv.outputs[0], G["Smear From Radius"], G["Smear To Radius"], rim_per_tile=24)
+    gg = _tile_gaps(b, spv.outputs[0], G["Smear From Radius"], G["Smear To Radius"])
     top_face = b.cmp('GREATER_THAN', b.named("tile_top"), 0.999)
     ss = b.node('GeometryNodeSetShadeSmooth', domain='FACE'); b.link(gg, ss.inputs['Mesh']); b.link(top_face, ss.inputs['Selection'])
     sharp = b.boolean('OR', b.cmp('LESS_THAN', b.named("tile_top"), 0.999),
@@ -1239,3 +1259,273 @@ def build_flaps():
         made.append(tiles)
         made.append(_flap_object(f"Heat shield coating ({nm})", cg, coll, flap, dict(vals, Tiles=tiles)))
     return made
+
+
+# ---------------------------------------------------------------------------------------------------
+# Export: the heat shield as subparts of the nose, body and flaps (export_glb.py calls export_meshes).
+#
+# The tiles and under-seal are evaluated, the tiles' bottom faces (never seen) dropped, and the rest
+# split by part: a tile goes with the part its centre is in (nose forward of BODY_TOP_X), the
+# under-seal by face. Every vertex gets a UV into the "HeatShield" texture set: a 16 x 16 atlas of
+# baked tiles (bake_atlas), a column per shade ("tile_random") and a row per smear level ("smear"),
+# each tile's top mapped into its cell by "tile_local"; the under-seal maps into the bottom row, a
+# strip from black under-seal to brown mortar ("mortar"). Tile tops are smooth with sharp rims.
+
+HS_MAT = "KSAStarship_HeatShield"
+HS_SET = "HeatShield"
+CELLS = 16
+SMEAR_ROWS = 14            # rows 0..13 for the tiles; row 15 is the under-seal strip
+BODY_TOP_X = 16.5          # ship X of the body/nose joint
+
+
+def hs_material():
+    m = bpy.data.materials.get(HS_MAT) or bpy.data.materials.new(HS_MAT)
+    m["ksa_texture_set"] = HS_SET
+    m["ksa_texture_size"] = 2048
+    return m
+
+
+def _arrays(me, names):
+    import numpy as np
+    n = len(me.vertices)
+    co = np.empty(n * 3, np.float32); me.vertices.foreach_get("co", co)
+    out = {"co": co.reshape(n, 3)}
+    for nm in names:
+        a = me.attributes.get(nm)
+        if a is None:
+            out[nm] = None
+            continue
+        if a.data_type == 'FLOAT_VECTOR':
+            v = np.empty(n * 3, np.float32); a.data.foreach_get("vector", v); out[nm] = v.reshape(n, 3)
+        elif a.data_type == 'BOOLEAN':
+            v = np.empty(n, bool); a.data.foreach_get("value", v); out[nm] = v.astype(np.float32)
+        else:
+            v = np.empty(n, np.float32); a.data.foreach_get("value", v); out[nm] = v
+    fl = len(me.polygons)
+    ls = np.empty(fl, np.int32); me.polygons.foreach_get("loop_start", ls)
+    lt = np.empty(fl, np.int32); me.polygons.foreach_get("loop_total", lt)
+    lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get("vertex_index", lv)
+    out.update(ls=ls, lt=lt, lv=lv)
+    return out
+
+
+def _tile_uv(d):
+    import numpy as np
+    col = np.clip((d["tile_random"] * CELLS).astype(int), 0, CELLS - 1)
+    sm = d["smear"] if d["smear"] is not None else np.zeros(len(d["co"]), np.float32)
+    row = np.clip(np.round(sm * (SMEAR_ROWS - 1)).astype(int), 0, SMEAR_ROWS - 1)
+    loc = d["tile_local"]
+    u = (col + 0.5 + loc[:, 0] * 0.48) / CELLS
+    v = (row + 0.5 + loc[:, 1] * 0.48) / CELLS
+    return np.stack([u, v], 1)
+
+
+def _coat_uv(d):
+    import numpy as np
+    m = d["mortar"] if d["mortar"] is not None else np.zeros(len(d["co"]), np.float32)
+    u = 0.03 + 0.94 * np.clip(m, 0.0, 1.0)
+    return np.stack([u, np.full_like(u, (15 + 0.5) / CELLS)], 1)
+
+
+class _Piece:
+    """Faces picked from one source mesh, with per-vertex UVs and flags."""
+    def __init__(self, d, faces, uv, top, rim):
+        self.d, self.faces, self.uv, self.top, self.rim = d, faces, uv, top, rim
+
+
+def _build(name, pieces):
+    """One mesh from several pieces: vertices re-indexed, UVs per loop, smooth faces with sharp rims."""
+    import numpy as np
+    cos, lvs, starts, uvs, sharp_face, vtop, vrim = [], [], [], [], [], [], []
+    v_off = l_off = 0
+    for pc in pieces:
+        d = pc.d
+        ls, lt, lv = d["ls"][pc.faces], d["lt"][pc.faces], d["lv"]
+        if len(ls) == 0:
+            continue
+        rel = np.cumsum(np.concatenate([[0], lt[:-1]]))           # each face's first loop, in the new list
+        idx = np.repeat(ls - rel, lt) + np.arange(lt.sum())       # old loop index for every new loop
+        used, inv = np.unique(lv[idx], return_inverse=True)
+        cos.append(d["co"][used]); uvs.append(pc.uv[used]); vtop.append(pc.top[used]); vrim.append(pc.rim[used])
+        lvs.append(inv + v_off)
+        starts.append(rel + l_off)
+        ft = np.add.reduceat(pc.top[lv[idx]].astype(int), rel)  # top corners per face
+        sharp_face.append(~((ft == 0) | (ft == lt)))              # a tile side: some corners top, some not
+        v_off += len(used); l_off += len(idx)
+    co = np.concatenate(cos); lv = np.concatenate(lvs); st = np.concatenate(starts)
+    me = bpy.data.meshes.new(name)
+    me.vertices.add(len(co)); me.vertices.foreach_set("co", co.astype(np.float32).ravel())
+    me.loops.add(len(lv)); me.loops.foreach_set("vertex_index", lv.astype(np.int32))
+    me.polygons.add(len(st)); me.polygons.foreach_set("loop_start", st.astype(np.int32))
+    me.update(calc_edges=True)
+    uv_all = np.concatenate(uvs)
+    uv = me.uv_layers.new(name="UVMap")
+    uv.data.foreach_set("uv", uv_all[lv].astype(np.float32).ravel())
+    sf = me.attributes.new("sharp_face", 'BOOLEAN', 'FACE'); sf.data.foreach_set("value", np.concatenate(sharp_face))
+    top = np.concatenate(vtop).astype(bool); rim = np.concatenate(vrim).astype(bool)
+    ev = np.empty(len(me.edges) * 2, np.int32); me.edges.foreach_get("vertices", ev); ev = ev.reshape(-1, 2)
+    se = me.attributes.new("sharp_edge", 'BOOLEAN', 'EDGE')
+    se.data.foreach_set("value", top[ev[:, 0]] & top[ev[:, 1]] & rim[ev[:, 0]] & rim[ev[:, 1]])
+    me.materials.append(hs_material())
+    me.update()
+    return me
+
+
+def _evaluated(obj, without_mirror=False):
+    mirrors = [m for m in obj.modifiers if m.type == 'MIRROR'] if without_mirror else []
+    for m in mirrors:
+        m.show_viewport = False
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(obj.evaluated_get(dg))
+    for m in mirrors:
+        m.show_viewport = True
+    return me
+
+
+def _tile_piece(d, select_tiles=None):
+    import numpy as np
+    top = d["tile_top"] > 0.5
+    rim = d["tile_edge"] > 0.99
+    ls, lv = d["ls"], d["lv"]
+    ftop = np.add.reduceat(top[lv].astype(int), ls)
+    keep = ftop > 0                                            # drop the bottom caps
+    if select_tiles is not None:
+        keep &= select_tiles[d["tile_id"][lv[ls]].astype(int)]
+    return _Piece(d, np.nonzero(keep)[0], _tile_uv(d), top, rim)
+
+
+def _coat_piece(d, face_select=None):
+    import numpy as np
+    n = len(d["co"])
+    keep = np.ones(len(d["ls"]), bool) if face_select is None else face_select
+    return _Piece(d, np.nonzero(keep)[0], _coat_uv(d), np.zeros(n, bool), np.zeros(n, bool))
+
+
+TILE_ATTRS = ("tile_top", "tile_edge", "tile_local", "tile_random", "smear", "tile_id")
+
+
+def export_meshes():
+    """{"Body": mesh, "Nose": mesh} in ship (world) coordinates, and {"Flap aft": mesh, ...} in each
+    flap's own coordinates (Mirror off: the port flap's shield)."""
+    import numpy as np
+    out = {}
+    tiles = bpy.data.objects.get("Heat shield tiles")
+    coat = bpy.data.objects.get("Heat shield coating")
+    if tiles is not None and coat is not None:
+        tm = _evaluated(tiles); cm = _evaluated(coat)
+        td = _arrays(tm, TILE_ATTRS); cd = _arrays(cm, ("mortar",))
+        tid = td["tile_id"].astype(int)
+        nt = tid.max() + 1
+        cx = np.bincount(tid, td["co"][:, 0], nt) / np.maximum(np.bincount(tid, None, nt), 1)
+        fc = np.add.reduceat(cd["co"][cd["lv"]][:, 0], cd["ls"]) / cd["lt"]          # coating face centre x
+        for part, tsel, csel in (("Body", cx < BODY_TOP_X, fc < BODY_TOP_X), ("Nose", cx >= BODY_TOP_X, fc >= BODY_TOP_X)):
+            out[part] = _build(f"HeatShield{part}", [_tile_piece(td, tsel), _coat_piece(cd, csel)])
+        bpy.data.meshes.remove(tm); bpy.data.meshes.remove(cm)
+    for flap_name in FLAP_OBJECTS:
+        t = bpy.data.objects.get(f"Heat shield tiles ({flap_name})")
+        c = bpy.data.objects.get(f"Heat shield coating ({flap_name})")
+        if t is None or c is None:
+            continue
+        tm = _evaluated(t, True); cm = _evaluated(c, True)
+        out[flap_name] = _build(f"HeatShield{flap_name}", [_tile_piece(_arrays(tm, TILE_ATTRS)),
+                                                            _coat_piece(_arrays(cm, ("mortar",)))])
+        bpy.data.meshes.remove(tm); bpy.data.meshes.remove(cm)
+    return out
+
+
+def bake_atlas(samples=8):
+    """model/textures/KSAStarship_HeatShield_*.png: 16 x 16 cells, a baked tile in each of rows 0..13
+    (column = shade, row = smear level, the tile material as it shades), row 15 the under-seal strip."""
+    import os
+    import numpy as np
+    size = 2048
+    a = 0.135
+    verts, faces, uv, rnd, smear, edge = [], [], [], [], [], []
+    for row in range(SMEAR_ROWS):
+        for col in range(CELLS):
+            cx, cy = col * 1.0, row * 1.0                        # spread out: the smear noise is positional
+            c0 = len(verts)
+            verts.append((cx, cy, 0.0)); uv.append(((col + 0.5) / CELLS, (row + 0.5) / CELLS)); edge.append(0.0)
+            for k in range(6):
+                ang = math.radians(60 * k)
+                lx, ly = math.cos(ang), math.sin(ang)
+                verts.append((cx + a * lx, cy + a * ly, 0.0))
+                uv.append(((col + 0.5 + lx * 0.48) / CELLS, (row + 0.5 + ly * 0.48) / CELLS)); edge.append(1.0)
+            for k in range(6):
+                faces.append((c0, c0 + 1 + k, c0 + 1 + (k + 1) % 6))
+            rnd += [(col + 0.5) / CELLS] * 7
+            smear += [row / (SMEAR_ROWS - 1)] * 7
+    me = bpy.data.meshes.new("_hs_atlas_bake")
+    me.from_pydata(verts, [], faces)
+    uvl = me.uv_layers.new(name="UVMap")
+    for li, l in enumerate(me.loops):
+        uvl.data[li].uv = uv[l.vertex_index]
+    for nm, vals in (("tile_random", rnd), ("smear", smear), ("tile_edge", edge)):
+        at = me.attributes.new(nm, 'FLOAT', 'POINT'); at.data.foreach_set("value", vals)
+    mat = bpy.data.materials["KSAStarship_HeatTile"]
+    me.materials.append(mat)
+    obj = bpy.data.objects.new("_hs_atlas_bake", me)
+    bpy.context.scene.collection.objects.link(obj)
+    sc = bpy.context.scene
+    keep = (sc.render.engine, sc.cycles.samples, sc.cycles.device)
+    sc.render.engine = 'CYCLES'; sc.cycles.samples = samples
+    try:
+        prefs = bpy.context.preferences.addons['cycles'].preferences
+        prefs.compute_device_type = 'OPTIX'; prefs.get_devices(); sc.cycles.device = 'GPU'
+    except Exception:
+        sc.cycles.device = 'CPU'
+    nt = mat.node_tree
+    bs = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+    out = next(n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL')
+    surf = out.inputs['Surface'].links[0].from_socket
+    base = bs.inputs['Base Color'].links[0].from_socket
+    rough = bs.inputs['Roughness'].links[0].from_socket
+    textures = bpy.path.abspath("//textures")
+    results = {}
+    try:
+        for kind, cs, sock in (("Diffuse", 'sRGB', base), ("PBR", 'Non-Color', rough)):
+            img = bpy.data.images.new(f"_hs_{kind}", size, size, alpha=False)
+            img.colorspace_settings.name = cs
+            emit = nt.nodes.new('ShaderNodeEmission')
+            extra = None
+            if kind == "PBR":                                   # AO 1, roughness, metal 0
+                extra = nt.nodes.new('ShaderNodeCombineColor'); extra.inputs[0].default_value = 1.0
+                nt.links.new(sock, extra.inputs[1]); extra.inputs[2].default_value = 0.0
+                sock = extra.outputs[0]
+            nt.links.new(sock, emit.inputs['Color']); nt.links.new(emit.outputs[0], out.inputs['Surface'])
+            tex = nt.nodes.new('ShaderNodeTexImage'); tex.image = img
+            for n in nt.nodes:
+                n.select = False
+            tex.select = True; nt.nodes.active = tex
+            bpy.ops.object.select_all(action='DESELECT'); obj.select_set(True); bpy.context.view_layer.objects.active = obj
+            sc.render.bake.margin = 8; sc.render.bake.use_clear = True
+            bpy.ops.object.bake(type='EMIT')
+            for n in (emit, tex) + ((extra,) if extra else ()):
+                nt.nodes.remove(n)
+            nt.links.new(surf, out.inputs['Surface'])
+            # the under-seal strip in row 15: black under-seal (u 0.03) to brown mortar (u 0.97)
+            px = np.array(img.pixels[:], np.float32).reshape(size, size, 4)
+            y0, y1 = int(15 / CELLS * size), int(16 / CELLS * size)
+            t = np.clip((np.arange(size) / size - 0.03) / 0.94, 0, 1)[None, :, None]
+            if kind == "Diffuse":
+                lin0, lin1 = np.array([0.012, 0.012, 0.012]), np.array([0.16, 0.09, 0.045])
+                col = lin0 + (lin1 - lin0) * t
+                col = np.where(col <= 0.0031308, col * 12.92, 1.055 * np.power(col, 1 / 2.4) - 0.055)   # to sRGB
+            else:
+                col = np.broadcast_to(np.array([1.0, 0.9, 0.0]), (1, size, 3))
+            px[y0:y1, :, :3] = col
+            img.pixels.foreach_set(px.ravel())
+            path = os.path.join(textures, f"KSAStarship_{HS_SET}_{kind}.png")
+            img.filepath_raw = path; img.file_format = 'PNG'; img.save()
+            bpy.data.images.remove(img)
+            results[kind] = path
+        img = bpy.data.images.new("_hs_Normal", size, size, alpha=False)
+        img.colorspace_settings.name = 'Non-Color'
+        img.pixels.foreach_set(np.tile(np.array([0.5, 0.5, 1.0, 1.0], np.float32), size * size))
+        path = os.path.join(textures, f"KSAStarship_{HS_SET}_Normal.png")
+        img.filepath_raw = path; img.file_format = 'PNG'; img.save(); bpy.data.images.remove(img)
+        results["Normal"] = path
+    finally:
+        sc.render.engine, sc.cycles.samples, sc.cycles.device = keep
+        bpy.data.objects.remove(obj); bpy.data.meshes.remove(me)
+    return results
