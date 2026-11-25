@@ -67,6 +67,7 @@ foreach (TextureReference texture in bundle.Assets.OfType<TextureReference>())
 string xml = Path.Combine(mod, "KSAStarshipAssets.xml");
 ToolXml.Write(bundle, xml);
 Console.WriteLine("  writing " + Path.GetRelativePath(repo, xml));
+ConnectorOrder.Apply(xml);          // saved craft link parts by connector index: keep it fixed
 RcsWiring.Write(xml, Path.Combine(mod, "KSAStarshipRcsWiring.xml"));
 
 File.Copy(set.MeshAtlasGlb!.FullName, Path.Combine(mod, "Meshes", set.MeshAtlasGlb.Name), overwrite: true);
