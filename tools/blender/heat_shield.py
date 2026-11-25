@@ -160,7 +160,16 @@ FLT = 'NodeSocketFloat'
 INT = 'NodeSocketInt'
 
 
-def _tile_gaps(b, geo, smear_from, smear_to):
+def _hex_edge(b, p, a):
+    """0 at a tile's centre, 1 anywhere on its rim (hexagon with corners along local X, corner radius a)."""
+    c30, s30 = math.cos(math.radians(30)), 0.5
+    d1 = b.math('ABSOLUTE', b.math('ADD', b.math('MULTIPLY', p[0], c30), b.math('MULTIPLY', p[1], s30)))
+    d2 = b.math('ABSOLUTE', p[1])
+    d3 = b.math('ABSOLUTE', b.math('SUBTRACT', b.math('MULTIPLY', p[1], s30), b.math('MULTIPLY', p[0], c30)))
+    return b.math('DIVIDE', b.math('MAXIMUM', b.math('MAXIMUM', d1, d2), d3), b.math('MULTIPLY', a, c30))
+
+
+def _tile_gaps(b, geo, smear_from, smear_to, rim_per_tile=6):
     """Measure the gap round every tile and set its smear. From the middle of each top edge a short ray
     goes out sideways (just under the top face) until it meets a neighbouring tile; the six readings
     are averaged per tile ("tile_gap", up to 3 cm). Smear = how tightly it curves ("tile_R", local
@@ -174,7 +183,7 @@ def _tile_gaps(b, geo, smear_from, smear_to):
     tid = b.named("tile_id")
     acc = b.node('GeometryNodeAccumulateField', data_type='FLOAT_VECTOR', domain='POINT')
     b.link(pos, acc.inputs['Value']); b.link(tid, acc.inputs['Group ID'])
-    centre = b.vmath('SCALE', acc.outputs['Total'], 1.0 / 6.0)
+    centre = b.vmath('SCALE', acc.outputs['Total'], 1.0 / rim_per_tile)
     out = b.vmath('NORMALIZE', b.vmath('SUBTRACT', pos, centre))
     n = b.vmath('NORMALIZE', b.named("tile_normal", 'FLOAT_VECTOR'))
     # a point 3 cm out from the edge, just under the top face: covered by a neighbouring tile (seen
@@ -207,9 +216,14 @@ def _tile_gaps(b, geo, smear_from, smear_to):
     b.link(in_nb, gap.inputs[0]); gap.inputs[2].default_value = reach; b.link(near_gap.outputs[0], gap.inputs[3])
     acc2 = b.node('GeometryNodeAccumulateField', data_type='FLOAT', domain='POINT')
     b.link(gap.outputs[0], acc2.inputs['Value']); b.link(tid, acc2.inputs['Group ID'])
-    rim = b.store(rim, "tgap", b.math('DIVIDE', acc2.outputs['Total'], 6.0))
-    tile_gap = b.sample_index(rim, b.named("tgap"), b.math('MULTIPLY', tid, 6.0))
+    rim = b.store(rim, "tgap", b.math('DIVIDE', acc2.outputs['Total'], float(rim_per_tile)))
+    rim = b.store(rim, "egap", gap.outputs[0])
+    tile_gap = b.sample_index(rim, b.named("tgap"), b.math('MULTIPLY', tid, float(rim_per_tile)))
     g = b.store(geo, "tile_gap", tile_gap)
+    # the gap at each vertex: from the nearest edge middle (a wall's corners take the gap it faces)
+    ne = b.node('GeometryNodeSampleNearest', domain='POINT')
+    b.link(rim, ne.inputs['Geometry']); b.link(b.node('GeometryNodeInputPosition').outputs[0], ne.inputs['Sample Position'])
+    g = b.store(g, "edge_gap", b.sample_index(rim, b.named("egap"), ne.outputs['Index']))
     curv = b.node('ShaderNodeMapRange', interpolation_type='SMOOTHSTEP')
     b.link(b.named("tile_R"), curv.inputs[0]); b.link(smear_from, curv.inputs[1]); b.link(smear_to, curv.inputs[2])
     gappy = b.node('ShaderNodeMapRange', interpolation_type='SMOOTHSTEP')
@@ -224,8 +238,9 @@ def _tile_id(b, pts, offset=0.0):
 
 
 def _mortar(b, G, tiles_geo):
-    """Mortar where the hull curves tightly AND the tiles above actually have gaps (both read from the
-    nearest tile): 0 = black under-seal, 1 = brown mortar filling the gaps."""
+    """Returns (fill, colour). fill: where it curves tightly the tiles are glued, so the coating rises
+    flush to fill every gap there. colour: how brown, from curvature x the gap next to it (both read
+    from the nearest tile; the gap from its nearest edge): 0 = black under-seal, 1 = brown mortar."""
     def near(name):
         n = b.node('GeometryNodeSampleNearestSurface', data_type='FLOAT')
         b.link(tiles_geo, n.inputs['Mesh']); b.link(b.named(name), n.inputs['Value'])
@@ -234,8 +249,8 @@ def _mortar(b, G, tiles_geo):
     curv = b.node('ShaderNodeMapRange', interpolation_type='SMOOTHSTEP')
     b.link(near("tile_R"), curv.inputs[0]); b.link(G["Mortar From Radius"], curv.inputs[1]); b.link(G["Mortar To Radius"], curv.inputs[2])
     gappy = b.node('ShaderNodeMapRange', interpolation_type='SMOOTHSTEP')
-    b.link(near("tile_gap"), gappy.inputs[0]); b.link(G["Mortar From Gap"], gappy.inputs[1]); b.link(G["Mortar To Gap"], gappy.inputs[2])
-    return b.math('MULTIPLY', curv.outputs[0], gappy.outputs[0])
+    b.link(near("edge_gap"), gappy.inputs[0]); b.link(G["Mortar From Gap"], gappy.inputs[1]); b.link(G["Mortar To Gap"], gappy.inputs[2])
+    return curv.outputs[0], b.math('MULTIPLY', curv.outputs[0], gappy.outputs[0])
 
 
 MORTAR_INPUTS = [
@@ -262,8 +277,7 @@ def build_tiles(tile_mat):
         ("Tip Grid", INT, 56, "Tip grid points per side (enough to span 2 x Tip Radius)"),
         ("Tip Gaps", FLT, 0.14, "Gaps between the tip tiles (mortar shows), growing out from the point: fraction of a tile at Tip Radius"),
         ("Coverage", FLT, 100.0, "Tiled side either side of the belly, degrees (the edges are trimmed to this line)"),
-        ("Wrap From Radius", FLT, 3.2, "Towards the nose the tiles start wrapping further round below this hull radius, m"),
-        ("Wrap To Radius", FLT, 2.6, "... and go right round below this, m"),
+        ("Wrap Radius", FLT, 2.9, "Forward of the ring where the hull radius is this, the tiles go right round (a straight hoop edge on top), m"),
         ("Seam Gap", FLT, 0.004, "Joint between the tip tiles and the side rows, m"),
         ("Smear From Radius", FLT, 2.8, "Mortar smears on the tiles start where the local radius of curvature drops below this, m"),
         ("Smear To Radius", FLT, 1.4, "Full smearing below this local radius of curvature, m"),
@@ -327,12 +341,6 @@ def build_tiles(tile_mat):
     b.link(dl.outputs[0], spx.inputs['Geometry']); b.link(b.xyz(b.named("px"), 0.0, 0.0), spx.inputs['Position'])
     profile_x = spx.outputs[0]
 
-    def cov_at(r):
-        """Half-angle of the tiled side at hull radius r: Coverage, opening to all the way round towards the nose."""
-        n = b.node('ShaderNodeMapRange', interpolation_type='SMOOTHSTEP')
-        b.link(r, n.inputs[0]); b.link(G["Wrap From Radius"], n.inputs[1]); b.link(G["Wrap To Radius"], n.inputs[2])
-        cov = b.math('RADIANS', G["Coverage"])
-        return b.math('MULTIPLY_ADD', n.outputs[0], b.math('SUBTRACT', math.pi, cov), cov)
     stat = b.node('GeometryNodeAttributeStatistic', data_type='FLOAT', domain='POINT')
     b.link(profile, stat.inputs['Geometry']); b.link(b.named("pn"), stat.inputs['Attribute'])
     n_max = stat.outputs['Max']
@@ -343,11 +351,17 @@ def build_tiles(tile_mat):
         b.link(profile, n.inputs['Geometry']); b.link(b.named(name), n.inputs['Attribute']); b.link(sel, n.inputs['Selection'])
         return n.outputs[out]
 
-    wide = b.cmp('GREATER_THAN', b.named("pr"), G["Tip Radius"])
-    x_lo, r_lo = stat_of("px", wide, 'Max'), stat_of("pr", wide, 'Min')
-    x_hi, r_hi = stat_of("px", b.boolean('NOT', wide), 'Min'), stat_of("pr", b.boolean('NOT', wide), 'Max')
-    f = b.math('DIVIDE', b.math('SUBTRACT', r_lo, G["Tip Radius"]), b.math('MAXIMUM', b.math('SUBTRACT', r_lo, r_hi), 1e-6))
-    x_seam = b.math('MULTIPLY_ADD', f, b.math('SUBTRACT', x_hi, x_lo), x_lo)
+    def x_at(radius):
+        """Ship X of the ring where the nose's radius is `radius` (between profile samples)."""
+        wide = b.cmp('GREATER_THAN', b.named("pr"), radius)
+        x_lo, r_lo = stat_of("px", wide, 'Max'), stat_of("pr", wide, 'Min')
+        x_hi, r_hi = stat_of("px", b.boolean('NOT', wide), 'Min'), stat_of("pr", b.boolean('NOT', wide), 'Max')
+        f = b.math('DIVIDE', b.math('SUBTRACT', r_lo, radius), b.math('MAXIMUM', b.math('SUBTRACT', r_lo, r_hi), 1e-6))
+        return b.math('MULTIPLY_ADD', f, b.math('SUBTRACT', x_hi, x_lo), x_lo)
+
+    x_seam = x_at(G["Tip Radius"])
+    x_wrap = x_at(G["Wrap Radius"])                 # the straight hoop edge on top of the nose
+    cov_base = b.math('RADIANS', G["Coverage"])
 
     # --- tile centres: rows along the surface, snug neighbours from the belly line outward ---------
     pts = b.node('GeometryNodePoints'); b.link(b.math('MULTIPLY', G["Rows"], G["Columns"]), pts.inputs['Count'])
@@ -379,7 +393,8 @@ def build_tiles(tile_mat):
     odd = b.math('FLOORED_MODULO', i, 2.0)
     jj = b.math('ADD', b.math('SUBTRACT', j, b.math('FLOOR', b.math('MULTIPLY', G["Columns"], 0.5))), b.math('MULTIPLY', odd, 0.5))
     arc = b.math('MULTIPLY', jj, w)                  # distance round the hull from the belly line
-    cov_row = cov_at(r_row)
+    fwd = b.cmp('GREATER_EQUAL', x_row, x_wrap)       # forward of the hoop: tiles go right round
+    cov_row = b.math('MULTIPLY_ADD', fwd, b.math('SUBTRACT', math.pi, cov_base), cov_base)
     theta = b.math('ADD', BELLY, b.math('DIVIDE', arc, b.math('MAXIMUM', r_row, 0.01)))
     rc, out_dir, _ = b.ray_in(hull, x_row, theta)
     normal = b.outward(rc, out_dir)
@@ -396,8 +411,10 @@ def build_tiles(tile_mat):
     rnd = b.node('FunctionNodeRandomValue', data_type='FLOAT'); rnd.inputs['Seed'].default_value = 7
     half_turn = b.math('MULTIPLY', r_row, math.pi)
     ok = b.boolean('AND', b.cmp('GREATER_EQUAL', arc, b.math('MULTIPLY', half_turn, -1.0)), b.cmp('LESS_THAN', arc, half_turn))
-    ok = b.boolean('AND', ok, b.cmp('LESS_THAN', b.math('ABSOLUTE', dth),
-                                     b.math('ADD', cov_row, b.math('DIVIDE', b.math('MULTIPLY', w, 0.5), b.math('MAXIMUM', r_row, 0.01)))))
+    near_side = b.cmp('LESS_THAN', b.math('ABSOLUTE', dth),
+                      b.math('ADD', cov_row, b.math('DIVIDE', b.math('MULTIPLY', w, 0.5), b.math('MAXIMUM', r_row, 0.01))))
+    near_hoop = b.cmp('GREATER_THAN', x_row, b.math('MULTIPLY_ADD', a_row, -1.2, x_wrap))
+    ok = b.boolean('AND', ok, b.boolean('OR', near_side, near_hoop))
     ok = b.boolean('AND', ok, b.cmp('GREATER_THAN', r_row, b.math('MULTIPLY_ADD', a_row, -0.85, G["Tip Radius"])))
     ok = b.boolean('AND', ok, rc.outputs['Is Hit'])
     ok = b.boolean('AND', ok, b.cmp('GREATER_THAN', sz.outputs['Value'], 0.5))
@@ -408,6 +425,11 @@ def build_tiles(tile_mat):
     g = b.store(g, "tile_stretch", b.math('DIVIDE', w, w0))     # round the hull: exactly fills the closed row
     g = b.store(g, "tile_R", R_row)                              # local radius of curvature
     g = b.store(g, "tile_dth", dth)                              # angle round from the belly line
+    # which edge trims this tile if it crosses one: the hoop (on top) or a side edge, whichever is nearer
+    to_hoop = b.math('SUBTRACT', x_wrap, x_row)
+    to_side = b.math('MULTIPLY', b.math('SUBTRACT', b.math('ABSOLUTE', dth), cov_base), r_row)
+    hoop = b.boolean('OR', fwd, b.boolean('AND', b.cmp('GREATER_THAN', to_side, 0.0), b.cmp('LESS_THAN', to_hoop, to_side)))
+    g = b.store(g, "tile_hoop", hoop)
     sp = b.node('GeometryNodeSetPosition'); b.link(g, sp.inputs['Geometry']); b.link(rc.outputs['Hit Position'], sp.inputs['Position'])
     dk = b.node('GeometryNodeDeleteGeometry', domain='POINT')
     b.link(sp.outputs[0], dk.inputs['Geometry']); b.link(b.boolean('NOT', b.named("keep", 'BOOLEAN')), dk.inputs['Selection'])
@@ -423,8 +445,7 @@ def build_tiles(tile_mat):
     top = b.cmp('GREATER_THAN', b.sep(b.node('GeometryNodeInputPosition').outputs[0])[2], 0.0)
     tile = b.store(cyl.outputs['Mesh'], "tile_top", top)
     cp = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
-    tile = b.store(tile, "tile_edge", b.math('DIVIDE', b.math('SQRT', b.math('ADD', b.math('MULTIPLY', cp[0], cp[0]),
-                                                                       b.math('MULTIPLY', cp[1], cp[1]))), a))
+    tile = b.store(tile, "tile_edge", _hex_edge(b, cp, a))
     sm = b.node('GeometryNodeSetMaterial'); b.link(tile, sm.inputs['Geometry']); sm.inputs['Material'].default_value = tile_mat
     al1 = b.node('FunctionNodeAlignRotationToVector', axis='Z'); b.link(b.named("tile_normal", 'FLOAT_VECTOR'), al1.inputs['Vector'])
     al2 = b.node('FunctionNodeAlignRotationToVector', axis='X', pivot_axis='Z')
@@ -477,8 +498,7 @@ def build_tiles(tile_mat):
     ttile = b.store(tcyl.outputs['Mesh'], "tile_top", ttop)
     ttile = b.store(ttile, "tip_tile", 1.0)
     tq = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
-    ttile = b.store(ttile, "tile_edge", b.math('DIVIDE', b.math('SQRT', b.math('ADD', b.math('MULTIPLY', tq[0], tq[0]),
-                                                                           b.math('MULTIPLY', tq[1], tq[1]))), at))
+    ttile = b.store(ttile, "tile_edge", _hex_edge(b, tq, at))
     tsm = b.node('GeometryNodeSetMaterial'); b.link(ttile, tsm.inputs['Geometry']); tsm.inputs['Material'].default_value = tile_mat
     tinst = b.node('GeometryNodeInstanceOnPoints')
     tip_pts = _tile_id(b, tdk.outputs[0], n_rows.outputs['Point Count'])
@@ -498,16 +518,17 @@ def build_tiles(tile_mat):
     rel = b.math('SUBTRACT', b.math('FLOORED_MODULO', b.math('ADD', b.math('SUBTRACT', b.math('ARCTAN2', rp[2], rp[1]),
                                                                            b.math('ADD', BELLY, tdth)), math.pi), 2 * math.pi), math.pi)
     vth = b.math('ADD', tdth, rel)
-    nxv = b.node('GeometryNodeSampleNearest', domain='POINT')        # the hull's radius at this vertex's X
-    b.link(profile_x, nxv.inputs['Geometry']); b.link(b.xyz(rp[0], 0.0, 0.0), nxv.inputs['Sample Position'])
-    lim = cov_at(b.sample_index(profile_x, b.named("pr"), nxv.outputs['Index']))
-    over = b.boolean('AND', b.cmp('GREATER_THAN', b.math('ABSOLUTE', vth), lim),
-                     b.cmp('LESS_THAN', lim, math.pi - 1e-3))
-    vth2 = b.math('MULTIPLY', b.math('SIGN', vth), lim)
-    vth2 = b.math('ADD', vth, b.math('MULTIPLY', over, b.math('SUBTRACT', vth2, vth)))
+    # outside the shield: past a side edge and aft of the hoop. Pulled back to whichever edge the tile
+    # belongs to: forward onto the hoop, or round onto the side edge.
+    outside = b.boolean('AND', b.cmp('GREATER_THAN', b.math('ABSOLUTE', vth), cov_base), b.cmp('LESS_THAN', rp[0], x_wrap))
+    is_hoop = b.cmp('GREATER_THAN', b.named("tile_hoop"), 0.5)
+    to_side_v = b.boolean('AND', outside, b.boolean('NOT', is_hoop))
+    to_hoop_v = b.boolean('AND', outside, is_hoop)
+    vth2 = b.math('ADD', vth, b.math('MULTIPLY', to_side_v, b.math('SUBTRACT', b.math('MULTIPLY', b.math('SIGN', vth), cov_base), vth)))
     nth = b.math('ADD', vth2, BELLY)
+    xv = b.math('ADD', rp[0], b.math('MULTIPLY', to_hoop_v, b.math('SUBTRACT', x_wrap, rp[0])))
     rtrim = b.node('GeometryNodeSetPosition'); b.link(real.outputs[0], rtrim.inputs['Geometry'])
-    b.link(b.xyz(b.math('MINIMUM', rp[0], b.math('SUBTRACT', x_seam, half_gap)),
+    b.link(b.xyz(b.math('MINIMUM', xv, b.math('SUBTRACT', x_seam, half_gap)),
                  b.math('MULTIPLY', rr, b.math('COSINE', nth)), b.math('MULTIPLY', rr, b.math('SINE', nth))), rtrim.inputs['Position'])
     tp3 = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
     tr3 = b.math('SQRT', b.math('ADD', b.math('MULTIPLY', tp3[1], tp3[1]), b.math('MULTIPLY', tp3[2], tp3[2])))
@@ -547,8 +568,7 @@ def build_coating(coat_mat):
         ("Tile Thickness", FLT, 0.035, "Keep equal to the tiles' Tile Thickness: mortar fills the gaps up to the tile faces, m"),
         ("Mortar Recess", FLT, 0.001, "Mortar top this far under the tile faces (stops the two surfaces flickering), m"),
         ("Coverage", FLT, 100.0, "Keep equal to the tiles' Coverage, degrees"),
-        ("Wrap From Radius", FLT, 3.2, "Keep equal to the tiles', m"),
-        ("Wrap To Radius", FLT, 2.6, "Keep equal to the tiles', m"),
+        ("Wrap X", FLT, 29.0, "Ship X of the tiles' hoop edge (set by build()), m"),
         ("Underseal Margin", FLT, 0.4, "Under-seal beyond the tiles' edge, m"),
     ])
     b = B(ng)
@@ -559,26 +579,33 @@ def build_coating(coat_mat):
     b.link(zone, dl.inputs['Geometry']); b.link(b.cmp('LESS_THAN', b.named("Underseal"), 0.01), dl.inputs['Selection'])
     q = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
     qr = b.math('SQRT', b.math('ADD', b.math('MULTIPLY', q[1], q[1]), b.math('MULTIPLY', q[2], q[2])))
-    wn = b.node('ShaderNodeMapRange', interpolation_type='SMOOTHSTEP')
-    b.link(qr, wn.inputs[0]); b.link(G["Wrap From Radius"], wn.inputs[1]); b.link(G["Wrap To Radius"], wn.inputs[2])
     cov = b.math('RADIANS', G["Coverage"])
-    lim = b.math('ADD', b.math('MULTIPLY_ADD', wn.outputs[0], b.math('SUBTRACT', math.pi, cov), cov),
-                 b.math('DIVIDE', G["Underseal Margin"], b.math('MAXIMUM', qr, 0.1)))
+    lim = b.math('ADD', cov, b.math('DIVIDE', G["Underseal Margin"], b.math('MAXIMUM', qr, 0.1)))
+    x_edge = b.math('SUBTRACT', G["Wrap X"], G["Underseal Margin"])
     vth = b.math('SUBTRACT', b.math('FLOORED_MODULO', b.math('ADD', b.math('SUBTRACT', b.math('ARCTAN2', q[2], q[1]), BELLY),
                                                              math.pi), 2 * math.pi), math.pi)
-    over = b.boolean('AND', b.cmp('GREATER_THAN', b.math('ABSOLUTE', vth), lim),
-                     b.cmp('LESS_THAN', b.math('ABSOLUTE', vth), b.math('ADD', lim, math.radians(20.0))))
-    over = b.boolean('AND', over, b.cmp('LESS_THAN', lim, math.pi))
-    vth2 = b.math('ADD', vth, b.math('MULTIPLY', over, b.math('SUBTRACT', b.math('MULTIPLY', b.math('SIGN', vth), lim), vth)))
+    past_side = b.math('MULTIPLY', b.math('SUBTRACT', b.math('ABSOLUTE', vth), lim), qr)   # m past the side edge
+    past_hoop = b.math('SUBTRACT', x_edge, q[0])                                         # m aft of the hoop edge
+    outside = b.boolean('AND', b.cmp('GREATER_THAN', past_side, 0.0), b.cmp('GREATER_THAN', past_hoop, 0.0))
+    near = b.cmp('LESS_THAN', b.math('MINIMUM', past_side, past_hoop), 0.6)              # leave painted extras alone
+    outside = b.boolean('AND', outside, near)
+    hoop = b.cmp('LESS_THAN', past_hoop, past_side)
+    to_side = b.boolean('AND', outside, b.boolean('NOT', hoop))
+    to_hoop = b.boolean('AND', outside, hoop)
+    vth2 = b.math('ADD', vth, b.math('MULTIPLY', to_side, b.math('SUBTRACT', b.math('MULTIPLY', b.math('SIGN', vth), lim), vth)))
     nth = b.math('ADD', vth2, BELLY)
+    xq = b.math('ADD', q[0], b.math('MULTIPLY', to_hoop, b.math('SUBTRACT', x_edge, q[0])))
+    moved = b.xyz(xq, b.math('MULTIPLY', qr, b.math('COSINE', nth)), b.math('MULTIPLY', qr, b.math('SINE', nth)))
+    onto, _ = _proximity(b, zone, moved, 'FACES')                                       # back onto the hull
     edge = b.node('GeometryNodeSetPosition'); b.link(dl.outputs[0], edge.inputs['Geometry'])
-    b.link(b.xyz(q[0], b.math('MULTIPLY', qr, b.math('COSINE', nth)), b.math('MULTIPLY', qr, b.math('SINE', nth))), edge.inputs['Position'])
+    b.link(onto, edge.inputs['Position'])
     dl = edge
-    mortar = _mortar(b, G, b.object_geo(G["Tiles"]))
+    fill, mortar = _mortar(b, G, b.object_geo(G["Tiles"]))
     g = b.store(dl.outputs[0], "mortar", mortar)
+    g = b.store(g, "fill", fill)
     sp = b.node('GeometryNodeSetPosition'); b.link(g, sp.inputs['Geometry'])
-    # where it is mortar it fills the gaps right up to the tile faces
-    is_mortar = b.cmp('GREATER_THAN', b.named("mortar"), 0.3)
+    # where the tiles are glued it fills the gaps right up to the tile faces
+    is_mortar = b.cmp('GREATER_THAN', b.named("fill"), 0.3)
     lift = b.math('MULTIPLY_ADD', is_mortar, b.math('SUBTRACT', G["Tile Thickness"], G["Mortar Recess"]), G["Coating Thickness"])
     b.link(b.vmath('SCALE', b.node('GeometryNodeInputNormal').outputs[0], lift), sp.inputs['Offset'])
     sm = b.node('GeometryNodeSetMaterial'); b.link(sp.outputs[0], sm.inputs['Geometry']); sm.inputs['Material'].default_value = coat_mat
@@ -702,14 +729,21 @@ def _collection():
     return coll
 
 
-def make_zone(force=False, step_x=0.12, steps_round=180, coverage_deg=100.0, wrap_from=3.2, wrap_to=2.6,
-              underseal_margin=0.4):
-    """The paint zone: a mesh on the body and nose shells (rings every step_x along the ship,
-    steps_round round it), with "Tiles" and "Underseal" vertex groups. Keeps an existing zone (and
-    its painting) unless force."""
-    old = bpy.data.objects.get(ZONE)
-    if old is not None and not force:
-        return old
+def wrap_x(rows, wrap_radius):
+    """Ship X where the nose's radius drops to wrap_radius (interpolated between rings)."""
+    prev = None
+    for ring in rows:
+        co = ring[0][0]
+        r = math.hypot(co.y, co.z)
+        if prev is not None and prev[1] > wrap_radius >= r:
+            f = (prev[1] - wrap_radius) / max(prev[1] - r, 1e-9)
+            return prev[0] + f * (co.x - prev[0])
+        prev = (co.x, r)
+    return rows[-1][0][0].x
+
+
+def hull_rings(step_x=0.12, steps_round=180):
+    """Rings of points on the body and nose shells, every step_x along the ship."""
     dg = bpy.context.evaluated_depsgraph_get()
     verts, polys, xmax = [], [], -1e9
     for nm in HULL_OBJECTS:
@@ -722,7 +756,6 @@ def make_zone(force=False, step_x=0.12, steps_round=180, coverage_deg=100.0, wra
         polys += [[base + i for i in p.vertices] for p in me.polygons]
         ev.to_mesh_clear()
     bvh = BVHTree.FromPolygons(verts, polys)
-    cov = math.radians(coverage_deg)
     rows, x = [], -16.5 + 1e-3
     while x < xmax:
         ring = []
@@ -737,15 +770,28 @@ def make_zone(force=False, step_x=0.12, steps_round=180, coverage_deg=100.0, wra
             break
         rows.append(ring)
         x += step_x
+    return rows, xmax
+
+
+def make_zone(force=False, step_x=0.12, steps_round=180, coverage_deg=100.0, wrap_radius=2.9,
+              underseal_margin=0.4):
+    """The paint zone: a mesh on the body and nose shells (rings every step_x along the ship,
+    steps_round round it), with "Tiles" and "Underseal" vertex groups. Keeps an existing zone (and
+    its painting) unless force."""
+    old = bpy.data.objects.get(ZONE)
+    if old is not None and not force:
+        return old
+    cov = math.radians(coverage_deg)
+    rows, xmax = hull_rings(step_x, steps_round)
+    x_wrap = wrap_x(rows, wrap_radius)
     mverts, weights = [], []
     for ring in rows:
         for co, th in ring:
             r = math.hypot(co.y, co.z)
-            t = min(max((wrap_from - r) / (wrap_from - wrap_to), 0.0), 1.0)
-            t = t * t * (3 - 2 * t)                         # smoothstep: full wrap towards the tip
-            c = cov + t * (math.pi - cov)
             off = abs((th - BELLY + math.pi) % (2 * math.pi) - math.pi)
-            beyond = max(0.0, off - c) * r                  # metres outside the tiled side
+            side = max(0.0, off - cov) * r                  # metres past the side edge
+            hoop = max(0.0, x_wrap - co.x)                  # metres aft of the hoop edge
+            beyond = min(side, hoop)                        # tiled: inside the side edges or forward of the hoop
             mverts.append(co)
             weights.append((1.0 if beyond <= 0.0 else 0.0, 1.0 if beyond <= underseal_margin else 0.0))
     faces = []
@@ -809,6 +855,14 @@ def build():
     hull = {"Body": bpy.data.objects[HULL_OBJECTS[0]], "Nose": bpy.data.objects[HULL_OBJECTS[1]], "Zone": zone}
     tiles = _object("Heat shield tiles", build_tiles(_tile_material()), coll, hull)
     coat = _object("Heat shield coating", build_coating(_coat_material()), coll, dict(hull, Tiles=tiles))
+    # the coating's hoop edge: where the tiles' Wrap Radius ring is
+    tmod = next(m for m in tiles.modifiers if m.type == 'NODES')
+    wr = next(getattr(tmod.properties.inputs, it.identifier).value for it in tmod.node_group.interface.items_tree
+              if it.item_type == 'SOCKET' and it.in_out == 'INPUT' and it.name == "Wrap Radius")
+    cmod = next(m for m in coat.modifiers if m.type == 'NODES')
+    for it in cmod.node_group.interface.items_tree:
+        if it.item_type == 'SOCKET' and it.in_out == 'INPUT' and it.name == "Wrap X":
+            getattr(cmod.properties.inputs, it.identifier).value = wrap_x(hull_rings(0.03, 8)[0], wr)
     return tiles, coat, zone
 
 
@@ -877,30 +931,50 @@ def _outward_normal(b, G, plan, port, at):
 
 
 def _unroll(b, G, plan, port, q):
-    """Lattice point q (flap plane, z = 0) -> point on the flap: underside inside the planform,
-    round the edge just outside it, back in on the top further out. Returns (surface point,
-    outward normal, signed distance outside the outline, edge length)."""
+    """Lattice point q (flap plane, z = 0) -> point on the flap, as if the flap's skin were unrolled flat
+    across its edge. The edge's cross-section is the real one: bottom face, a quarter round (Bevel
+    Radius), the flat side, another quarter round, the top face. d = how far q lies outside the outline
+    (the flap's outermost extent); the bevel starts curving one bevel radius inside it. Returns
+    (surface point, smooth outward normal, d, edge length)."""
     c, dist = _proximity(b, plan, q, 'EDGES')                        # nearest point on the outline
     _, din = _proximity(b, plan, q, 'FACES')
     inside = b.cmp('LESS_THAN', din, 0.0005)
-    d = b.math('MULTIPLY', dist, b.math('SUBTRACT', 1.0, b.math('MULTIPLY', inside, 2.0)))   # signed, + outside
-    out2 = b.vmath('NORMALIZE', b.vmath('SUBTRACT', q, c))
-    Le, Re = G["Edge Length"], G["Half Thickness"]
-    phi = b.math('MULTIPLY', b.math('DIVIDE', b.math('MAXIMUM', d, 0.0), Le), math.pi)
-    phi = b.math('MINIMUM', phi, math.pi)
-    edge2 = b.vmath('ADD', c, b.vmath('SCALE', out2, b.math('MULTIPLY', Re, b.math('SINE', phi))))
-    top2 = b.vmath('SUBTRACT', c, b.vmath('SCALE', out2, b.math('SUBTRACT', d, Le)))
-    on_edge = b.cmp('GREATER_THAN', d, 0.0)
-    on_top = b.cmp('GREATER_THAN', d, Le)
-    mix1 = b.node('ShaderNodeMix', data_type='VECTOR'); b.link(on_edge, mix1.inputs[0])
-    b.link(q, mix1.inputs[4]); b.link(edge2, mix1.inputs[5])
-    mix2 = b.node('ShaderNodeMix', data_type='VECTOR'); b.link(on_top, mix2.inputs[0])
-    b.link(mix1.outputs[1], mix2.inputs[4]); b.link(top2, mix2.inputs[5])
-    p2 = b.sep(mix2.outputs[1])
-    zt = b.math('SUBTRACT', G["Mid Z"], b.math('MULTIPLY', Re, b.math('COSINE', phi)))
-    target = b.xyz(p2[0], p2[1], zt)
+    sgn = b.math('SUBTRACT', 1.0, b.math('MULTIPLY', inside, 2.0))
+    d = b.math('MULTIPLY', dist, sgn)                                # signed, + outside
+    outv = b.vmath('SCALE', b.vmath('NORMALIZE', b.vmath('SUBTRACT', q, c)), sgn)   # outward, either side
+    rb, Re, Le = G["Bevel Radius"], G["Half Thickness"], G["Edge Length"]
+    zb = b.math('SUBTRACT', G["Mid Z"], Re)
+    zt = b.math('ADD', G["Mid Z"], Re)
+    Lq = b.math('MULTIPLY', rb, math.pi / 2)                         # a quarter round
+    Lf = b.math('MAXIMUM', b.math('SUBTRACT', b.math('MULTIPLY', Re, 2.0), b.math('MULTIPLY', rb, 2.0)), 0.0)
+    s_ = b.math('ADD', d, rb)                                        # distance round from where the bevel starts
+    al = b.math('DIVIDE', b.math('MAXIMUM', s_, 0.0), rb)
+    be = b.math('DIVIDE', b.math('MAXIMUM', b.math('SUBTRACT', s_, b.math('ADD', Lq, Lf)), 0.0), rb)
+    pieces = [  # (u outward from the outline, z, normal u, normal z), last first
+        (b.math('SUBTRACT', b.math('MULTIPLY', rb, -1.0), b.math('SUBTRACT', s_, Le)), zt, 0.0, 1.0),          # top
+        (b.math('MULTIPLY_ADD', rb, b.math('COSINE', be), b.math('MULTIPLY', rb, -1.0)),
+         b.math('ADD', b.math('SUBTRACT', zt, rb), b.math('MULTIPLY', rb, b.math('SINE', be))),
+         b.math('COSINE', be), b.math('SINE', be)),                                                         # upper round
+        (0.0, b.math('ADD', b.math('ADD', zb, rb), b.math('SUBTRACT', s_, Lq)), 1.0, 0.0),                  # flat side
+        (b.math('MULTIPLY_ADD', rb, b.math('SINE', al), b.math('MULTIPLY', rb, -1.0)),
+         b.math('SUBTRACT', b.math('ADD', zb, rb), b.math('MULTIPLY', rb, b.math('COSINE', al))),
+         b.math('SINE', al), b.math('MULTIPLY', b.math('COSINE', al), -1.0)),                               # lower round
+        (d, zb, 0.0, -1.0),                                                                                 # underside
+    ]
+    limits = [None, Le, b.math('ADD', Lq, Lf), Lq, 0.0]
+
+    def choose(k):
+        v = pieces[0][k]
+        for piece, lim in zip(pieces[1:], limits[1:]):
+            m = b.node('ShaderNodeMix', data_type='FLOAT')
+            b.link(b.cmp('LESS_EQUAL', s_, lim), m.inputs[0]); b.link(v, m.inputs[2]); b.link(piece[k], m.inputs[3])
+            v = m.outputs[0]
+        return v
+
+    u, z, nu, nz = choose(0), choose(1), choose(2), choose(3)
+    target = b.vmath('ADD', b.vmath('ADD', c, b.vmath('SCALE', outv, u)), b.xyz(0.0, 0.0, z))
     surf, _ = _proximity(b, port, target, 'FACES')
-    normal = _outward_normal(b, G, plan, port, surf)
+    normal = b.vmath('NORMALIZE', b.vmath('ADD', b.vmath('SCALE', outv, nu), b.xyz(0.0, 0.0, nz)))
     return surf, normal, d, Le
 
 
@@ -911,6 +985,7 @@ FLAP_COMMON = [
     ("Mid Z", FLT, 0.2, "Local Z of the flap's mid-plane"),
     ("Half Thickness", FLT, 0.18, "m"),
     ("Edge Length", FLT, 0.6, "Distance round the edge from underside to top, m"),
+    ("Bevel Radius", FLT, 0.1, "The flap edge's rounding radius, m"),
     ("Wrap Width", FLT, 0.3, "How far the tiles come back in on the top, m"),
     ("Coating Thickness", FLT, 0.004, "m"),
 ]
@@ -963,7 +1038,7 @@ def build_flap_tiles(tile_mat):
 
     kappa = b.math('DIVIDE', b.math('MAXIMUM', turn(t1), turn(t2)), delta)
     g = b.store(g, "tile_R", b.math('DIVIDE', 1.0, b.math('MAXIMUM', kappa, 1e-3)))   # local radius of curvature
-    sp = b.node('GeometryNodeSetPosition'); b.link(g, sp.inputs['Geometry']); b.link(surf, sp.inputs['Position'])
+    sp = b.node('GeometryNodeSetPosition'); b.link(g, sp.inputs['Geometry']); b.link(q, sp.inputs['Position'])   # stays flat
     dk = b.node('GeometryNodeDeleteGeometry', domain='POINT')
     b.link(sp.outputs[0], dk.inputs['Geometry']); b.link(b.boolean('NOT', b.named("keep", 'BOOLEAN')), dk.inputs['Selection'])
     cyl = b.node('GeometryNodeMeshCylinder', fill_type='TRIANGLE_FAN')
@@ -972,27 +1047,32 @@ def build_flap_tiles(tile_mat):
     b.link(a, cyl.inputs['Radius']); b.link(G["Tile Thickness"], cyl.inputs['Depth'])
     top = b.cmp('GREATER_THAN', b.sep(b.node('GeometryNodeInputPosition').outputs[0])[2], 0.0)
     tile = b.store(cyl.outputs['Mesh'], "tile_top", top)
+    sub = b.node('GeometryNodeSubdivideMesh'); b.link(tile, sub.inputs['Mesh']); sub.inputs['Level'].default_value = 2
+    tile = sub.outputs[0]                                         # enough vertices to bend round the edge
     cp = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
-    tile = b.store(tile, "tile_edge", b.math('DIVIDE', b.math('SQRT', b.math('ADD', b.math('MULTIPLY', cp[0], cp[0]),
-                                                                       b.math('MULTIPLY', cp[1], cp[1]))), a))
+    tile = b.store(tile, "tile_edge", _hex_edge(b, cp, a))
     sm = b.node('GeometryNodeSetMaterial'); b.link(tile, sm.inputs['Geometry']); sm.inputs['Material'].default_value = tile_mat
-    al1 = b.node('FunctionNodeAlignRotationToVector', axis='Z'); b.link(b.named("tile_normal", 'FLOAT_VECTOR'), al1.inputs['Vector'])
-    al2 = b.node('FunctionNodeAlignRotationToVector', axis='X', pivot_axis='Z')
-    b.link(al1.outputs[0], al2.inputs['Rotation']); al2.inputs['Vector'].default_value = (1.0, 0.0, 0.0)
-    inst = b.node('GeometryNodeInstanceOnPoints')
+    inst = b.node('GeometryNodeInstanceOnPoints')                   # flat in the flap plane, corners along X
     b.link(_tile_id(b, dk.outputs[0]), inst.inputs['Points']); b.link(sm.outputs[0], inst.inputs['Instance'])
-    b.link(al2.outputs[0], inst.inputs['Rotation'])
     rnd2 = b.node('FunctionNodeRandomValue', data_type='FLOAT')
     g = b.store(inst.outputs[0], "tile_random", rnd2.outputs[0], domain='INSTANCE')
     real = b.node('GeometryNodeRealizeInstances'); b.link(g, real.inputs['Geometry'])
-    # flush: every vertex onto the flap surface, bottom on the coating, top one tile thickness out
-    pv = b.node('GeometryNodeInputPosition').outputs[0]
-    sv, _ = _proximity(b, port, pv, 'FACES')
-    nv = _outward_normal(b, G, plan, port, sv)
+    # fold: every vertex goes through the same unroll as the lattice (like a decal laid over the edge),
+    # then out along its own surface normal: bottom on the coating, top one tile thickness out. Over the
+    # tight edge the tops fan apart; those gaps are where the glued tiles' mortar shows.
+    pv = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
+    sv, nv, _, _ = _unroll(b, G, plan, port, b.xyz(pv[0], pv[1], 0.0))
     lift = b.math('MULTIPLY_ADD', b.named("tile_top"), G["Tile Thickness"], G["Coating Thickness"])
     spv = b.node('GeometryNodeSetPosition')
     b.link(real.outputs[0], spv.inputs['Geometry']); b.link(b.vmath('ADD', sv, b.vmath('SCALE', nv, lift)), spv.inputs['Position'])
-    b.link(_tile_gaps(b, spv.outputs[0], G["Smear From Radius"], G["Smear To Radius"]), go.inputs[0])
+    gg = _tile_gaps(b, spv.outputs[0], G["Smear From Radius"], G["Smear To Radius"], rim_per_tile=24)
+    top_face = b.cmp('GREATER_THAN', b.named("tile_top"), 0.999)
+    ss = b.node('GeometryNodeSetShadeSmooth', domain='FACE'); b.link(gg, ss.inputs['Mesh']); b.link(top_face, ss.inputs['Selection'])
+    sharp = b.boolean('OR', b.cmp('LESS_THAN', b.named("tile_top"), 0.999),
+                      b.boolean('AND', b.cmp('GREATER_THAN', b.named("tile_top"), 0.999), b.cmp('GREATER_THAN', b.named("tile_edge"), 0.999)))
+    ge = b.node('GeometryNodeStoreNamedAttribute', data_type='BOOLEAN', domain='EDGE')
+    b.link(ss.outputs[0], ge.inputs['Geometry']); ge.inputs['Name'].default_value = "sharp_edge"; b.link(sharp, ge.inputs['Value'])
+    b.link(ge.outputs[0], go.inputs[0])
     return ng
 
 
@@ -1027,9 +1107,11 @@ def build_flap_coating(coat_mat):
     b.link(b.named("c_pos", 'FLOAT_VECTOR'), sp.inputs['Position'])
     tiles_local = b.node('GeometryNodeObjectInfo', transform_space='ORIGINAL')
     b.link(G["Tiles"], tiles_local.inputs['Object'])
-    g2 = b.store(sp.outputs[0], "mortar", _mortar(b, G, tiles_local.outputs['Geometry']))
+    fill_f, mortar_f = _mortar(b, G, tiles_local.outputs['Geometry'])
+    g2 = b.store(sp.outputs[0], "mortar", mortar_f)
+    g2 = b.store(g2, "fill", fill_f)
     sp2 = b.node('GeometryNodeSetPosition'); b.link(g2, sp2.inputs['Geometry'])
-    lift_m = b.math('MULTIPLY', b.cmp('GREATER_THAN', b.named("mortar"), 0.3), b.math('SUBTRACT', 0.035, 0.001))
+    lift_m = b.math('MULTIPLY', b.cmp('GREATER_THAN', b.named("fill"), 0.3), b.math('SUBTRACT', 0.035, 0.001))
     b.link(b.vmath('SCALE', b.node('GeometryNodeInputNormal').outputs[0], lift_m), sp2.inputs['Offset'])
     sp = sp2
     sm = b.node('GeometryNodeSetMaterial'); b.link(sp.outputs[0], sm.inputs['Geometry']); sm.inputs['Material'].default_value = coat_mat
@@ -1051,6 +1133,7 @@ def _flap_inputs(flap, tile_radius=0.11, wrap=0.3):
     w, pitch = tile_radius * math.sqrt(3.0), tile_radius * 1.5
     m = Vector((0.05, 0.05, 0.05))
     return {"Keep Min": lo - m, "Keep Max": hi + m, "Mid Z": (lo.z + hi.z) / 2, "Half Thickness": h / 2,
+            "Bevel Radius": max(rb, 1e-3),
             "Edge Length": edge, "Wrap Width": wrap, "Tile Radius": tile_radius,
             "Grid Origin": Vector((lo.x - pad, lo.y - pad, 0.0)),
             "Grid Size": Vector((hi.x - lo.x + 2 * pad, hi.y - lo.y + 2 * pad, 0.0)),
