@@ -13,13 +13,23 @@ towards -Y):
     Weight-paint its vertex groups to say where things go: "Tiles" (> 0.5 gets tiles) and "Underseal"
     (> 0.5 gets the black coating). It starts with the windward side (100 deg either side of the belly)
     tiled, wrapping right round towards the nose tip, and the under-seal 12 cm wider.
-  * "Heat shield tiles": hexagonal tiles laid snugly against their neighbours. Tiles shrink as the
-    hull narrows towards the nose (Shrink From/To Radius, Smallest Tile), so flat tiles still sit
-    close on the tighter curve. Rows are spaced 1.5 a apart (a = that row's tile radius) measured along
-    the hull surface; each row starts at the belly centreline and adds tiles exactly one tile width
-    (sqrt(3) a) apart round the hull, alternate rows offset half a tile so they nest. On the barrel that packs with no gaps; on the tapering nose a hex pattern can't fit
-    everywhere, so seams open towards the sides. Every tile vertex is then pushed onto the hull
-    (bottom on the coating, top one tile thickness out), so the tile faces sit flush with the curve.
+  * "Heat shield tiles": hexagonal tiles, a Tile Gap apart, flush with the hull. Identical flat tiles
+    can only cover a surface that unrolls flat (a cylinder, a true cone); the ogive nose curves both
+    ways, and closed rows round a narrowing hull must drop tiles somewhere. So the tiles are laid out
+    flat in a map of the hull and every tile vertex is carried onto the hull through the same map:
+    neighbours keep their shared edges, with no gaps or overlaps opening anywhere.
+      - Side tiles: the conformal map (u = integral of ds / r along the surface, angle round). It keeps
+        angles, so every tile stays a regular hexagon, its size in proportion to the hull radius: the
+        Tile Radius on the barrel (a whole number of tiles round it, so rows close on top), shrinking
+        steadily up the nose. Rows start at the aft end; each row has a tile on the belly line or
+        straddling it.
+      - The point: where side tiles would get smaller than Smallest Tile, a joint ring (Seam Gap) hands
+        over to a flat grid of the smallest tiles round the point, carried onto the nose by distance
+        from the point along the surface and angle round. Lengths along the hull are kept; round it
+        the tiles narrow towards the joint (about a third, where the hull's circle is smaller than
+        that distance's).
+    Tiles crossing the shield's edges (the sides, the fin band, the hoop on top) are trimmed to them
+    in the map, so the edges are straight lines.
   * "Heat shield coating": the paint zone's under-seal area lifted a few mm, matte black; near the
     nose tip, where tiles must be glued on rather than clipped, it turns to brown mortar and rises
     flush with the tile faces, filling the gaps.
@@ -303,25 +313,20 @@ def build_tiles(tile_mat):
     ng, gi, go = _group("KSA Heat Shield Tiles", FIN_INPUTS + [
         ("Body", OBJ, None, "Body shell"), ("Nose", OBJ, None, "Nose shell"), ("Zone", OBJ, None, "Paint zone"),
         ("Tile Radius", FLT, 0.135, "Hexagon corner radius on the barrel, m (flat to flat = 1.732 x this)"),
-        ("Shrink From Radius", FLT, 4.2, "Tiles start getting smaller where the hull radius drops below this, m"),
-        ("Shrink To Radius", FLT, 0.6, "They reach Smallest Tile here, m (keep above Tip Radius)"),
-        ("Smallest Tile", FLT, 0.35, "Smallest tile, as a fraction of Tile Radius"),
-        ("Band Seam Flatten", FLT, 0.15, "How much the two rows at a band change are flattened along the ship (more: wider seam, no overlaps)"),
-        ("Band Step", FLT, 1.25, "Rows keep the same tile count round in bands (so they nest); the count drops by this ratio band to band"),
+        ("Smallest Tile", FLT, 0.35, "Smallest tile, as a fraction of Tile Radius: up the nose tiles shrink with the hull radius to this, and the point is tiled at this size"),
+        ("Tile Gap", FLT, 0.002, "Gap between neighbouring tiles, m"),
         ("Tile Thickness", FLT, 0.035, "m"),
         ("Coating Thickness", FLT, 0.004, "Tiles sit on the coating, m"),
         ("Missing Tiles", FLT, 0.0, "Fraction of tiles left off (the coating shows)"),
-        ("Tip Radius", FLT, 0.4, "Inside this hull radius (nearly flat) the point is tiled from a flat grid of Smallest Tile tiles, m"),
-        ("Tip Grid", INT, 56, "Tip grid points per side (enough to span 2 x Tip Radius)"),
-        ("Tip Gaps", FLT, 0.14, "Gaps between the tip tiles (mortar shows), growing out from the point: fraction of a tile at Tip Radius"),
+        ("Tip Grid", INT, 80, "Tip grid points per side (enough to span the tiled point: twice its distance along the surface from the joint ring)"),
         ("Coverage", FLT, 95.0, "Tiled side either side of the belly, degrees (the edges are trimmed to this line)"),
         ("Wrap Radius", FLT, 2.9, "Forward of the ring where the hull radius is this, the tiles go right round (a straight hoop edge on top), m"),
-        ("Seam Gap", FLT, 0.004, "Joint between the tip tiles and the side rows, m"),
+        ("Seam Gap", FLT, 0.004, "Joint ring between the side tiles and the point's, m"),
         ("Smear From Radius", FLT, 1.0, "Mortar smears on the tiles start where the local radius of curvature drops below this, m"),
         ("Smear To Radius", FLT, 0.5, "Full smearing below this local radius of curvature, m"),
         ("Start X", FLT, -16.45, "Aft end of the tiled hull (ship X, m)"),
         ("End X", FLT, 34.28, "Nose tip (ship X, m)"),
-        ("Profile Samples", INT, 2500, "Samples of the hull profile, for distances along the surface"),
+        ("Profile Samples", INT, 5000, "Samples of the hull profile, for distances along the surface"),
         ("Rows", INT, 400, "Enough rows to reach the tip"),
         ("Columns", INT, 140, "Enough tiles to go right round the widest row"),
     ])
@@ -346,11 +351,6 @@ def build_tiles(tile_mat):
     acc = b.node('GeometryNodeAccumulateField', data_type='FLOAT', domain='POINT')
     b.link(step, acc.inputs['Value'])
     g = b.store(g, "ps", acc.outputs['Leading'])
-    # tile size here: shrinks as the hull narrows, so flat tiles still sit close on the tighter curve
-    shrink = b.node('ShaderNodeMapRange', interpolation_type='SMOOTHSTEP')
-    b.link(b.named("pr"), shrink.inputs[0]); b.link(G["Shrink From Radius"], shrink.inputs[1])
-    b.link(G["Shrink To Radius"], shrink.inputs[2]); b.link(1.0, shrink.inputs[3]); b.link(G["Smallest Tile"], shrink.inputs[4])
-    g = b.store(g, "pa", b.math('MULTIPLY', a, shrink.outputs[0]))
     # local radius of curvature: the tighter of the hoop and the profile (meridian) curvature
     g = b.store(g, "phitf", prc.outputs['Is Hit'])
     H = 5.0
@@ -366,261 +366,228 @@ def build_tiles(tile_mat):
     k_mer = b.math('DIVIDE', b.math('ABSOLUTE', d2), b.math('POWER', q1, 1.5))
     k_hoop = b.math('DIVIDE', 1.0, b.math('MAXIMUM', b.math('MULTIPLY', r0, b.math('SQRT', q1)), 1e-4))
     g = b.store(g, "pR", b.math('DIVIDE', 1.0, b.math('MAXIMUM', b.math('MAXIMUM', k_mer, k_hoop), 1e-3)))
-    # rows so far: each row takes 1.5 x its own tile radius of surface
-    acc2 = b.node('GeometryNodeAccumulateField', data_type='FLOAT', domain='POINT')
-    b.link(b.math('DIVIDE', step, b.math('MULTIPLY', b.named("pa"), 1.5)), acc2.inputs['Value'])
-    g = b.store(g, "pn", acc2.outputs['Leading'])
+    # the outward normal in the (x, r) plane, and u = integral of ds / r: the conformal coordinate
+    g = b.store(g, "pnx", b.math('DIVIDE', b.math('MULTIPLY', d1, -1.0), b.math('SQRT', q1)))
+    g = b.store(g, "pnr", b.math('DIVIDE', 1.0, b.math('SQRT', q1)))
+    accu = b.node('GeometryNodeAccumulateField', data_type='FLOAT', domain='POINT')
+    b.link(b.math('DIVIDE', step, b.math('MAXIMUM', b.named("pr"), 0.05)), accu.inputs['Value'])
+    g = b.store(g, "pu", accu.outputs['Leading'])
     dl = b.node('GeometryNodeDeleteGeometry', domain='POINT')
     b.link(g, dl.inputs['Geometry']); b.link(b.boolean('NOT', b.named("phit", 'BOOLEAN')), dl.inputs['Selection'])
-    spp = b.node('GeometryNodeSetPosition')                     # lay the profile out along X by row count
-    b.link(dl.outputs[0], spp.inputs['Geometry']); b.link(b.xyz(b.named("pn"), 0.0, 0.0), spp.inputs['Position'])
-    profile = spp.outputs[0]
-    spx = b.node('GeometryNodeSetPosition')                     # the same profile laid out by ship X
-    b.link(dl.outputs[0], spx.inputs['Geometry']); b.link(b.xyz(b.named("px"), 0.0, 0.0), spx.inputs['Position'])
-    profile_x = spx.outputs[0]
 
-    stat = b.node('GeometryNodeAttributeStatistic', data_type='FLOAT', domain='POINT')
-    b.link(profile, stat.inputs['Geometry']); b.link(b.named("pn"), stat.inputs['Attribute'])
-    n_max = stat.outputs['Max']
-    # the seam ring's position along the ship: interpolated between the profile samples either side
-    # of Tip Radius (the samples alone are 2 cm apart, which would open the joint up)
-    def stat_of(name, sel, out):
+    def laid_out(key):
+        """The profile laid out along X by `key`, for looking values up by it."""
+        sp = b.node('GeometryNodeSetPosition')
+        b.link(dl.outputs[0], sp.inputs['Geometry']); b.link(b.xyz(b.named(key), 0.0, 0.0), sp.inputs['Position'])
+        return sp.outputs[0]
+
+    profile_x, profile_u, profile_s = laid_out("px"), laid_out("pu"), laid_out("ps")
+
+    def lookup(prof, key, v, names):
+        """Profile values where `key` is v, interpolated between the two samples either side (the
+        nearest sample alone would put tile corners on a 2 cm staircase)."""
+        near = b.node('GeometryNodeSampleNearest', domain='POINT')
+        b.link(prof, near.inputs['Geometry']); b.link(b.xyz(v, 0.0, 0.0), near.inputs['Sample Position'])
+        k0 = near.outputs['Index']
+        lo = b.math('MAXIMUM', b.math('SUBTRACT', k0, b.cmp('GREATER_THAN', b.sample_index(prof, b.named(key), k0), v)), 0.0)
+        hi = b.math('ADD', lo, 1.0)
+        t = b.node('ShaderNodeMapRange', clamp=True)
+        b.link(v, t.inputs[0]); b.link(b.sample_index(prof, b.named(key), lo), t.inputs[1])
+        b.link(b.sample_index(prof, b.named(key), hi), t.inputs[2])
+        out = []
+        for name in names:
+            v0 = b.sample_index(prof, b.named(name), lo)
+            out.append(b.math('MULTIPLY_ADD', t.outputs[0], b.math('SUBTRACT', b.sample_index(prof, b.named(name), hi), v0), v0))
+        return out
+
+    def stat(name, out, sel=None):
         n = b.node('GeometryNodeAttributeStatistic', data_type='FLOAT', domain='POINT')
-        b.link(profile, n.inputs['Geometry']); b.link(b.named(name), n.inputs['Attribute']); b.link(sel, n.inputs['Selection'])
+        b.link(profile_x, n.inputs['Geometry']); b.link(b.named(name), n.inputs['Attribute'])
+        if sel is not None:
+            b.link(sel, n.inputs['Selection'])
         return n.outputs[out]
 
-    def x_at(radius):
-        """Ship X of the ring where the nose's radius is `radius` (between profile samples)."""
+    def at_radius(name, radius):
+        """`name` at the ring where the nose's radius is `radius` (between profile samples)."""
         wide = b.cmp('GREATER_THAN', b.named("pr"), radius)
-        x_lo, r_lo = stat_of("px", wide, 'Max'), stat_of("pr", wide, 'Min')
-        x_hi, r_hi = stat_of("px", b.boolean('NOT', wide), 'Min'), stat_of("pr", b.boolean('NOT', wide), 'Max')
+        v_lo, r_lo = stat(name, 'Max', wide), stat("pr", 'Min', wide)
+        v_hi, r_hi = stat(name, 'Min', b.boolean('NOT', wide)), stat("pr", 'Max', b.boolean('NOT', wide))
         f = b.math('DIVIDE', b.math('SUBTRACT', r_lo, radius), b.math('MAXIMUM', b.math('SUBTRACT', r_lo, r_hi), 1e-6))
-        return b.math('MULTIPLY_ADD', f, b.math('SUBTRACT', x_hi, x_lo), x_lo)
+        return b.math('MULTIPLY_ADD', f, b.math('SUBTRACT', v_hi, v_lo), v_lo)
 
-    x_seam = x_at(G["Tip Radius"])
-    x_wrap = x_at(G["Wrap Radius"])                 # the straight hoop edge on top of the nose
+    def onto_hull(x, r, nx, nr, theta, lift):
+        """The hull point at (x, r) and angle theta, lifted `lift` along its outward normal."""
+        ln = b.math('SQRT', b.math('ADD', b.math('MULTIPLY', nx, nx), b.math('MULTIPLY', nr, nr)))
+        nx, nr = b.math('DIVIDE', nx, ln), b.math('DIVIDE', nr, ln)
+        rr = b.math('MULTIPLY_ADD', nr, lift, r)
+        return b.xyz(b.math('MULTIPLY_ADD', nx, lift, x), b.math('MULTIPLY', rr, b.math('COSINE', theta)),
+                     b.math('MULTIPLY', rr, b.math('SINE', theta)))
 
-    # --- tile centres: rows along the surface, snug neighbours from the belly line outward ---------
+    def normal_3d(nx, nr, theta):
+        return b.vmath('NORMALIZE', b.xyz(nx, b.math('MULTIPLY', nr, b.math('COSINE', theta)), b.math('MULTIPLY', nr, b.math('SINE', theta))))
+
+    def prototype(radius):
+        """One tile, flat in the map: a hexagon (corners along map X) with "tile_top" on its top face."""
+        cyl = b.node('GeometryNodeMeshCylinder', fill_type='TRIANGLE_FAN')
+        cyl.inputs['Vertices'].default_value = 6
+        cyl.inputs['Fill Segments'].default_value = 2
+        b.link(radius, cyl.inputs['Radius']); cyl.inputs['Depth'].default_value = 1.0
+        cp = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
+        t = b.store(cyl.outputs['Mesh'], "tile_top", b.cmp('GREATER_THAN', cp[2], 0.0))
+        t = b.store(t, "tile_edge", _hex_edge(b, cp, radius))
+        t = b.store(t, "tile_local", b.xyz(b.math('DIVIDE', cp[0], radius), b.math('DIVIDE', cp[1], radius), 0.0), data_type='FLOAT_VECTOR')
+        sm = b.node('GeometryNodeSetMaterial'); b.link(t, sm.inputs['Geometry']); sm.inputs['Material'].default_value = tile_mat
+        return sm.outputs[0]
+
+    def place(points, radius, seed):
+        """A tile on every point (shrunk by its "tile_shrink" for the gap), realized: each vertex keeps
+        its position in the map, to be carried onto the hull."""
+        inst = b.node('GeometryNodeInstanceOnPoints')
+        b.link(points, inst.inputs['Points']); b.link(prototype(radius), inst.inputs['Instance'])
+        sh = b.named("tile_shrink")
+        b.link(b.xyz(sh, sh, 1.0), inst.inputs['Scale'])
+        rnd = b.node('FunctionNodeRandomValue', data_type='FLOAT'); rnd.inputs['Seed'].default_value = seed
+        g = b.store(inst.outputs[0], "tile_random", rnd.outputs[0], domain='INSTANCE')
+        real = b.node('GeometryNodeRealizeInstances'); b.link(g, real.inputs['Geometry'])
+        return real.outputs[0]
+
+    zone = b.object_geo(G["Zone"])
+
+    def in_zone(pos):
+        sz = b.node('GeometryNodeSampleNearestSurface', data_type='FLOAT')
+        b.link(zone, sz.inputs['Mesh']); b.link(b.named("Tiles"), sz.inputs['Value']); b.link(pos, sz.inputs['Sample Position'])
+        return b.cmp('GREATER_THAN', sz.outputs['Value'], 0.5)
+
+    lift = b.math('MULTIPLY_ADD', b.named("tile_top"), G["Tile Thickness"], G["Coating Thickness"])
+
+    # --- the map's sizes ---------------------------------------------------------------------------
+    r_bar = stat("pr", 'Max')                                   # the barrel
+    n_round = b.math('ROUND', b.math('DIVIDE', b.math('MULTIPLY', r_bar, 2 * math.pi), b.math('MULTIPLY', a, math.sqrt(3.0))))
+    c = b.math('DIVIDE', 2 * math.pi, b.math('MULTIPLY', n_round, math.sqrt(3.0)))   # tile radius in the map: whole tiles round
+    r_sw = b.math('MULTIPLY', r_bar, G["Smallest Tile"])         # where the side tiles reach the smallest size
+    u_sw, s_sw = at_radius("pu", r_sw), at_radius("ps", r_sw)
+    x_wrap, u_wrap = at_radius("px", G["Wrap Radius"]), at_radius("pu", G["Wrap Radius"])
+    half_gap = b.math('MULTIPLY', G["Seam Gap"], 0.5)
+    # the point: past the last profile sample the surface runs straight in to (End X, 0)
+    n_prof = b.node('GeometryNodeAttributeDomainSize', component='POINTCLOUD'); b.link(profile_x, n_prof.inputs['Geometry'])
+    last = b.math('SUBTRACT', n_prof.outputs['Point Count'], 1.0)
+    x_last, r_last, s_last = (b.sample_index(profile_x, b.named(nm), last) for nm in ("px", "pr", "ps"))
+    nx_last, nr_last = (b.sample_index(profile_x, b.named(nm), last) for nm in ("pnx", "pnr"))
+    d_tip = b.math('MAXIMUM', b.math('SQRT', b.math('ADD', b.math('POWER', b.math('SUBTRACT', G["End X"], x_last), 2.0),
+                                                     b.math('MULTIPLY', r_last, r_last))), 1e-4)
+    s_tip = b.math('ADD', s_last, d_tip)
+    rho_sw = b.math('SUBTRACT', s_tip, s_sw)
+
+    def at_s(s):
+        x, r, nx, nr, R = lookup(profile_s, "ps", s, ("px", "pr", "pnx", "pnr", "pR"))
+        t = b.node('ShaderNodeMapRange', clamp=True)
+        b.link(s, t.inputs[0]); b.link(s_last, t.inputs[1]); b.link(s_tip, t.inputs[2])
+        t = t.outputs[0]
+        return (b.math('MULTIPLY_ADD', t, b.math('SUBTRACT', G["End X"], x_last), x),
+                b.math('MULTIPLY', r, b.math('SUBTRACT', 1.0, t)),
+                b.math('MULTIPLY_ADD', t, b.math('SUBTRACT', 1.0, nx_last), nx),
+                b.math('MULTIPLY_ADD', t, b.math('MULTIPLY', nr_last, -1.0), nr), R)
+
+    # --- side tiles: the conformal grid ------------------------------------------------------------
     pts = b.node('GeometryNodePoints'); b.link(b.math('MULTIPLY', G["Rows"], G["Columns"]), pts.inputs['Count'])
     idx = b.node('GeometryNodeInputIndex').outputs[0]
     i = b.math('FLOOR', b.math('DIVIDE', idx, G["Columns"]))
     j = b.math('FLOORED_MODULO', idx, G["Columns"])
-    n_row = b.math('ADD', i, 0.5)                    # this row's centre, in rows along the profile
-    def at_row(nr, names):
-        """Profile values at row position nr (in rows along the profile), interpolated between the two
-        samples either side: the nearest sample alone rounds row positions and opens seams."""
-        near = b.node('GeometryNodeSampleNearest', domain='POINT')
-        b.link(profile, near.inputs['Geometry']); b.link(b.xyz(nr, 0.0, 0.0), near.inputs['Sample Position'])
-        k0 = near.outputs['Index']
-        lo = b.math('MAXIMUM', b.math('SUBTRACT', k0, b.cmp('GREATER_THAN', b.sample_index(profile, b.named("pn"), k0), nr)), 0.0)
-        hi = b.math('ADD', lo, 1.0)
-        n_lo, n_hi = b.sample_index(profile, b.named("pn"), lo), b.sample_index(profile, b.named("pn"), hi)
-        t = b.node('ShaderNodeMapRange', clamp=True)
-        b.link(nr, t.inputs[0]); b.link(n_lo, t.inputs[1]); b.link(n_hi, t.inputs[2])
-        out = []
-        for name in names:
-            v0 = b.sample_index(profile, b.named(name), lo)
-            out.append(b.math('MULTIPLY_ADD', t.outputs[0], b.math('SUBTRACT', b.sample_index(profile, b.named(name), hi), v0), v0))
-        return out
-
-    # tiles round a row come in bands with the same count (so neighbouring rows nest, offset half a
-    # tile); the count steps down by Band Step from band to band as the nose narrows
-    r_bar = b.node('GeometryNodeAttributeStatistic', data_type='FLOAT', domain='POINT')
-    b.link(profile, r_bar.inputs['Geometry']); b.link(b.named("pr"), r_bar.inputs['Attribute'])
-    n_bar = b.math('ROUND', b.math('DIVIDE', b.math('MULTIPLY', r_bar.outputs['Max'], 2 * math.pi), b.math('MULTIPLY', a, math.sqrt(3.0))))
-
-    def band(r, ar):
-        ideal = b.math('DIVIDE', b.math('MULTIPLY', r, 2 * math.pi), b.math('MULTIPLY', ar, math.sqrt(3.0)))
-        k = b.math('ROUND', b.math('DIVIDE', b.math('LOGARITHM', b.math('DIVIDE', n_bar, b.math('MAXIMUM', ideal, 1.0)), math.e),
-                                    b.math('LOGARITHM', G["Band Step"], math.e)))
-        return b.math('MAXIMUM', k, 0.0)
-
-    x_row, r_row, a_row, R_row = at_row(n_row, ("px", "pr", "pa", "pR"))
-    r_prev, a_prev = at_row(b.math('SUBTRACT', n_row, 1.0), ("pr", "pa"))
-    r_next, a_next = at_row(b.math('ADD', n_row, 1.0), ("pr", "pa"))
-    k_row = band(r_row, a_row)
-    edge_row = b.boolean('OR', b.cmp('NOT_EQUAL', k_row, band(r_prev, a_prev)), b.cmp('NOT_EQUAL', k_row, band(r_next, a_next)))
-    n_round = b.math('MAXIMUM', b.math('ROUND', b.math('DIVIDE', n_bar, b.math('POWER', G["Band Step"], k_row))), 3.0)
-    w0 = b.math('MULTIPLY', a_row, math.sqrt(3.0))   # this row's tiles: flat to flat, neighbours this far apart
-    # the band's whole number of tiles round this row: rows nest, and where they go right round the ends meet
-    circ = b.math('MULTIPLY', r_row, 2 * math.pi)
-    w = b.math('DIVIDE', circ, n_round)
+    U = b.math('MULTIPLY', c, b.math('MULTIPLY_ADD', i, 1.5, 1.0))       # rows 1.5 c apart, the first touching the aft end
     odd = b.math('FLOORED_MODULO', i, 2.0)
-    jj = b.math('ADD', b.math('SUBTRACT', j, b.math('FLOOR', b.math('MULTIPLY', G["Columns"], 0.5))), b.math('MULTIPLY', odd, 0.5))
-    arc = b.math('MULTIPLY', jj, w)                  # distance round the hull from the belly line
-    fwd = b.cmp('GREATER_EQUAL', x_row, x_wrap)       # forward of the hoop: tiles go right round
-    cov_side = _cov_x(b, G, x_row)                   # the side edge here (wider round the forward fins)
+    phi = b.math('MULTIPLY', b.math('ADD', b.math('SUBTRACT', j, b.math('FLOOR', b.math('MULTIPLY', n_round, 0.5))),
+                                    b.math('MULTIPLY', odd, 0.5)), b.math('MULTIPLY', c, math.sqrt(3.0)))
+    xA, rA, nxA, nrA, RA = lookup(profile_u, "pu", U, ("px", "pr", "pnx", "pnr", "pR"))
+    thA = b.math('ADD', BELLY, phi)
+    fwd = b.cmp('GREATER_EQUAL', xA, x_wrap)                        # forward of the hoop: tiles go right round
+    cov_side = _cov_x(b, G, xA)
     cov_row = b.math('MULTIPLY_ADD', fwd, b.math('SUBTRACT', math.pi, cov_side), cov_side)
-    theta = b.math('ADD', BELLY, b.math('DIVIDE', arc, b.math('MAXIMUM', r_row, 0.01)))
-    rc, out_dir, _ = b.ray_in(hull, x_row, theta)
-    normal = b.outward(rc, out_dir)
-    zone = b.object_geo(G["Zone"])
-    # ask the paint zone about this tile from just inside the straight edge, so tiles that cross the
-    # edge are kept (and trimmed to it below) rather than dropped
-    dth = b.math('DIVIDE', arc, b.math('MAXIMUM', r_row, 0.01))
-    lim_in = b.math('SUBTRACT', cov_row, b.math('DIVIDE', a_row, b.math('MAXIMUM', r_row, 0.01)))
-    th_chk = b.math('ADD', BELLY, b.math('MULTIPLY', b.math('SIGN', dth), b.math('MINIMUM', b.math('ABSOLUTE', dth), lim_in)))
-    rck, _, _ = b.ray_in(hull, x_row, th_chk)
-    sz = b.node('GeometryNodeSampleNearestSurface', data_type='FLOAT')
-    b.link(zone, sz.inputs['Mesh']); b.link(b.named("Tiles"), sz.inputs['Value'])
-    b.link(rck.outputs['Hit Position'], sz.inputs['Sample Position'])
+    near_side = b.cmp('LESS_THAN', b.math('ABSOLUTE', phi), b.math('ADD', cov_row, b.math('MULTIPLY', c, math.sqrt(3.0) / 2)))
+    near_hoop = b.cmp('GREATER_THAN', U, b.math('MULTIPLY_ADD', c, -1.2, u_wrap))
+    # the paint zone, asked from just inside the straight edge so tiles crossing it are kept (and trimmed)
+    th_chk = b.math('ADD', BELLY, b.math('MULTIPLY', b.math('SIGN', phi),
+                                         b.math('MINIMUM', b.math('ABSOLUTE', phi), b.math('SUBTRACT', cov_row, c))))
+    rck, _, _ = b.ray_in(hull, xA, th_chk)
     rnd = b.node('FunctionNodeRandomValue', data_type='FLOAT'); rnd.inputs['Seed'].default_value = 7
-    half_turn = b.math('MULTIPLY', r_row, math.pi)
-    ok = b.boolean('AND', b.cmp('GREATER_EQUAL', arc, b.math('MULTIPLY', half_turn, -1.0)), b.cmp('LESS_THAN', arc, half_turn))
-    near_side = b.cmp('LESS_THAN', b.math('ABSOLUTE', dth),
-                      b.math('ADD', cov_row, b.math('DIVIDE', b.math('MULTIPLY', w, 0.5), b.math('MAXIMUM', r_row, 0.01))))
-    near_hoop = b.cmp('GREATER_THAN', x_row, b.math('MULTIPLY_ADD', a_row, -1.2, x_wrap))
-    ok = b.boolean('AND', ok, b.boolean('OR', near_side, near_hoop))
-    ok = b.boolean('AND', ok, b.cmp('GREATER_THAN', r_row, b.math('MULTIPLY_ADD', a_row, -0.85, G["Tip Radius"])))
-    ok = b.boolean('AND', ok, rc.outputs['Is Hit'])
-    ok = b.boolean('AND', ok, b.cmp('GREATER_THAN', sz.outputs['Value'], 0.5))
+    ok = b.boolean('AND', b.cmp('LESS_THAN', j, n_round), b.boolean('OR', near_side, near_hoop))
+    ok = b.boolean('AND', ok, b.cmp('LESS_THAN', b.math('MULTIPLY_ADD', c, -0.5, U), u_sw))
+    ok = b.boolean('AND', ok, rck.outputs['Is Hit'])
+    ok = b.boolean('AND', ok, in_zone(rck.outputs['Hit Position']))
     ok = b.boolean('AND', ok, b.cmp('GREATER_EQUAL', rnd.outputs[0], G["Missing Tiles"]))
-    g = b.store(pts.outputs[0], "keep", ok, data_type='BOOLEAN')     # store before anything moves or goes
-    g = b.store(g, "tile_normal", normal, data_type='FLOAT_VECTOR')
-    g = b.store(g, "tile_scale", b.math('DIVIDE', a_row, a))
-    g = b.store(g, "tile_stretch", b.math('DIVIDE', w, w0))     # round the hull: exactly fills the closed row
-    # the rows either side of a band change don't nest: flattened along the ship they meet instead of overlapping
-    g = b.store(g, "tile_flat", b.math('SUBTRACT', 1.0, b.math('MULTIPLY', edge_row, G["Band Seam Flatten"])))
-    g = b.store(g, "tile_R", R_row)                              # local radius of curvature
-    g = b.store(g, "tile_dth", dth)                              # angle round from the belly line
     # which edge trims this tile if it crosses one: the hoop (on top) or a side edge, whichever is nearer
-    to_hoop = b.math('SUBTRACT', x_wrap, x_row)
-    to_side = b.math('MULTIPLY', b.math('SUBTRACT', b.math('ABSOLUTE', dth), cov_side), r_row)
+    to_hoop = b.math('SUBTRACT', u_wrap, U)
+    to_side = b.math('SUBTRACT', b.math('ABSOLUTE', phi), cov_side)
     hoop = b.boolean('OR', fwd, b.boolean('AND', b.cmp('GREATER_THAN', to_side, 0.0), b.cmp('LESS_THAN', to_hoop, to_side)))
+    g = b.store(pts.outputs[0], "keep", ok, data_type='BOOLEAN')
+    g = b.store(g, "tile_normal", normal_3d(nxA, nrA, thA), data_type='FLOAT_VECTOR')
+    g = b.store(g, "tile_R", RA)
     g = b.store(g, "tile_hoop", hoop)
-    sp = b.node('GeometryNodeSetPosition'); b.link(g, sp.inputs['Geometry']); b.link(rc.outputs['Hit Position'], sp.inputs['Position'])
+    g = b.store(g, "tile_shrink", b.math('SUBTRACT', 1.0, b.math('DIVIDE', G["Tile Gap"],
+                                                                    b.math('MULTIPLY', b.math('MULTIPLY', c, math.sqrt(3.0)), rA))))
+    sp = b.node('GeometryNodeSetPosition'); b.link(g, sp.inputs['Geometry']); b.link(b.xyz(U, phi, 0.0), sp.inputs['Position'])
     dk = b.node('GeometryNodeDeleteGeometry', domain='POINT')
     b.link(sp.outputs[0], dk.inputs['Geometry']); b.link(b.boolean('NOT', b.named("keep", 'BOOLEAN')), dk.inputs['Selection'])
-    row_pts = _tile_id(b, dk.outputs[0])
-    n_rows = b.node('GeometryNodeAttributeDomainSize', component='POINTCLOUD')
-    b.link(row_pts, n_rows.inputs['Geometry'])
+    side_pts = _tile_id(b, dk.outputs[0])
+    n_side = b.node('GeometryNodeAttributeDomainSize', component='POINTCLOUD'); b.link(side_pts, n_side.inputs['Geometry'])
+    side = place(side_pts, c, 11)
+    # each vertex: trimmed to the shield's edges in the map, then carried onto the hull
+    vp = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
+    vU, vphi = vp[0], vp[1]
+    (xv,) = lookup(profile_u, "pu", vU, ("px",))
+    cov_v = _cov_x(b, G, xv)
+    outside = b.boolean('AND', b.cmp('GREATER_THAN', b.math('ABSOLUTE', vphi), cov_v), b.cmp('LESS_THAN', vU, u_wrap))
+    is_hoop = b.cmp('GREATER_THAN', b.named("tile_hoop"), 0.5)
+    to_side_v = b.boolean('AND', outside, b.boolean('NOT', is_hoop))
+    to_hoop_v = b.boolean('AND', outside, is_hoop)
+    vphi2 = b.math('ADD', vphi, b.math('MULTIPLY', to_side_v, b.math('SUBTRACT', b.math('MULTIPLY', b.math('SIGN', vphi), cov_v), vphi)))
+    vU2 = b.math('ADD', vU, b.math('MULTIPLY', to_hoop_v, b.math('SUBTRACT', u_wrap, vU)))
+    vU3 = b.math('MAXIMUM', b.math('MINIMUM', vU2, b.math('SUBTRACT', u_sw, b.math('DIVIDE', half_gap, r_sw))), 0.0)
+    x3, r3, nx3, nr3 = lookup(profile_u, "pu", vU3, ("px", "pr", "pnx", "pnr"))
+    # (u along the ship, angle round, out) is left-handed on the hull: turn the faces back out
+    flip = b.node('GeometryNodeFlipFaces'); b.link(side, flip.inputs['Mesh'])
+    spa = b.node('GeometryNodeSetPosition'); b.link(flip.outputs[0], spa.inputs['Geometry'])
+    b.link(onto_hull(x3, r3, nx3, nr3, b.math('ADD', BELLY, vphi2), lift), spa.inputs['Position'])
 
-    # --- the tile: a hexagonal prism, corners along the ship axis ----------------------------------
-    cyl = b.node('GeometryNodeMeshCylinder', fill_type='TRIANGLE_FAN')
-    cyl.inputs['Vertices'].default_value = 6
-    cyl.inputs['Fill Segments'].default_value = 2
-    b.link(a, cyl.inputs['Radius']); b.link(G["Tile Thickness"], cyl.inputs['Depth'])
-    top = b.cmp('GREATER_THAN', b.sep(b.node('GeometryNodeInputPosition').outputs[0])[2], 0.0)
-    tile = b.store(cyl.outputs['Mesh'], "tile_top", top)
-    cp = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
-    tile = b.store(tile, "tile_edge", _hex_edge(b, cp, a))
-    tile = b.store(tile, "tile_local", b.xyz(b.math('DIVIDE', cp[0], a), b.math('DIVIDE', cp[1], a), 0.0), data_type='FLOAT_VECTOR')
-    sm = b.node('GeometryNodeSetMaterial'); b.link(tile, sm.inputs['Geometry']); sm.inputs['Material'].default_value = tile_mat
-    al1 = b.node('FunctionNodeAlignRotationToVector', axis='Z'); b.link(b.named("tile_normal", 'FLOAT_VECTOR'), al1.inputs['Vector'])
-    al2 = b.node('FunctionNodeAlignRotationToVector', axis='X', pivot_axis='Z')
-    b.link(al1.outputs[0], al2.inputs['Rotation']); al2.inputs['Vector'].default_value = (1.0, 0.0, 0.0)
-    inst = b.node('GeometryNodeInstanceOnPoints')
-    b.link(row_pts, inst.inputs['Points']); b.link(sm.outputs[0], inst.inputs['Instance']); b.link(al2.outputs[0], inst.inputs['Rotation'])
-    ts = b.named("tile_scale")
-    b.link(b.xyz(b.math('MULTIPLY', ts, b.named("tile_flat")), b.math('MULTIPLY', ts, b.named("tile_stretch")), 1.0),
-           inst.inputs['Scale'])                                                                     # same thickness
-    rnd2 = b.node('FunctionNodeRandomValue', data_type='FLOAT')
-    g = b.store(inst.outputs[0], "tile_random", rnd2.outputs[0], domain='INSTANCE')
-    real = b.node('GeometryNodeRealizeInstances'); b.link(g, real.inputs['Geometry'])
-
-    # --- the tip: a flat hex grid across the tip (in the YZ plane), each tile projected straight back
-    # along the ship axis onto the nose. A gap-free flat grid projects to a gap-free covering, so the
-    # tip is tiled smoothly right to the point; it meets the side rows at Tip Radius (in the mortar).
-    # the tip cap: smallest tiles (8 % under, as projecting onto the curve stretches them a little)
-    at = b.math('MULTIPLY', a, b.math('MULTIPLY', G["Smallest Tile"], 0.92))
-    wt = b.math('MULTIPLY', at, math.sqrt(3.0))
+    # --- the point: a flat grid of the smallest tiles round it ----------------------------------
+    # laid out by distance from the point along the surface and angle round (azimuthal equidistant):
+    # distances along the hull are kept, so tiles keep their length; round the hull they narrow a
+    # little towards the joint, where the hull is narrower than that distance's circle.
+    at = b.math('MULTIPLY', c, r_sw)
     tp = b.node('GeometryNodePoints'); b.link(b.math('MULTIPLY', G["Tip Grid"], G["Tip Grid"]), tp.inputs['Count'])
     ti = b.node('GeometryNodeInputIndex').outputs[0]
     ii = b.math('FLOOR', b.math('DIVIDE', ti, G["Tip Grid"]))
     jt = b.math('FLOORED_MODULO', ti, G["Tip Grid"])
-    half = b.math('MULTIPLY', G["Tip Grid"], 0.5)
-    ty = b.math('MULTIPLY', b.math('ADD', b.math('SUBTRACT', jt, half), b.math('MULTIPLY', b.math('FLOORED_MODULO', ii, 2.0), 0.5)), wt)
-    tz = b.math('MULTIPLY', b.math('SUBTRACT', ii, half), b.math('MULTIPLY', at, 1.5))
-    tr = b.math('SQRT', b.math('ADD', b.math('MULTIPLY', ty, ty), b.math('MULTIPLY', tz, tz)))
-    front = b.math('ADD', G["End X"], 1.0)
-    trc = b.node('GeometryNodeRaycast')
-    b.link(hull, trc.inputs['Target Geometry']); b.link(b.xyz(front, ty, tz), trc.inputs['Source Position'])
-    trc.inputs['Ray Direction'].default_value = (-1.0, 0.0, 0.0); trc.inputs['Ray Length'].default_value = 10.0
-    szt = b.node('GeometryNodeSampleNearestSurface', data_type='FLOAT')
-    b.link(zone, szt.inputs['Mesh']); b.link(b.named("Tiles"), szt.inputs['Value'])
-    b.link(trc.outputs['Hit Position'], szt.inputs['Sample Position'])
-    tok = b.boolean('AND', b.cmp('LESS_THAN', tr, b.math('MULTIPLY_ADD', at, 0.85, G["Tip Radius"])), trc.outputs['Is Hit'])
-    tok = b.boolean('AND', tok, b.cmp('GREATER_THAN', szt.outputs['Value'], 0.5))
+    half = b.math('FLOOR', b.math('MULTIPLY', G["Tip Grid"], 0.5))
+    tX = b.math('MULTIPLY', b.math('SUBTRACT', ii, half), b.math('MULTIPLY', at, 1.5))
+    tY = b.math('MULTIPLY', b.math('ADD', b.math('SUBTRACT', jt, half), b.math('MULTIPLY', b.math('FLOORED_MODULO', b.math('SUBTRACT', ii, half), 2.0), 0.5)),
+                b.math('MULTIPLY', at, math.sqrt(3.0)))
+    rho = b.math('SQRT', b.math('ADD', b.math('MULTIPLY', tX, tX), b.math('MULTIPLY', tY, tY)))
+    phB = b.math('ARCTAN2', tY, tX)
+    xB, rB, nxB, nrB, RB = at_s(b.math('SUBTRACT', s_tip, rho))
+    thB = b.math('ADD', BELLY, phB)
+    trnd = b.node('FunctionNodeRandomValue', data_type='FLOAT'); trnd.inputs['Seed'].default_value = 3
+    tok = b.cmp('LESS_THAN', b.math('MULTIPLY_ADD', at, -0.5, rho), rho_sw)
+    tok = b.boolean('AND', tok, in_zone(onto_hull(xB, rB, nxB, nrB, thB, 0.0)))
+    tok = b.boolean('AND', tok, b.cmp('GREATER_EQUAL', trnd.outputs[0], G["Missing Tiles"]))
     tg = b.store(tp.outputs[0], "keep", tok, data_type='BOOLEAN')
-    tg = b.store(tg, "tip_scale", b.math('SUBTRACT', 1.0, b.math('MULTIPLY', G["Tip Gaps"], b.math('DIVIDE', tr, G["Tip Radius"]))))
-    nx = b.node('GeometryNodeSampleNearest', domain='POINT')
-    b.link(profile_x, nx.inputs['Geometry']); b.link(b.xyz(b.sep(trc.outputs['Hit Position'])[0], 0.0, 0.0), nx.inputs['Sample Position'])
-    tg = b.store(tg, "tile_R", b.sample_index(profile_x, b.named("pR"), nx.outputs['Index']))
-    tns = b.math('SIGN', b.sep(trc.outputs['Hit Normal'])[0])
-    tg = b.store(tg, "tile_normal", b.vmath('SCALE', trc.outputs['Hit Normal'], tns), data_type='FLOAT_VECTOR')
-    tsp = b.node('GeometryNodeSetPosition'); b.link(tg, tsp.inputs['Geometry']); b.link(b.xyz(front, ty, tz), tsp.inputs['Position'])
+    tg = b.store(tg, "tile_normal", normal_3d(nxB, nrB, thB), data_type='FLOAT_VECTOR')
+    tg = b.store(tg, "tile_R", RB)
+    tg = b.store(tg, "tile_hoop", 1.0)
+    tg = b.store(tg, "tile_shrink", b.math('SUBTRACT', 1.0, b.math('DIVIDE', G["Tile Gap"], b.math('MULTIPLY', at, math.sqrt(3.0)))))
+    tsp = b.node('GeometryNodeSetPosition'); b.link(tg, tsp.inputs['Geometry']); b.link(b.xyz(tX, tY, 0.0), tsp.inputs['Position'])
     tdk = b.node('GeometryNodeDeleteGeometry', domain='POINT')
     b.link(tsp.outputs[0], tdk.inputs['Geometry']); b.link(b.boolean('NOT', b.named("keep", 'BOOLEAN')), tdk.inputs['Selection'])
-    tcyl = b.node('GeometryNodeMeshCylinder', fill_type='TRIANGLE_FAN')
-    tcyl.inputs['Vertices'].default_value = 6
-    tcyl.inputs['Fill Segments'].default_value = 2
-    b.link(at, tcyl.inputs['Radius']); b.link(G["Tile Thickness"], tcyl.inputs['Depth'])
-    ttop = b.cmp('GREATER_THAN', b.sep(b.node('GeometryNodeInputPosition').outputs[0])[2], 0.0)
-    ttile = b.store(tcyl.outputs['Mesh'], "tile_top", ttop)
-    ttile = b.store(ttile, "tip_tile", 1.0)
-    tq = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
-    ttile = b.store(ttile, "tile_edge", _hex_edge(b, tq, at))
-    ttile = b.store(ttile, "tile_local", b.xyz(b.math('DIVIDE', tq[0], at), b.math('DIVIDE', tq[1], at), 0.0), data_type='FLOAT_VECTOR')
-    tsm = b.node('GeometryNodeSetMaterial'); b.link(ttile, tsm.inputs['Geometry']); tsm.inputs['Material'].default_value = tile_mat
-    tinst = b.node('GeometryNodeInstanceOnPoints')
-    tip_pts = _tile_id(b, tdk.outputs[0], n_rows.outputs['Point Count'])
-    b.link(tip_pts, tinst.inputs['Points']); b.link(tsm.outputs[0], tinst.inputs['Instance'])
-    tinst.inputs['Rotation'].default_value = (0.0, math.pi / 2, 0.0)   # tile axis along +X, corners along Z
-    tsc = b.named("tip_scale")
-    b.link(b.xyz(tsc, tsc, 1.0), tinst.inputs['Scale'])
-    trnd = b.node('FunctionNodeRandomValue', data_type='FLOAT'); trnd.inputs['Seed'].default_value = 3
-    tg = b.store(tinst.outputs[0], "tile_random", trnd.outputs[0], domain='INSTANCE')
-    treal = b.node('GeometryNodeRealizeInstances'); b.link(tg, treal.inputs['Geometry'])
-    half_gap = b.math('MULTIPLY', G["Seam Gap"], 0.5)
-    rp = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
-    # side edges: vertices just past the straight edge come back to it (round the hull, same radius)
-    rr = b.math('SQRT', b.math('ADD', b.math('MULTIPLY', rp[1], rp[1]), b.math('MULTIPLY', rp[2], rp[2])))
-    # each vertex's angle measured from its own tile's centre, so a tile can't be split across the top
-    tdth = b.named("tile_dth")
-    rel = b.math('SUBTRACT', b.math('FLOORED_MODULO', b.math('ADD', b.math('SUBTRACT', b.math('ARCTAN2', rp[2], rp[1]),
-                                                                           b.math('ADD', BELLY, tdth)), math.pi), 2 * math.pi), math.pi)
-    vth = b.math('ADD', tdth, rel)
-    # outside the shield: past a side edge and aft of the hoop. Pulled back to whichever edge the tile
-    # belongs to: forward onto the hoop, or round onto the side edge.
-    cov_v = _cov_x(b, G, rp[0])
-    outside = b.boolean('AND', b.cmp('GREATER_THAN', b.math('ABSOLUTE', vth), cov_v), b.cmp('LESS_THAN', rp[0], x_wrap))
-    is_hoop = b.cmp('GREATER_THAN', b.named("tile_hoop"), 0.5)
-    to_side_v = b.boolean('AND', outside, b.boolean('NOT', is_hoop))
-    to_hoop_v = b.boolean('AND', outside, is_hoop)
-    vth2 = b.math('ADD', vth, b.math('MULTIPLY', to_side_v, b.math('SUBTRACT', b.math('MULTIPLY', b.math('SIGN', vth), cov_v), vth)))
-    nth = b.math('ADD', vth2, BELLY)
-    xv = b.math('ADD', rp[0], b.math('MULTIPLY', to_hoop_v, b.math('SUBTRACT', x_wrap, rp[0])))
-    rtrim = b.node('GeometryNodeSetPosition'); b.link(real.outputs[0], rtrim.inputs['Geometry'])
-    b.link(b.xyz(b.math('MINIMUM', xv, b.math('SUBTRACT', x_seam, half_gap)),
-                 b.math('MULTIPLY', rr, b.math('COSINE', nth)), b.math('MULTIPLY', rr, b.math('SINE', nth))), rtrim.inputs['Position'])
-    tp3 = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
-    tr3 = b.math('SQRT', b.math('ADD', b.math('MULTIPLY', tp3[1], tp3[1]), b.math('MULTIPLY', tp3[2], tp3[2])))
-    k3 = b.math('MINIMUM', 1.0, b.math('DIVIDE', b.math('SUBTRACT', G["Tip Radius"], half_gap), b.math('MAXIMUM', tr3, 1e-6)))
-    ttrim = b.node('GeometryNodeSetPosition'); b.link(treal.outputs[0], ttrim.inputs['Geometry'])
-    b.link(b.xyz(tp3[0], b.math('MULTIPLY', tp3[1], k3), b.math('MULTIPLY', tp3[2], k3)), ttrim.inputs['Position'])
-    join = b.node('GeometryNodeJoinGeometry')
-    b.L.new(rtrim.outputs[0], join.inputs[0]); b.L.new(ttrim.outputs[0], join.inputs[0])
+    tip = place(_tile_id(b, tdk.outputs[0], n_side.outputs['Point Count']), at, 3)
+    wp = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
+    wrho = b.math('MINIMUM', b.math('SQRT', b.math('ADD', b.math('MULTIPLY', wp[0], wp[0]), b.math('MULTIPLY', wp[1], wp[1]))),
+                  b.math('SUBTRACT', rho_sw, half_gap))
+    x4, r4, nx4, nr4, _ = at_s(b.math('SUBTRACT', s_tip, wrho))
+    spb = b.node('GeometryNodeSetPosition'); b.link(tip, spb.inputs['Geometry'])
+    b.link(onto_hull(x4, r4, nx4, nr4, b.math('ADD', BELLY, b.math('ARCTAN2', wp[1], wp[0])), lift), spb.inputs['Position'])
 
-    # --- flush: every vertex onto the hull, bottom on the coating, top one tile thickness out ------
-    # (side tiles along radial rays from the axis; tip tiles straight back along the ship axis)
-    lift = b.math('MULTIPLY_ADD', b.named("tile_top"), G["Tile Thickness"], G["Coating Thickness"])
-    pos = b.node('GeometryNodeInputPosition').outputs[0]
-    p = b.sep(pos)
-    rv, out_v, _ = b.ray_in(hull, p[0], b.math('ARCTAN2', p[2], p[1]))
-    flush = b.vmath('ADD', rv.outputs['Hit Position'], b.vmath('SCALE', b.outward(rv, out_v), lift))
-    xr = b.node('GeometryNodeRaycast')
-    b.link(hull, xr.inputs['Target Geometry']); b.link(b.xyz(front, p[1], p[2]), xr.inputs['Source Position'])
-    xr.inputs['Ray Direction'].default_value = (-1.0, 0.0, 0.0); xr.inputs['Ray Length'].default_value = 10.0
-    xside = b.math('SIGN', b.sep(xr.outputs['Hit Normal'])[0])         # tip faces +X: make the normal face out
-    xn = b.vmath('SCALE', xr.outputs['Hit Normal'], xside)
-    tflush = b.vmath('ADD', xr.outputs['Hit Position'], b.vmath('SCALE', xn, lift))
-    is_tip = b.cmp('GREATER_THAN', b.named("tip_tile"), 0.5)
-    mixp = b.node('ShaderNodeMix', data_type='VECTOR'); b.link(is_tip, mixp.inputs[0])
-    b.link(flush, mixp.inputs[4]); b.link(tflush, mixp.inputs[5])
-    hit = b.boolean('OR', b.boolean('AND', is_tip, xr.outputs['Is Hit']), b.boolean('AND', b.boolean('NOT', is_tip), rv.outputs['Is Hit']))
-    spv = b.node('GeometryNodeSetPosition')
-    b.link(join.outputs[0], spv.inputs['Geometry']); b.link(mixp.outputs[1], spv.inputs['Position']); b.link(hit, spv.inputs['Selection'])
-    b.link(_tile_gaps(b, spv.outputs[0], G["Smear From Radius"], G["Smear To Radius"]), go.inputs[0])
+    join = b.node('GeometryNodeJoinGeometry')
+    b.L.new(spa.outputs[0], join.inputs[0]); b.L.new(spb.outputs[0], join.inputs[0])   # side, then tip (as tile_id counts)
+    b.link(_tile_gaps(b, join.outputs[0], G["Smear From Radius"], G["Smear To Radius"]), go.inputs[0])
     return ng
 
 

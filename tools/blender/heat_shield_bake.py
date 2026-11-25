@@ -95,7 +95,10 @@ def _shell(part):
     bvh = BVHTree.FromPolygons([Vector(p) for p in tv], [tuple(p.vertices) for p in tm.polygons])
     bpy.data.meshes.remove(tm)
     base = co - nrm * lifted[:, None]                                    # the hull surface under this point
+    # (or, under one of the 2 mm gaps between tiles, a tile wall within 3 mm at mid-tile height)
+    mid = 0.004 + 0.0175
     tiled = np.array([bvh.ray_cast(Vector(b - n * 0.002), Vector(n), 0.06)[0] is not None
+                      or bvh.find_nearest(Vector(b + n * mid), 0.003)[0] is not None
                       for b, n in zip(base, nrm)])
     target = np.where(tiled, TILE_TOP, lifted)
     co = co + nrm * (target - lifted)[:, None]
