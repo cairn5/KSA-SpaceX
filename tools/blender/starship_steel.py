@@ -828,13 +828,19 @@ FLAP_OVERRIDES = {  # flaps aren't hull barrels: no rings, welds, stringers, den
 }
 
 
+NOSE_OVERRIDES = {  # the nose's own settings: greebles off for now (steel, rings, welds, grime, tint stay)
+    "Doubler Chance": 0, "Port Chance": 0, "Ladder Chance": 0, "Bay Group Chance": 0, "Dash Row Chance": 0,
+    "Fleck Density": 0, "Spacers per Ring": 0, "Dense Ring Chance": 0, "Dense Bottom Rings": 0, "Ridged Ring": 0,
+}
+
+
 def install_ship(ref_name="Body", base=-16.5, length=33.0):
     """KSAStarship.blend: the steel on the body, nose and flap texture-set materials, one hull frame
     (the Body root, hull axis X, base at the aft end). Re-run after build_group(): rebuilding the
     group resets the per-material overrides."""
     ref = bpy.data.objects[ref_name]
-    for name in ("KSAStarship_Body", "KSAStarship_Nose"):
-        install_on_material(bpy.data.materials[name], ref, 'X', base, length)
+    install_on_material(bpy.data.materials["KSAStarship_Body"], ref, 'X', base, length)
+    install_on_material(bpy.data.materials["KSAStarship_Nose"], ref, 'X', base, length, NOSE_OVERRIDES)
     for kind in ("Aft", "Forward"):
         for side in ("Port", "Starboard"):
             install_on_material(bpy.data.materials[f"KSAStarship_Flap{kind}{side}"], ref, 'X', base, length,
