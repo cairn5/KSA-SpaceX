@@ -25,9 +25,9 @@ internal static class VehicleFit
     {
         var connectors = ConnectorsByPart(XDocument.Load(assetsXml).Root!);
         XDocument doc = XDocument.Load(vehicleXml, LoadOptions.PreserveWhitespace);
-        XElement root = doc.Descendants("RootPartRef").Single();
         int moved = 0;
-        Seat(root, connectors, ref moved);
+        foreach (XElement root in doc.Descendants("RootPartRef").ToList())   // every vehicle in a save
+            Seat(root, connectors, ref moved);
         SaveNoBom(doc, vehicleXml);
         Console.WriteLine($"fit: {Path.GetFileName(Path.GetDirectoryName(vehicleXml))}/{Path.GetFileName(vehicleXml)}: {moved} parts re-seated");
         return 0;
