@@ -270,7 +270,7 @@ def build_tiles(tile_mat):
         ("Shrink To Radius", FLT, 0.6, "They reach Smallest Tile here, m (keep above Tip Radius)"),
         ("Smallest Tile", FLT, 0.35, "Smallest tile, as a fraction of Tile Radius"),
         ("Band Seam Flatten", FLT, 0.15, "How much the two rows at a band change are flattened along the ship (more: wider seam, no overlaps)"),
-        ("Band Step", FLT, 1.1, "Rows keep the same tile count round in bands (so they nest); the count drops by this ratio band to band"),
+        ("Band Step", FLT, 1.25, "Rows keep the same tile count round in bands (so they nest); the count drops by this ratio band to band"),
         ("Tile Thickness", FLT, 0.035, "m"),
         ("Coating Thickness", FLT, 0.004, "Tiles sit on the coating, m"),
         ("Missing Tiles", FLT, 0.0, "Fraction of tiles left off (the coating shows)"),
