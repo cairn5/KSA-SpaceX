@@ -42,11 +42,16 @@ def base(name):
 # ---- Dimensions (metres; part frame = glTF: X up the stack, belly +Z) ----------------------------
 R_HULL = 4.5
 NOSE_LEN = 17.0
-# Blunt nose, one cubic from the tip to full radius 12 m down, then straight to the base. In (x, r):
-NOSE_TIP = (17.0, 0.0)
-NOSE_TIP_HANDLE = (17.0, 2.6)        # radial: a round tip
-NOSE_SHOULDER_HANDLE = (11.5, 4.5)
-NOSE_SHOULDER = (5.0, 4.5)
+# The nose's outline, a Bezier from the tip down to the base: (point, left handle, right handle) in
+# (x, r). Traced in the scratch Nose.blend (2026-11-25): a round tip, full radius 12 m down, then
+# straight to the base at the connector (x = 0).
+NOSE_POINTS = [
+    ((17.0, 0.0), (17.0, -2.065), (17.0, 0.5162)),
+    ((15.4257, 1.4798), (16.2461, 0.9803), (14.6052, 1.9794)),
+    ((12.9902, 2.7218), (13.6691, 2.4315), (11.6324, 3.3024)),
+    ((5.0, 4.5), (8.25, 4.5), (5.0 - 5.0 / 3, 4.5)),
+    ((0.0, 4.5), (5.0 / 3, 4.5), (-5.0 / 3, 4.5)),
+]
 TANK_SHORT = 10.0
 BODY_LEN = 33.0
 BODY_BASE = -BODY_LEN / 2
@@ -615,13 +620,7 @@ def mirror(p, about):
 
 
 def nose_profile():
-    shoulder_out = mirror(NOSE_SHOULDER_HANDLE, NOSE_SHOULDER)
-    ogive = bezier([
-        (NOSE_TIP, mirror(NOSE_TIP_HANDLE, NOSE_TIP), NOSE_TIP_HANDLE),
-        (NOSE_SHOULDER, NOSE_SHOULDER_HANDLE, shoulder_out),
-        ((0.0, R_HULL), (NOSE_SHOULDER[0] / 3, R_HULL), (-NOSE_SHOULDER[0] / 3, R_HULL)),
-    ], 24)
-    return profile("Profile Nose", [ogive, poly((0.0, R_HULL), (0.0, 0.0))], 64)
+    return profile("Profile Nose", [bezier(NOSE_POINTS, 24), poly((0.0, R_HULL), (0.0, 0.0))], 64)
 
 
 def tank_profile(length):
@@ -680,25 +679,35 @@ def rcs_port_profile():
 
 
 # ---- The nose surface, from the profile -----------------------------------------------------------
-def nose_point(t):
-    p0, p1, p2, p3 = (Vector(v) for v in (NOSE_TIP, NOSE_TIP_HANDLE, NOSE_SHOULDER_HANDLE, NOSE_SHOULDER))
-    return (1 - t) ** 3 * p0 + 3 * (1 - t) ** 2 * t * p1 + 3 * (1 - t) * t * t * p2 + t ** 3 * p3
+def nose_outline(steps=400):
+    """The nose's outline as (x, r) points, base to tip, from NOSE_POINTS."""
+    pts = []
+    for (p0, _, h0), (p3, h3, _) in zip(NOSE_POINTS, NOSE_POINTS[1:]):
+        p0, p1, p2, p3 = (Vector(v) for v in (p0, h0, h3, p3))
+        for i in range(steps + 1):
+            t = i / steps
+            pts.append((1 - t) ** 3 * p0 + 3 * (1 - t) ** 2 * t * p1 + 3 * (1 - t) * t * t * p2 + t ** 3 * p3)
+    pts.sort(key=lambda p: p.x)
+    return pts
+
+
+_NOSE_OUTLINE = None
 
 
 def nose_radius(x):
-    """Radius and dr/dx of the nose at height x above its base."""
-    if x <= NOSE_SHOULDER[0]:
-        return R_HULL, 0.0
-    lo, hi = 0.0, 1.0
-    for _ in range(60):
-        mid = (lo + hi) / 2
-        if nose_point(mid).x > x:
-            lo = mid
-        else:
-            hi = mid
-    t = (lo + hi) / 2
-    a, b = nose_point(t - 1e-5), nose_point(t + 1e-5)
-    return nose_point(t).y, (b.y - a.y) / (b.x - a.x)
+    """Radius and dr/dx of the nose at height x above its base (the outline is single-valued in x)."""
+    global _NOSE_OUTLINE
+    if _NOSE_OUTLINE is None:
+        _NOSE_OUTLINE = nose_outline()
+    pts = _NOSE_OUTLINE
+
+    def r_at(xq):
+        for a, b in zip(pts, pts[1:]):
+            if a.x <= xq <= b.x and b.x > a.x:
+                return a.y + (b.y - a.y) * (xq - a.x) / (b.x - a.x)
+        return pts[0].y if xq < pts[0].x else pts[-1].y
+    d = 1e-3
+    return r_at(x), (r_at(x + d) - r_at(x - d)) / (2 * d)
 
 
 def nose_surface(th, h):
