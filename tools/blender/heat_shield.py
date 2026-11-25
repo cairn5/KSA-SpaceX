@@ -262,8 +262,28 @@ MORTAR_INPUTS = [
 ]
 
 
+FIN_INPUTS = [
+    ("Fin Extra", 'NodeSocketFloat', 10.0, "Extra coverage round the forward fins, degrees"),
+    ("Fin Taper From X", 'NodeSocketFloat', 20.6, "Ship X where the extra coverage starts (tapering in diagonally), m"),
+    ("Fin Taper To X", 'NodeSocketFloat', 23.6, "Ship X from which the full extra applies (the forward fins' aft end), m"),
+]
+
+
+def _cov_x(b, G, x):
+    """Half-angle of the tiled side at ship X: Coverage, plus Fin Extra round the forward fins, tapering
+    in diagonally between Fin Taper From X and Fin Taper To X."""
+    t = b.node('ShaderNodeMapRange', clamp=True)
+    b.link(x, t.inputs[0]); b.link(G["Fin Taper From X"], t.inputs[1]); b.link(G["Fin Taper To X"], t.inputs[2])
+    return b.math('RADIANS', b.math('MULTIPLY_ADD', t.outputs[0], G["Fin Extra"], G["Coverage"]))
+
+
+def fin_coverage_deg(x, coverage=110.0, extra=10.0, x_from=20.6, x_to=23.6):
+    t = min(max((x - x_from) / (x_to - x_from), 0.0), 1.0)
+    return coverage + extra * t
+
+
 def build_tiles(tile_mat):
-    ng, gi, go = _group("KSA Heat Shield Tiles", [
+    ng, gi, go = _group("KSA Heat Shield Tiles", FIN_INPUTS + [
         ("Body", OBJ, None, "Body shell"), ("Nose", OBJ, None, "Nose shell"), ("Zone", OBJ, None, "Paint zone"),
         ("Tile Radius", FLT, 0.135, "Hexagon corner radius on the barrel, m (flat to flat = 1.732 x this)"),
         ("Shrink From Radius", FLT, 4.2, "Tiles start getting smaller where the hull radius drops below this, m"),
@@ -362,7 +382,6 @@ def build_tiles(tile_mat):
 
     x_seam = x_at(G["Tip Radius"])
     x_wrap = x_at(G["Wrap Radius"])                 # the straight hoop edge on top of the nose
-    cov_base = b.math('RADIANS', G["Coverage"])
 
     # --- tile centres: rows along the surface, snug neighbours from the belly line outward ---------
     pts = b.node('GeometryNodePoints'); b.link(b.math('MULTIPLY', G["Rows"], G["Columns"]), pts.inputs['Count'])
@@ -413,7 +432,8 @@ def build_tiles(tile_mat):
     jj = b.math('ADD', b.math('SUBTRACT', j, b.math('FLOOR', b.math('MULTIPLY', G["Columns"], 0.5))), b.math('MULTIPLY', odd, 0.5))
     arc = b.math('MULTIPLY', jj, w)                  # distance round the hull from the belly line
     fwd = b.cmp('GREATER_EQUAL', x_row, x_wrap)       # forward of the hoop: tiles go right round
-    cov_row = b.math('MULTIPLY_ADD', fwd, b.math('SUBTRACT', math.pi, cov_base), cov_base)
+    cov_side = _cov_x(b, G, x_row)                   # the side edge here (wider round the forward fins)
+    cov_row = b.math('MULTIPLY_ADD', fwd, b.math('SUBTRACT', math.pi, cov_side), cov_side)
     theta = b.math('ADD', BELLY, b.math('DIVIDE', arc, b.math('MAXIMUM', r_row, 0.01)))
     rc, out_dir, _ = b.ray_in(hull, x_row, theta)
     normal = b.outward(rc, out_dir)
@@ -448,7 +468,7 @@ def build_tiles(tile_mat):
     g = b.store(g, "tile_dth", dth)                              # angle round from the belly line
     # which edge trims this tile if it crosses one: the hoop (on top) or a side edge, whichever is nearer
     to_hoop = b.math('SUBTRACT', x_wrap, x_row)
-    to_side = b.math('MULTIPLY', b.math('SUBTRACT', b.math('ABSOLUTE', dth), cov_base), r_row)
+    to_side = b.math('MULTIPLY', b.math('SUBTRACT', b.math('ABSOLUTE', dth), cov_side), r_row)
     hoop = b.boolean('OR', fwd, b.boolean('AND', b.cmp('GREATER_THAN', to_side, 0.0), b.cmp('LESS_THAN', to_hoop, to_side)))
     g = b.store(g, "tile_hoop", hoop)
     sp = b.node('GeometryNodeSetPosition'); b.link(g, sp.inputs['Geometry']); b.link(rc.outputs['Hit Position'], sp.inputs['Position'])
@@ -543,11 +563,12 @@ def build_tiles(tile_mat):
     vth = b.math('ADD', tdth, rel)
     # outside the shield: past a side edge and aft of the hoop. Pulled back to whichever edge the tile
     # belongs to: forward onto the hoop, or round onto the side edge.
-    outside = b.boolean('AND', b.cmp('GREATER_THAN', b.math('ABSOLUTE', vth), cov_base), b.cmp('LESS_THAN', rp[0], x_wrap))
+    cov_v = _cov_x(b, G, rp[0])
+    outside = b.boolean('AND', b.cmp('GREATER_THAN', b.math('ABSOLUTE', vth), cov_v), b.cmp('LESS_THAN', rp[0], x_wrap))
     is_hoop = b.cmp('GREATER_THAN', b.named("tile_hoop"), 0.5)
     to_side_v = b.boolean('AND', outside, b.boolean('NOT', is_hoop))
     to_hoop_v = b.boolean('AND', outside, is_hoop)
-    vth2 = b.math('ADD', vth, b.math('MULTIPLY', to_side_v, b.math('SUBTRACT', b.math('MULTIPLY', b.math('SIGN', vth), cov_base), vth)))
+    vth2 = b.math('ADD', vth, b.math('MULTIPLY', to_side_v, b.math('SUBTRACT', b.math('MULTIPLY', b.math('SIGN', vth), cov_v), vth)))
     nth = b.math('ADD', vth2, BELLY)
     xv = b.math('ADD', rp[0], b.math('MULTIPLY', to_hoop_v, b.math('SUBTRACT', x_wrap, rp[0])))
     rtrim = b.node('GeometryNodeSetPosition'); b.link(real.outputs[0], rtrim.inputs['Geometry'])
@@ -585,7 +606,7 @@ def build_tiles(tile_mat):
 
 
 def build_coating(coat_mat):
-    ng, gi, go = _group("KSA Heat Shield Coating", MORTAR_INPUTS + [
+    ng, gi, go = _group("KSA Heat Shield Coating", MORTAR_INPUTS + FIN_INPUTS + [
         ("Zone", OBJ, None, "Paint zone"),
         ("Coating Thickness", FLT, 0.004, "How far the coating sits off the steel, m"),
         ("Tile Thickness", FLT, 0.035, "Keep equal to the tiles' Tile Thickness: mortar fills the gaps up to the tile faces, m"),
@@ -602,7 +623,7 @@ def build_coating(coat_mat):
     b.link(zone, dl.inputs['Geometry']); b.link(b.cmp('LESS_THAN', b.named("Underseal"), 0.01), dl.inputs['Selection'])
     q = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
     qr = b.math('SQRT', b.math('ADD', b.math('MULTIPLY', q[1], q[1]), b.math('MULTIPLY', q[2], q[2])))
-    cov = b.math('RADIANS', G["Coverage"])
+    cov = _cov_x(b, G, q[0])
     lim = b.math('ADD', cov, b.math('DIVIDE', G["Underseal Margin"], b.math('MAXIMUM', qr, 0.1)))
     x_edge = b.math('SUBTRACT', G["Wrap X"], G["Underseal Margin"])
     vth = b.math('SUBTRACT', b.math('FLOORED_MODULO', b.math('ADD', b.math('SUBTRACT', b.math('ARCTAN2', q[2], q[1]), BELLY),
@@ -812,7 +833,7 @@ def make_zone(force=False, step_x=0.12, steps_round=180, coverage_deg=110.0, wra
         for co, th in ring:
             r = math.hypot(co.y, co.z)
             off = abs((th - BELLY + math.pi) % (2 * math.pi) - math.pi)
-            side = max(0.0, off - cov) * r                  # metres past the side edge
+            side = max(0.0, off - math.radians(fin_coverage_deg(co.x, coverage_deg))) * r   # m past the side edge
             hoop = max(0.0, x_wrap - co.x)                  # metres aft of the hoop edge
             beyond = min(side, hoop)                        # tiled: inside the side edges or forward of the hoop
             mverts.append(co)
