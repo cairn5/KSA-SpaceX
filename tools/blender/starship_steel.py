@@ -18,11 +18,15 @@ Layers
   * Spot welds: a faint line of dimples down every stringer.
   * Large-scale unevenness: low-detail 3D noise, waves over several panels.
   * Segment variants: the skin is cut into tiles (Tile Bays stringer bays x one
-    ring). Most are plain; a few carry a greeble: a doubler plate with a
-    fastener border, an access hatch, or a column of repeating bracket pads.
-    Whole rings can also carry a fastener band (an internal frame).
-  * Ring grime: oxidation/dirt along the ring welds, mostly below the weld,
-    strongly random per weld (Ring Grime Bias: a few welds are filthy).
+    ring). Most are plain; a few carry greebles, mostly small dark crisp marks
+    (clips, tabs, bolt heads) as in photos of the real ship:
+      - a ladder of dash marks beside a stringer (1-3 columns),
+      - a dash pair/triple or dot block repeated in every bay at one height,
+      - a round port: dark gasket ring, bolt circle, ring of tabs,
+      - a doubler plate with a bolt border (rare).
+    Whole rings can carry a dash/dot row in every bay; loose flecks everywhere.
+  * Ring welds: a thin dark line on every weld, plus oxidation/dirt mostly
+    below the weld, strongly random per weld (Ring Grime Bias: a few are filthy).
   * Streaks: stains running down from spot welds and from grimy ring welds.
   * Per-ring and per-sheet tint, vertical roll streaks in roughness.
 """
@@ -54,15 +58,20 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Unevenness", "Unevenness Detail", F, 0.8, 0, 15, "Noise octaves; keep low or every panel ripples"),
     ("Unevenness", "Dents", F, 0.0, 0, 2, "Optional smaller dents, as a fraction of Unevenness"),
     ("Segments", "Tile Bays", F, 4, 1, 100, "Stringer bays per tile; should divide Stringers"),
-    ("Segments", "Doubler Chance", F, 0.06, 0, 1, "Tiles with a doubler plate"),
-    ("Segments", "Hatch Chance", F, 0.03, 0, 1, "Tiles with an access hatch"),
-    ("Segments", "Pad Column Chance", F, 0.07, 0, 1, "Tiles with a column of bracket pads"),
-    ("Segments", "Frame Band Chance", F, 0.15, 0, 1, "Rings with a fastener band (internal frame)"),
-    ("Segments", "Band Fasteners per Bay", F, 8, 1, 100, "Whole number"),
-    ("Segments", "Fastener Radius", F, 0.007, 0.001, 0.05, "(m)"),
-    ("Segments", "Fastener Depth", F, 0.0004, 0, 0.01, "Recess depth (m)"),
-    ("Segments", "Plate Thickness", F, 0.0012, 0, 0.02, "Doubler plate / pad thickness (m)"),
-    ("Segments", "Greeble Dirt", F, 0.5, 0, 1, "Dirt in fastener recesses (random per tile)"),
+    ("Segments", "Doubler Chance", F, 0.03, 0, 1, "Tiles with a doubler plate and bolt border"),
+    ("Segments", "Port Chance", F, 0.015, 0, 1, "Tiles with a round port (gasket, bolt circle, tab ring)"),
+    ("Segments", "Ladder Chance", F, 0.08, 0, 1, "Tiles with a ladder of dash marks beside a stringer"),
+    ("Segments", "Bay Group Chance", F, 0.1, 0, 1, "Tiles with a dash/dot group in every bay at one height"),
+    ("Segments", "Dash Row Chance", F, 0.25, 0, 1, "Rings with a dash/dot group in every bay round the ring"),
+    ("Segments", "Group Skip", F, 0.25, 0, 1, "Fraction of bays missing their group"),
+    ("Segments", "Fleck Density", F, 0.1, 0, 1, "Loose dark flecks: chance per 15 cm cell"),
+    ("Segments", "Fastener Radius", F, 0.007, 0.001, 0.05, "Bolt head radius (m)"),
+    ("Segments", "Mark Relief", F, 0.0002, 0, 0.01, "How far marks stand proud (m); more and their"
+     " edges catch the sky as a pale outline"),
+    ("Segments", "Plate Thickness", F, 0.0012, 0, 0.02, "Doubler plate thickness (m)"),
+    ("Segments", "Greeble Dirt", F, 0.5, 0, 1, "Grime round doubler edges (random per tile)"),
+    ("Ring Grime", "Weld Line", F, 0.7, 0, 1, "Thin dark line on every ring weld"),
+    ("Ring Grime", "Weld Line Width", F, 0.005, 0.0005, 0.05, "(m)"),
     ("Ring Grime", "Ring Grime", F, 1.6, 0, 3, "Grime on the dirtiest ring welds (clamped to 1)"),
     ("Ring Grime", "Ring Grime Bias", F, 2.5, 0.1, 20, "Higher = fewer welds carry heavy grime"),
     ("Ring Grime", "Grime Width Above", F, 0.05, 0, 1, "Band width above the weld (m)"),
@@ -81,9 +90,11 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Surface", "Roughness Streaks", F, 0.03, 0, 0.5, "Vertical roll streaks"),
     ("Surface", "Dirt Color", C, (0.10, 0.08, 0.06, 1), None, None, "Grime"),
     ("Surface", "Dirt Roughness", F, 0.9, 0, 1, "Roughness where dirt is thick"),
+    ("Surface", "Mark Color", C, (0.035, 0.033, 0.03, 1), None, None, "Clips, tabs, bolts, flecks"),
+    ("Surface", "Mark Roughness", F, 0.55, 0, 1, ""),
 ]
 OUTPUTS = [("Base Color", C), ("Metallic", F), ("Roughness", F), ("Specular", F), ("Height", F),
-           ("Dirt", F), ("Ring Grime", F), ("Streaks", F), ("Variant", F), ("Panel Random", F)]
+           ("Dirt", F), ("Ring Grime", F), ("Streaks", F), ("Marks", F), ("Variant", F), ("Panel Random", F)]
 STREAK_CELLS_PER_RING = 4  # streak sources down a stringer: one possible source per quarter ring
 STREAK_REACH = 4  # source cells above a point that can stain it (4 x 0.46 m = 1.8 m)
 
@@ -214,16 +225,6 @@ def build_group():
         i = mn(mx(M('ROUND', add(div(p, step), half)), 0.0), sub(n, 1.0))
         return sub(p, mul(sub(i, half), step)), i
 
-    def fastener_border(px, py, hx, hy, pitch):
-        """Recess field for fasteners round the border of a rectangle (half sizes hx, hy)."""
-        nx = add(M('ROUND', div(mul(hx, 2.0), pitch)), 1.0)
-        ny = add(M('ROUND', div(mul(hy, 2.0), pitch)), 1.0)
-        dx, ix = grid_axis(px, nx, div(mul(hx, 2.0), sub(nx, 1.0)))
-        dy, iy = grid_axis(py, ny, div(mul(hy, 2.0), sub(ny, 1.0)))
-        edge = mx(mx(lt(ix, 0.5), M('GREATER_THAN', ix, sub(nx, 1.5))),
-                  mx(lt(iy, 0.5), M('GREATER_THAN', iy, sub(ny, 1.5))))
-        return mul(gauss(length2(dx, dy), G("Fastener Radius")), edge)
-
     # ---------------- coordinates ----------------
     sec["cur"] = "Coordinates (metres, cylindrical)"
     tc = new('ShaderNodeTexCoord')
@@ -280,63 +281,120 @@ def build_group():
     unev = lbl(mul(add(rand_pm(n1), mul(rand_pm(n2), G("Dents"))), G("Unevenness")), "unevenness m")
 
     # ---------------- segment variants ----------------
+    # Marks are what the photos show most: small dark clips/tabs/bolts, crisp-edged so there is no
+    # half-dark fringe (a part-dark diffuse fringe lights up pale under the sun).
+    def mark(d, soft=0.0012):
+        """Signed distance -> 0..1 mark coverage with a crisp, slightly soft edge."""
+        return smooth(d, soft, -soft)
+
     sec["cur"] = "Segment variants (tiles)"
     tS = div(s, G("Tile Bays"))
     tile = M('FLOOR', tS, label="tile index")
     tileW = mul(bayW, G("Tile Bays"))
     px = lbl(mul(sub(M('FRACT', tS), 0.5), tileW), "tile x m")
-    py = lbl(mul(sub(M('FRACT', r), 0.5), G("Ring Height")), "tile y m")
+    py = lbl(mul(sub(M('FRACT', r), 0.5), G("Ring Height")), "tile y m (also ring y)")
+    bx = lbl(mul(sub(M('FRACT', s), 0.5), bayW), "bay x m")
     pick = white(xyz(tile, iR, 41.0), "variant pick").outputs['Value']
     a = rgb(white(xyz(tile, iR, 43.0), "tile random A").outputs['Color'])
     b = rgb(white(xyz(tile, iR, 47.0), "tile random B").outputs['Color'])
     c1 = G("Doubler Chance")
-    c2 = add(c1, G("Hatch Chance"))
-    c3 = add(c2, G("Pad Column Chance"))
+    c2 = add(c1, G("Port Chance"))
+    c3 = add(c2, G("Ladder Chance"))
+    c4 = add(c3, G("Bay Group Chance"))
     isD = lbl(lt(pick, c1), "doubler?")
-    isH = lbl(sub(lt(pick, c2), isD), "hatch?")
-    isP = lbl(sub(lt(pick, c3), lt(pick, c2)), "pads?")
-    variant = lbl(add(add(isD, mul(isH, 2.0)), mul(isP, 3.0)), "variant 0-3")
+    isO = lbl(sub(lt(pick, c2), isD), "port?")
+    isL = lbl(sub(lt(pick, c3), lt(pick, c2)), "ladder?")
+    isB = lbl(sub(lt(pick, c4), lt(pick, c3)), "bay groups?")
+    variant = lbl(add(add(isD, mul(isO, 2.0)), add(mul(isL, 3.0), mul(isB, 4.0))), "variant 0-4")
+
+    def dots_border(qx, qy, hx, hy, pitch):
+        """Square bolt heads round the border of a rectangle (half sizes hx, hy)."""
+        nx = add(M('ROUND', div(mul(hx, 2.0), pitch)), 1.0)
+        ny = add(M('ROUND', div(mul(hy, 2.0), pitch)), 1.0)
+        dx, ix = grid_axis(qx, nx, div(mul(hx, 2.0), sub(nx, 1.0)))
+        dy, iy = grid_axis(qy, ny, div(mul(hy, 2.0), sub(ny, 1.0)))
+        edge = mx(mx(lt(ix, 0.5), M('GREATER_THAN', ix, sub(nx, 1.5))),
+                  mx(lt(iy, 0.5), M('GREATER_THAN', iy, sub(ny, 1.5))))
+        return mul(mark(sub(length2(dx, dy), G("Fastener Radius"))), edge)
 
     sec["cur"] = "Doubler plate"
     hx = madd(a[0], 0.25, 0.15); hy = madd(a[1], 0.30, 0.12)
     qx = sub(px, mul(rand_pm(a[2]), 0.15)); qy = sub(py, mul(rand_pm(b[0]), 0.2))
-    plate = smooth(rrect(qx, qy, hx, hy, 0.02), 0.003, -0.003, label="plate")
-    dblF = fastener_border(qx, qy, sub(hx, 0.025), sub(hy, 0.025), 0.05)
-    dblH = lbl(mul(sub(mul(plate, G("Plate Thickness")), mul(dblF, G("Fastener Depth"))), isD), "doubler height")
-    dblDirt = mul(dblF, isD)
+    plate = mul(smooth(rrect(qx, qy, hx, hy, 0.02), 0.003, -0.003, label="plate"), isD)
+    dblM = mul(dots_border(qx, qy, sub(hx, 0.025), sub(hy, 0.025), 0.05), isD)
 
-    sec["cur"] = "Access hatch"
-    hx = madd(a[0], 0.12, 0.18); hy = madd(a[1], 0.15, 0.2)
-    qx = sub(px, mul(rand_pm(a[2]), 0.2)); qy = sub(py, mul(rand_pm(b[0]), 0.2))
-    outline = gauss(rrect(qx, qy, hx, hy, 0.05), 0.004)
-    hatF = fastener_border(qx, qy, sub(hx, 0.025), sub(hy, 0.025), 0.06)
-    hatH = lbl(mul(add(mul(outline, 0.0008), mul(hatF, G("Fastener Depth"))), mul(isH, -1.0)), "hatch height")
-    hatDirt = mul(add(hatF, mul(outline, 0.5)), isH)
+    sec["cur"] = "Round port"
+    ox = sub(px, mul(rand_pm(a[2]), 0.25)); oy = sub(py, mul(rand_pm(b[0]), 0.35))
+    rho = length2(ox, oy)
+    th = M('ARCTAN2', oy, ox)
+    R1 = madd(a[0], 0.08, 0.2)
+    ringM = mark(sub(absv(sub(rho, sub(R1, 0.02))), 0.02))  # dark gasket ring 4 cm wide
 
-    sec["cur"] = "Bracket pad column"
-    period = madd(a[1], 0.2, 0.25)
-    qx = sub(px, mul(rand_pm(a[0]), 0.4))
-    qy = mul(sub(M('FRACT', div(py, period)), 0.5), period)
-    pad = smooth(rrect(qx, qy, 0.035, 0.03, 0.008), 0.002, -0.002, label="pad")
-    dx, _ = grid_axis(qx, 2.0, 0.04)
-    dy, _ = grid_axis(qy, 2.0, 0.03)
-    padF = gauss(length2(dx, dy), G("Fastener Radius"))
-    padH = lbl(mul(sub(mul(pad, mul(G("Plate Thickness"), 0.7)), mul(padF, G("Fastener Depth"))), isP), "pad height")
-    padDirt = mul(padF, isP)
+    def polar_marks(n, radius, half_rad, half_tan):
+        """n marks evenly round a circle; each a small rect (radial x tangential half sizes)."""
+        step = 2 * math.pi / n
+        dth = sub(th, mul(M('ROUND', div(th, step)), step))
+        rad = sub(mul(rho, M('COSINE', dth)), radius)
+        tan = mul(rho, M('SINE', dth))
+        return mark(rrect(rad, tan, half_rad, half_tan, mn(half_rad, half_tan)))
 
-    sec["cur"] = "Frame band (whole ring)"
+    boltsM = polar_marks(24, add(R1, 0.035), 0.008, 0.008)
+    tabsM = polar_marks(12, add(R1, 0.13), 0.008, 0.028)
+    portM = mul(mx(mx(ringM, boltsM), tabsM), isO)
+    portH = mul(mul(smooth(sub(rho, sub(R1, 0.04)), 0.002, -0.002), isO), 0.0008)  # cover plate
+
+    sec["cur"] = "Dash ladder"
+    ks = add(M('FLOOR', mul(a[0], sub(G("Tile Bays"), 1.0))), 1.0)  # an interior stringer of the tile
+    lx = sub(sub(px, mul(sub(ks, mul(G("Tile Bays"), 0.5)), bayW)), mul(rand_pm(a[1]), 0.06))
+    ly = sub(py, mul(rand_pm(b[0]), 0.35))
+    half = madd(b[1], 0.4, 0.15)  # ladder half length 0.15..0.55 m
+    cols = add(M('FLOOR', mul(b[2], 3.0)), 1.0)  # 1..3 columns
+    rung = madd(a[2], 0.04, 0.06)  # rung pitch 6..10 cm
+    ldx, _ = grid_axis(lx, cols, 0.045)
+    ldy = mul(sub(M('FRACT', div(ly, rung)), 0.5), rung)
+    inside = lt(absv(ly), half)
+    ladM = mul(mul(mark(rrect(ldx, ldy, 0.018, 0.006, 0.002)), inside), isL)
+
+    def bay_group(gy, kind, count, seed, label):
+        """In every bay: a group at height gy, either 2-3 dashes (kind < 0.5) or a 2-3 x 1-2 dot block."""
+        skip = lt(white(xyz(M('FLOOR', s), iR, seed), label + " bay skip").outputs['Value'], G("Group Skip"))
+        gx = sub(bx, mul(rand_pm(count), 0.06))
+        dy = sub(py, gy)
+        nd = add(M('FLOOR', mul(count, 2.0)), 2.0)  # 2..3
+        ddx, _ = grid_axis(gx, nd, 0.09)
+        dash = mark(rrect(ddx, dy, 0.035, 0.009, 0.003))
+        nx = add(M('FLOOR', mul(count, 2.0)), 2.0)
+        ny = add(M('FLOOR', mul(M('FRACT', mul(count, 7.0)), 2.0)), 1.0)  # 1..2
+        pdx, _ = grid_axis(gx, nx, 0.05)
+        pdy, _ = grid_axis(dy, ny, 0.05)
+        dot = mark(rrect(pdx, pdy, 0.011, 0.011, 0.004))
+        isDash = lt(kind, 0.5)
+        return lbl(mul(madd(isDash, sub(dash, dot), dot), sub(1.0, skip)), label)
+
+    sec["cur"] = "Bay groups (tile) and dash rows (whole ring)"
+    grpT = mul(bay_group(mul(rand_pm(b[0]), 0.6), a[1], a[2], 61.0, "tile bay group"), isB)
     wr = rgb(white(xyz(iR, 0.0, 53.0), "ring variant").outputs['Color'])
-    isF = lbl(lt(wr[0], G("Frame Band Chance")), "frame band?")
-    bandY = mul(rand_pm(wr[1]), 0.5)
-    fdy = sub(absv(sub(py, bandY)), 0.02)  # two rows, 4 cm apart
-    fdx = mul(sub(M('FRACT', mul(s, G("Band Fasteners per Bay"))), 0.5), div(bayW, G("Band Fasteners per Bay")))
-    bandF = mul(gauss(length2(fdx, fdy), G("Fastener Radius")), isF)
-    bandH = lbl(mul(bandF, mul(G("Fastener Depth"), -1.0)), "band height")
+    isRow = lbl(lt(wr[0], G("Dash Row Chance")), "dash row?")
+    wr2 = rgb(white(xyz(iR, 0.0, 59.0), "ring variant B").outputs['Color'])
+    grpR = mul(bay_group(mul(rand_pm(wr[1]), 0.65), wr[2], wr2[0], 67.0, "ring dash row"), isRow)
+
+    sec["cur"] = "Flecks"
+    fu = mul(s, bayW)  # arc length round the hull (m)
+    cell = 0.15
+    cu, cv = M('FLOOR', div(fu, cell)), M('FLOOR', div(z, cell))
+    fr = rgb(white(xyz(cu, cv, 71.0), "fleck random").outputs['Color'])
+    fv = white(xyz(cu, cv, 73.0), "fleck pick").outputs['Value']
+    fdx = sub(mul(sub(M('FRACT', div(fu, cell)), 0.5), cell), mul(rand_pm(fr[0]), cell * 0.35))
+    fdy = sub(mul(sub(M('FRACT', div(z, cell)), 0.5), cell), mul(rand_pm(fr[1]), cell * 0.35))
+    frad = madd(fr[2], 0.006, 0.003)
+    fleckM = mul(mark(sub(length2(fdx, fdy), frad), 0.0008), lt(fv, G("Fleck Density")))
 
     sec["cur"] = "Greebles combined"
-    greebleH = lbl(add(add(dblH, hatH), add(padH, bandH)), "greeble height")
-    greebleDirt = lbl(mul(mul(mx(mx(dblDirt, hatDirt), mx(padDirt, bandF)), G("Greeble Dirt")), sq(b[1])),
-                      "greeble dirt")
+    marks = lbl(mn(mx(mx(mx(dblM, portM), mx(ladM, grpT)), mx(grpR, fleckM)), 1.0), "MARKS")
+    greebleH = lbl(add(add(mul(plate, G("Plate Thickness")), portH), mul(marks, G("Mark Relief"))),
+                   "greeble height")
+    greebleDirt = lbl(mul(mul(gauss(rrect(qx, qy, hx, hy, 0.02), 0.012), isD), mul(G("Greeble Dirt"), sq(b[1]))),
+                      "doubler edge dirt")
 
     # ---------------- ring grime ----------------
     def ring_weight(line_id, label):
@@ -353,6 +411,7 @@ def build_group():
     blot = smooth(noise(P, 1.5, 3.0, 0.6, "grime blotches"), 0.3, 0.7, 0.45, 1.0)
     runs = smooth(noise(vmul(P, (30.0, 30.0, 1.0)), 1.0, 3.0, 0.5, "grime runs"), 0.3, 0.7, 0.7, 1.0)
     grime = lbl(mn(mul(mul(prof, wRing), mul(blot, runs)), 1.0), "RING GRIME")
+    weldLine = lbl(mul(mul(gauss(dR, G("Weld Line Width")), G("Weld Line")), madd(blot, 0.5, 0.5)), "WELD LINE")
 
     # ---------------- streaks ----------------
     def streak(du, down, id_vec, chance, tag):
@@ -420,16 +479,22 @@ def build_group():
 
     col = mixc(streaks, steel.outputs[0], G("Streak Color"), "streak stain")
     col = mixc(grime, col, G("Oxidation Color"), "ring grime")
-    col = lbl(mixc(dirt, col, G("Dirt Color"), "dirt"), "BASE COLOR")
-    roughF = lbl(madd(thick, sub(G("Dirt Roughness"), rough), rough), "ROUGHNESS")
-    # streaks stay metallic (a brown-tinted, dimmer reflection): any diffuse in them lights up pale in sun
-    metal = lbl(sub(1.0, thick), "METALLIC")
-    spec = lbl(madd(soil, -0.3, 0.5), "SPECULAR")
+    col = mixc(weldLine, col, G("Oxidation Color"), "weld line")
+    col = mixc(dirt, col, G("Dirt Color"), "dirt")
+    col = lbl(mixc(marks, col, G("Mark Color"), "marks"), "BASE COLOR")
+    roughF = madd(thick, sub(G("Dirt Roughness"), rough), rough)
+    # Anything part-dark and part-diffuse lights up pale in sun (pale rims round marks and dirt), so
+    # metallic/roughness only switch where a mark is fully on; streaks stay metallic throughout.
+    markCore = M('POWER', marks, 4.0, label="mark core")
+    roughF = lbl(madd(markCore, sub(G("Mark Roughness"), roughF), roughF), "ROUGHNESS")
+    metal = lbl(mul(sub(1.0, thick), mul(sub(1.0, markCore), sub(1.0, mul(weldLine, 0.5)))), "METALLIC")
+    # marks are near-black and nearly spec-free: any sky sheen on them makes them look hollow and grey
+    spec = lbl(madd(marks, -0.42, madd(soil, -0.3, 0.5)), "SPECULAR")
 
     out = new('NodeGroupOutput')
     for name, sock in [("Base Color", col), ("Metallic", metal), ("Roughness", roughF), ("Specular", spec),
                        ("Height", height), ("Dirt", dirt), ("Ring Grime", grime), ("Streaks", streaks),
-                       ("Variant", variant), ("Panel Random", pan)]:
+                       ("Marks", marks), ("Variant", variant), ("Panel Random", pan)]:
         L.new(sock, out.inputs[name])
 
     _layout(ng, secmap, gins)
