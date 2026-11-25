@@ -9,17 +9,24 @@
   built 60 deg out from tucked, and fold 90 deg at 30 deg/s: the Flap defaults. Each flap subpart
   carries its own box collider (its flying shape). tools/Bundle's check confirms every flap subpart
   in KSAStarshipAssets.xml is listed here and lies as KSAero's flaps do.
+
+  Each flap's baked heat shield is a second, look-only subpart (no collider: no aero of its own),
+  listed beside the flap so it turns with it.
 -->
 <KSAeroSurfaces>
   <!-- Aft flaps, port and starboard (mirror images). -->
   <Flap FoldRangeDeg="90" RestFoldDeg="60" RateDegS="30">
     <Subpart Id="KSAStarship_Subpart_FlapAftPort" />
+    <Subpart Id="KSAStarship_Subpart_HeatShieldFlapAftPort" />
     <Subpart Id="KSAStarship_Subpart_FlapAftStarboard" />
+    <Subpart Id="KSAStarship_Subpart_HeatShieldFlapAftStarboard" />
   </Flap>
 
   <!-- Forward flaps, port and starboard. -->
   <Flap FoldRangeDeg="90" RestFoldDeg="60" RateDegS="30">
     <Subpart Id="KSAStarship_Subpart_FlapForwardPort" />
+    <Subpart Id="KSAStarship_Subpart_HeatShieldFlapForwardPort" />
     <Subpart Id="KSAStarship_Subpart_FlapForwardStarboard" />
+    <Subpart Id="KSAStarship_Subpart_HeatShieldFlapForwardStarboard" />
   </Flap>
 </KSAeroSurfaces>

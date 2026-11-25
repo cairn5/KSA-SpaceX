@@ -264,8 +264,8 @@ def _mortar(b, G, tiles_geo):
 
 MORTAR_INPUTS = [
     ("Tiles", OBJ, None, "The tiles object: mortar follows its gaps and curvature"),
-    ("Mortar From Radius", FLT, 2.8, "Mortar only where the local radius of curvature is below this, m"),
-    ("Mortar To Radius", FLT, 1.6, "Full mortar below this local radius of curvature, m"),
+    ("Mortar From Radius", FLT, 1.0, "Mortar only where the local radius of curvature is below this, m"),
+    ("Mortar To Radius", FLT, 0.6, "Full mortar below this local radius of curvature, m"),
     ("Mortar From Gap", FLT, 0.0008, "No mortar where the gap round the tiles is under this, m"),
     ("Mortar To Gap", FLT, 0.003, "Full mortar where the gap is this wide, m"),
 ]
@@ -317,8 +317,8 @@ def build_tiles(tile_mat):
         ("Coverage", FLT, 95.0, "Tiled side either side of the belly, degrees (the edges are trimmed to this line)"),
         ("Wrap Radius", FLT, 2.9, "Forward of the ring where the hull radius is this, the tiles go right round (a straight hoop edge on top), m"),
         ("Seam Gap", FLT, 0.004, "Joint between the tip tiles and the side rows, m"),
-        ("Smear From Radius", FLT, 2.8, "Mortar smears on the tiles start where the local radius of curvature drops below this, m"),
-        ("Smear To Radius", FLT, 1.4, "Full smearing below this local radius of curvature, m"),
+        ("Smear From Radius", FLT, 1.0, "Mortar smears on the tiles start where the local radius of curvature drops below this, m"),
+        ("Smear To Radius", FLT, 0.5, "Full smearing below this local radius of curvature, m"),
         ("Start X", FLT, -16.45, "Aft end of the tiled hull (ship X, m)"),
         ("End X", FLT, 34.28, "Nose tip (ship X, m)"),
         ("Profile Samples", INT, 2500, "Samples of the hull profile, for distances along the surface"),

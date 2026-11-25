@@ -6,8 +6,9 @@ using KSA;
 /// <summary>
 /// KSAero moves the surfaces mod/KSAeroSurfaces.xml lists (KSAero's SurfaceCatalog reads it in the
 /// game), so that file and the parts must agree:
-///  - every flap subpart in the assets is listed, and every listed subpart exists with one box
-///    collider (the flying shape KSAero finds and turns);
+///  - every flap subpart in the assets (the flap and its heat shield) is listed, and every listed
+///    subpart exists with one box collider (the flying shape KSAero finds and turns), or with none
+///    (a look-only subpart, such as a flap's heat shield, that turns with it);
 ///  - each listed flap's box lies as its entry says KSAero will hinge it: one end on the hinge line
 ///    (part Z through the origin), its span (local X) out along the flap at the entry's rest fold
 ///    from tucked (towards part +Y), its chord (local Y) along the hinge, and thin through the plate.
@@ -50,7 +51,7 @@ internal static class FlapCheck
                 listed[(string)s.Attribute("Id")!] = entry;
 
         var subparts = assets.Elements("SubPart").ToDictionary(e => (string)e.Attribute("Id")!, StringComparer.Ordinal);
-        foreach (string id in subparts.Keys.Where(id => id.Contains("_Flap", StringComparison.Ordinal) && !listed.ContainsKey(id)))
+        foreach (string id in subparts.Keys.Where(id => id.Contains("Flap", StringComparison.Ordinal) && !listed.ContainsKey(id)))
             Fail($"{id} is a flap in the assets but not listed in KSAeroSurfaces.xml, so KSAero will not move it");
 
         foreach ((string id, XElement entry) in listed)
@@ -63,6 +64,11 @@ internal static class FlapCheck
             if (entry.Name.LocalName != "Flap")
             {
                 Console.WriteLine($"flaps: {id} is a <{entry.Name.LocalName}>; only flaps are checked here");
+                continue;
+            }
+            if (!subparts[id].Descendants("Collider").Any())
+            {
+                Console.WriteLine($"flaps: {id} is look-only (no collider) and turns with its entry");
                 continue;
             }
             Box? found = BoxOf(assets, id);

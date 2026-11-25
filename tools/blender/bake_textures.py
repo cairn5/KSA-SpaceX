@@ -16,7 +16,9 @@ The game's raster shading is not Cycles: stock KSA metal sits at roughness ~0.4-
 normal maps tilt up to ~0.6 at panel edges, where the steel's true-to-scale grooves (2 mm deep, 9 cm
 wide) tilt 0.04 and read flat, and roughness 0.28 reads as polished chrome under the sun. So the bake
 sets GAME_PBR on the steel for the PBR pass and scales the RELIEF inputs by RELIEF_GAIN for the normal
-pass; the material in the .blend (and Cycles renders) keep their own values.
+pass. With metallic 1 the base colour is the mirror reflectance: stock metal's is ~0.23 (linear,
+median), true steel's ~0.6, and at 0.6 the hull reads as chrome in KSA's lighting; the diffuse pass
+scales it by GAME_BASE_SCALE. The material in the .blend (and Cycles renders) keep their own values.
 """
 import os
 
@@ -27,6 +29,7 @@ STEEL_SETS = ("Body", "Nose", "FlapAftPort", "FlapAftStarboard", "FlapForwardPor
 SIZES = {"Body": 4096, "Nose": 4096}          # raised from 2048 so the greebles survive
 GAME_PBR = {"Roughness": 0.42, "Roughness Streaks": 0.08}
 RELIEF_GAIN = 3.0
+GAME_BASE_SCALE = 0.6
 RELIEF = {"Ring Groove Depth": RELIEF_GAIN, "Stringer Groove Depth": RELIEF_GAIN, "Weld Depth": RELIEF_GAIN,
           "Mark Relief": RELIEF_GAIN, "Plate Thickness": RELIEF_GAIN, "Spacer Thickness": RELIEF_GAIN,
           "Ridge Height": RELIEF_GAIN, "Wide Ridge Height": RELIEF_GAIN, "Unevenness": 1.5}
@@ -148,6 +151,11 @@ def bake(sets=STEEL_SETS, samples=8):
                     extra = None
                     if kind == "PBR":
                         extra = _pbr_socket(nt, g); sock = extra.outputs[0]
+                    elif kind == "Diffuse":
+                        extra = nt.nodes.new('ShaderNodeVectorMath'); extra.operation = 'SCALE'
+                        nt.links.new(g.outputs['Base Color'], extra.inputs[0])
+                        extra.inputs['Scale'].default_value = GAME_BASE_SCALE
+                        sock = extra.outputs[0]
                     with _Inputs(g, values=GAME_PBR if kind == "PBR" else None,
                                  gains=RELIEF if kind == "Normal" else None):
                         _bake(obj, mat, img, how, sock)
