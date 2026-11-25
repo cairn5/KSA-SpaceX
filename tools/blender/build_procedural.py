@@ -78,7 +78,6 @@ FLAP_KINDS = ("Aft", "Forward")
 FLAP_SIDES = ("Port", "Starboard")
 FLAP_SHAPES_JSON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "flap_shapes.json")
 FLAP_HARDPOINT_SCALE = 0.5
-FWD_FLAP_H = 7.0 + NOSE_SHIFT                          # forward flap hinge point above the nose's base
 
 # ---- Texture sets: one material (Diffuse, Normal, PBR images) per part --------------------------
 # set: (image size, subparts). The RCS housings and ports sit on both the body and the nose, so they
@@ -113,7 +112,7 @@ def to_blender(position, quat_xyzw, scale=(1, 1, 1)):
     return C @ m @ C.inverted()
 
 
-scene = bpy.data.scenes[0]
+scene = bpy.data.scenes.get(STEM) or bpy.context.scene      # the ship's scene, not the flap shapes'
 view_layer = scene.view_layers[0]
 atlas = bpy.data.collections[ATLAS]
 
@@ -484,21 +483,33 @@ def build_flap_from_shape(uv):
 
 
 def flap_shape(kind):
-    """The editable shape of a flap pair: kept if the .blend has it, else made from flap_shapes.json."""
+    """The editable shape of a flap pair, in its own scene: kept if the .blend has it, else made
+    from flap_shapes.json. Its X location is where the pair is mounted along the ship."""
+    shapes_scene = bpy.data.scenes.get(flap_fit.SHAPES) or bpy.data.scenes.new(flap_fit.SHAPES)
     coll = bpy.data.collections.get(flap_fit.SHAPES)
     if coll is None:
         coll = bpy.data.collections.new(flap_fit.SHAPES)
-        scene.collection.children.link(coll)
+    if coll.name in scene.collection.children:
+        scene.collection.children.unlink(coll)
+    for other in list(shapes_scene.collection.children):     # only the shapes in their scene
+        if other != coll:
+            shapes_scene.collection.children.unlink(other)
+    if coll.name not in shapes_scene.collection.children:
+        shapes_scene.collection.children.link(coll)
+    shapes_scene.view_layers[0].layer_collection.children[coll.name].hide_viewport = False
+    seed = json.load(open(FLAP_SHAPES_JSON, encoding="utf-8"))[kind]
     obj = flap_fit.shape_object(kind)
     if obj is not None:
+        if obj.location.x == 0.0 and "hinge_x" in seed:      # made before shapes carried their mount
+            obj.location.x = seed["hinge_x"]
         return obj
-    seed = json.load(open(FLAP_SHAPES_JSON, encoding="utf-8"))[kind]
     me = bpy.data.meshes.new(f"Flap {kind} shape")
     me.from_pydata(seed["verts"], [], seed["faces"])
     me.validate()
     for poly, smooth in zip(me.polygons, seed.get("smooth", [])):
         poly.use_smooth = smooth
     obj = bpy.data.objects.new(f"Flap {kind} shape", me)
+    obj.location.x = seed.get("hinge_x", 0.0)
     coll.objects.link(obj)
     if seed.get("bevel"):
         bevel = obj.modifiers.new("Bevel", 'BEVEL')
@@ -703,20 +714,6 @@ def rcs_clusters(surface_at, axial_exhaust):
     return housings, ports
 
 
-def forward_hardpoints():
-    out = []
-    for side_name in ("Port", "Starboard"):
-        th = math.pi if side_name == "Port" else 0.0
-        p, n = nose_surface(th, FWD_FLAP_H)
-        along = n.cross(Vector((0.0, 0.0, 1.0)))
-        if along.x < 0:
-            along = -along
-        z = -along if side_name == "Port" else along
-        y = z.cross(n)
-        out.append((f"_connectorFlapForward{side_name}", p, quat_from_axes(n, y, z)))
-    return out
-
-
 # ---- Build ---------------------------------------------------------------------------------------
 uv = build_part_uv()
 revolve = build_revolve(uv)
@@ -793,8 +790,9 @@ nose_prefab = bpy.data.collections[P + "NoseA"]
 hull_obj = next(o for o in nose_prefab.objects if base(o.name) == "_ColPrim_Hull")
 hull_obj.data.clear_geometry()
 add_gn(hull_obj, hull, Shape=atlas_object(sub("Nose")))
+hull_obj.hide_viewport = True   # a wireframe of 800-odd triangles over the nose otherwise; eye/monitor icon to see it
 
-# The nose's RCS clusters and forward hard points, on the new nose.
+# The nose's RCS clusters, on the nose.
 for o in list(nose_prefab.objects):
     if base(o.name) in (sub("RcsHousingSteel"), sub("RcsHousingTile"), sub("RcsThruster")):
         bpy.data.objects.remove(o)
@@ -805,11 +803,8 @@ for name, pos, rot in housings + [(sub("RcsThruster"), p, q) for p, q in ports]:
     o.matrix_world = to_blender(pos, rot)
     nose_prefab.objects.link(o)
     add_gn(o, show, Subpart=shape)
-for name, pos, rot in forward_hardpoints():
-    o = next(o for o in nose_prefab.objects if base(o.name) == name)
-    o.matrix_world = to_blender(pos, rot, (FLAP_HARDPOINT_SCALE,) * 3)
 
-# KSAero boxes and the aft hard points, from the flap shapes.
+# KSAero boxes and all four hard points, from the flap shapes (and where they sit).
 view_layer.update()
 for kind, m in flap_fit.fit_all().items():
     print(f"[procedural] flap {kind}: {m['span_m']} m span, {m['mean_chord_m']} m mean chord, {m['area_m2']} m2, "

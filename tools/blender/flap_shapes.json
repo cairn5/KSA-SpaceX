@@ -1,6 +1,7 @@
 {
  "Aft": {
-  "note": "hinge-local: origin on the hinge, X along it (leading edge +X), Y out along the span (port), Z leeward",
+  "note": "hinge-local: origin on the hinge, X along it (leading edge +X), Y out along the span (port), Z leeward; hinge_x: where it is mounted along the ship",
+  "hinge_x": -10.6183,
   "verts": [
    [
     -5.83167,
@@ -145,7 +146,8 @@
   }
  },
  "Forward": {
-  "note": "hinge-local: origin on the hinge, X along it (leading edge +X), Y out along the span (port), Z leeward",
+  "note": "hinge-local: origin on the hinge, X along it (leading edge +X), Y out along the span (port), Z leeward; hinge_x: where it is mounted along the ship",
+  "hinge_x": 24.285,
   "verts": [
    [
     0.62646,

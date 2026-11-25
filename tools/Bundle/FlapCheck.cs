@@ -132,7 +132,7 @@ internal static class FlapCheck
     /// turn of the hard point's. With the ship belly (+Z) down and nose (+X) forward, as KSA's helm
     /// and AFC take a belly, a seated flap must lean leeward (its +Y up, -Z), put its swept leading
     /// edge (at part Z times -1 for port, +1 for starboard) towards the nose, sit on its own side
-    /// (port -Y, starboard +Y), and an aft flap's trailing edge must sit at the base.
+    /// (port -Y, starboard +Y), and an aft flap's trailing edge must not hang below the base.
     /// </summary>
     private static int HardPoints(XElement assets, Action<string> fail)
     {
@@ -168,7 +168,7 @@ internal static class FlapCheck
                 {
                     // The trailing edge lies AftTrailingEdgeOffset behind the hinge, the other way from the leading edge.
                     double teX = pos.X + fz.X * sign * -AftTrailingEdgeOffset;
-                    te = teX > teBase - 1e-3 && teX < teBase + 0.2;
+                    te = teX > teBase - 1e-3;           // not hanging below the base
                     at = $", trailing edge {teX - teBase:F2} m above the base";
                 }
                 if (leeward && nose && ownSide && inward && te)

@@ -188,21 +188,28 @@ tiles, and the back (part −Z) faces +Y.
   geometry nodes; Steps is how many sides). Curved stretches are Bezier (the nose's blunt tip and
   shoulder, the bells), straight ones poly. Edit the curve (Tab, move points and handles) and the
   subpart follows. Each separate spline is a hard edge where it meets the next.
-- **Flaps**: hand-modelled, one shape per pair, in *Flap shapes (edit these)*: `Flap Aft shape` and
-  `Flap Forward shape`. Each is the **port** flap laid flat, origin on the hinge: X along the hinge
-  (leading edge +X), Y out along the span, Z leeward (up is the steel side; the down-facing side is
-  tiled). Model it as you like (its Bevel modifier stays live). All four flap subparts show it through
-  "KSA Flap From Shape": folded 60° onto the hinge, where KSAero turns it, and **mirrored** for
-  starboard, so the two sides always match. UVs are unwrapped automatically (a seam where the up and
-  down halves meet). From the shapes, every export places each flap's KSAero box (span × mean chord,
-  on the chordwise centroid) and the aft hard points (trailing edge 0.05 m above the base), writes
+- **Flaps**: hand-modelled, one shape per pair, in the **Flap shapes (edit these)** scene (the scene
+  menu, top right): `Flap Aft shape` and `Flap Forward shape`. Each is the **port** flap laid flat,
+  its origin on the hinge: X along the hinge (leading edge +X), Y out along the span, Z leeward (up is
+  the steel side; the down-facing side is tiled). Model it as you like (its Bevel modifier stays
+  live). **Move the shape along X to move where that pair is mounted**: its X location is the hinge's
+  X along the ship (body base −16.5, nose base +16.5, so the aft pair sits near −10.6 and the forward
+  pair near 24.3). Leave its other location, rotation and scale alone. All four flap subparts show the
+  shapes through "KSA Flap From Shape": folded 60° onto the hinge, where KSAero turns it, and
+  **mirrored** for starboard, so the two sides always match, mounts included. UVs are unwrapped
+  automatically (a seam where the up and down halves meet). From the shapes, every export puts both
+  hard points of each pair where its shape sits, on the hull's surface and square to it (the nose's
+  slope too), places each flap's KSAero box (span × mean chord, on the chordwise centroid), writes
   the measurements to `model/source/KSAStarship_Flaps.json` and the shapes as text to
   `tools/blender/flap_shapes.json` (which also seeds a rebuilt .blend). The flap masses in
   `KSAStarshipGameData.xml` are by hand: `tools/Bundle -- check` says if they no longer match the
-  shapes (52 kg/m² of planform, at the planform's centroid) and what they should be.
+  shapes (52 kg/m² of planform, at the planform's centroid) and what they should be, and if an aft
+  flap's trailing edge hangs below the base. The ship preview's flaps follow the hard points the
+  next time `build_procedural.py` runs (or the game, after a bundle).
 - **RCS housings**: a box with a Bevel modifier on the top edges' bevel weights.
 - **Nose hull collider** (`_ColPrim_Hull` in the Nose prefab): "KSA Hull From Shape", the convex hull
-  of the nose subpart. It follows the nose, so the nose flies as it looks.
+  of the nose subpart. It follows the nose, so the nose flies as it looks. It is hidden in the viewport
+  (its wireframe otherwise shows over the nose); the monitor icon in the outliner shows it.
 - **UVs**: "KSA Part UV", last on every subpart, gives it a layout of its own in its part's texture
   set, with nothing overlapping, and so paintable:
   - revolved parts: U round the axis, V along the profile (by length, a little gap between strips).
