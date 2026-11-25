@@ -12,6 +12,12 @@ static class TextureSets
     const string Stem = "KSAStarship";
     static readonly string[] Kinds = { "Diffuse", "Normal", "PBR" };
 
+    // PNG by default: the game reads it with stb as linear RGBA8, as the mod's first working builds did.
+    // KTX2 (Basis UASTC transcoded on load, Ktx2Textures.cs) drew the ship black in game (2026-11-25):
+    // set KSASTARSHIP_KTX2=1 to try it again.
+    static readonly bool UseKtx2 = Environment.GetEnvironmentVariable("KSASTARSHIP_KTX2") == "1";
+    static string Ext => UseKtx2 ? ".ktx2" : ".png";
+
     public static string MaterialId(string set) => $"{Stem}_{set}_Material";
 
     /// Rewrites the assets XML's textures and materials, and copies the images into the mod.
@@ -54,7 +60,7 @@ static class TextureSets
         {
             foreach (string kind in Kinds)
                 added.Add(new XElement("Texture", new XAttribute("Id", $"{Stem}_{set}_{kind}"),
-                    new XAttribute("Path", $"Textures/{Stem}_{set}_{kind}.ktx2"), new XAttribute("Category", "Vessel")));
+                    new XAttribute("Path", $"Textures/{Stem}_{set}_{kind}{Ext}"), new XAttribute("Category", "Vessel")));
             added.Add(new XElement("PbrMaterial", new XAttribute("Id", MaterialId(set)),
                 new XElement("Diffuse", new XAttribute("Ref", $"{Stem}_{set}_Diffuse")),
                 new XElement("Normal", new XAttribute("Ref", $"{Stem}_{set}_Normal")),
@@ -86,7 +92,8 @@ static class TextureSets
         using (var writer = XmlWriter.Create(xmlPath, settings))
             clean.Save(writer);
 
-        // The images go into the mod as KTX2 (Ktx2Textures.cs), re-encoded only when the PNG is newer.
+        // The images go into the mod as PNG (copied when newer), or as KTX2 (Ktx2Textures.cs, re-encoded
+        // only when the PNG is newer) with KSASTARSHIP_KTX2=1.
         string textures = Path.Combine(mod, "Textures");
         var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int encoded = 0;
@@ -95,6 +102,17 @@ static class TextureSets
             {
                 string name = $"{Stem}_{set}_{kind}";
                 string png = Path.Combine(dir, name + ".png");
+                if (!UseKtx2)
+                {
+                    string dst = Path.Combine(textures, name + ".png");
+                    wanted.Add(name + ".png");
+                    if (!File.Exists(dst) || File.GetLastWriteTimeUtc(dst) < File.GetLastWriteTimeUtc(png))
+                    {
+                        File.Copy(png, dst, true);
+                        encoded++;
+                    }
+                    continue;
+                }
                 string ktx = Path.Combine(textures, name + ".ktx2");
                 var texKind = kind == "Normal" ? Ktx2Textures.Kind.Normal : Ktx2Textures.Kind.Colour;
                 wanted.Add(name + ".ktx2");
@@ -107,7 +125,7 @@ static class TextureSets
             }
         foreach (string stale in Directory.GetFiles(textures, Stem + "_*").Where(f => !wanted.Contains(Path.GetFileName(f))))
             File.Delete(stale);
-        Console.WriteLine($"  {sets.Count} texture sets ({encoded} images encoded): {string.Join(", ", sets)}");
+        Console.WriteLine($"  {sets.Count} texture sets as {Ext} ({encoded} images {(UseKtx2 ? "encoded" : "copied")}): {string.Join(", ", sets)}");
         return true;
     }
 }
