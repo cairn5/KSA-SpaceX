@@ -4,9 +4,10 @@ Run inside Blender (Text editor or the MCP), e.g.
     ns = {}; exec(open(r"C:/Users/Oliver/Code/KSAStarship/tools/blender/starship_steel.py").read(), ns)
     ns["build_group"](); ns["setup_material"]("Cylinder")
 
-The group works in object space on a Z-up cylinder centred on the origin. Its
-"Size" input is driven from the object's scale so every length is in metres;
-our ship is 9 m across (true 4.5 m radius), so a unit cylinder scaled 4.5 matches.
+The group takes a "Position" in a hull frame (metres, hull axis along Z) plus the
+hull's "Base" and "Length". setup_material() feeds it a test cylinder's own
+space; install_on_material() feeds it a reference object's space (the ship's
+Body root), so rings run on unbroken from the body into the nose and flaps.
 
 Height (m) goes to a Displacement node (World space, midlevel 0) on the material
 output, with the material set to Bump Only, so no extra geometry is needed.
@@ -51,7 +52,9 @@ MATERIAL = "Starship Steel"
 F, V, C = 'NodeSocketFloat', 'NodeSocketVector', 'NodeSocketColor'
 
 INPUTS = [  # (panel, name, type, default, min, max, description)
-    (None, "Size", V, (1, 1, 1), None, None, "Object space to metres (driven from the object's scale)"),
+    (None, "Position", V, (0, 0, 0), None, None, "Point in the hull frame (m): hull axis along Z; linked by the material"),
+    (None, "Base", F, -16.5, None, None, "Hull-frame Z of the hull's base (m): rings count up from here"),
+    (None, "Length", F, 33.0, 0, 1000, "Hull length (m): the top dense rings sit near Base + Length"),
     (None, "Seed", F, 0.0, None, None, "Reshuffles the per-object randomness (dense rings)"),
     ("Grid", "Ring Height", F, 1.83, 0.05, 100, "Height of each welded barrel ring (m)"),
     ("Grid", "Stringers", F, 72, 1, 2000, "Internal stringers around the circumference (whole number)"),
@@ -92,6 +95,7 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Spacers", "Spacer Width", F, 0.1, 0.01, 1, "(m)"),
     ("Spacers", "Spacer Length", F, 0.7, 0.1, 1, "Fraction of the ring height"),
     ("Spacers", "Spacer Thickness", F, 0.001, 0, 0.02, "How far the strip stands proud (m)"),
+    ("Ridged Ring", "Ridged Ring", F, 1, 0, 1, "1 = third ring from the base is ridged; 0 = off (flaps)"),
     ("Ridged Ring", "Ridges per Bay", F, 9, 1, 100, "Close upper ridges per stringer bay (whole number)"),
     ("Ridged Ring", "Ridge Height", F, 0.004, 0, 0.05, "Upper ridge height (m)"),
     ("Ridged Ring", "Wide Ridges per Bay", F, 3, 1, 100, "Wider-spaced lower ridges per bay (whole number)"),
@@ -257,17 +261,14 @@ def build_group():
 
     # ---------------- coordinates ----------------
     sec["cur"] = "Coordinates (metres, cylindrical)"
-    tc = new('ShaderNodeTexCoord')
-    P = vmul(tc.outputs['Object'], G("Size"))
+    P = G("Position")
     sp = new('ShaderNodeSeparateXYZ'); L.new(P, sp.inputs[0])
     x, y, z = sp.outputs
     R = M('SQRT', add(sq(x), sq(y)), label="radius")
     ang = M('ARCTAN2', y, x, label="angle")
     s = lbl(mul(add(ang, math.pi), div(G("Stringers"), 2 * math.pi)), "s: stringer coord")
     bayW = lbl(div(mul(R, 2 * math.pi), G("Stringers")), "bay width m")
-    sz = new('ShaderNodeSeparateXYZ'); L.new(G("Size"), sz.inputs[0])
-    halfH = absv(sz.outputs[2])  # object half height (m): rings count up from the base, as built
-    r = lbl(div(add(z, halfH), G("Ring Height")), "r: ring coord from base")
+    r = lbl(div(sub(z, G("Base")), G("Ring Height")), "r: ring coord from base")  # rings count up from the base
     es, er = signed_off(s), signed_off(r)
     iR = M('FLOOR', r, label="ring index")
 
@@ -439,7 +440,7 @@ def build_group():
     seedV = xyz(G("Seed"), oi.outputs['Random'], 91.0)
     sd = rgb(white(seedV, "object seed").outputs['Color'])
     present = lt(white(vadd(seedV, (0.0, 0.0, 2.0)), "object seed B").outputs['Value'], G("Dense Ring Chance"))
-    topFull = sub(M('FLOOR', div(mul(halfH, 2.0), G("Ring Height"))), 1.0)  # highest whole ring
+    topFull = sub(M('FLOOR', div(G("Length"), G("Ring Height"))), 1.0)  # highest whole ring
     start = sub(topFull, M('FLOOR', mul(sd[0], G("Dense Ring Offset Max"))))
     count = add(lt(sd[1], 0.5), 1.0)  # 1 or 2
     isTop = mul(mul(lt(iR, add(start, 0.5)), M('GREATER_THAN', iR, sub(start, sub(count, 0.5)))), present)
@@ -479,7 +480,7 @@ def build_group():
     sec["cur"] = "Ridged ring (relief only)"
     # From photos: a band of close vertical ridges over a band of wider-spaced ridges of uneven length.
     # Pure relief, no colour: the light does the work.
-    isRidged = lbl(lt(absv(sub(iR, float(RIDGED_RING))), 0.5), "ridged ring?")  # always the third from the base
+    isRidged = lbl(mul(lt(absv(sub(iR, float(RIDGED_RING))), 0.5), G("Ridged Ring")), "ridged ring?")  # always the third from the base
     H = G("Ring Height")
     inUp = mul(smooth(yb, mul(H, 0.5), mul(H, 0.52)), smooth(yb, mul(H, 0.94), mul(H, 0.92)))
     ux = mul(sub(M('FRACT', mul(s, G("Ridges per Bay"))), 0.5), div(bayW, G("Ridges per Bay")))
@@ -678,8 +679,37 @@ def _layout(ng, secmap, gins):
         y0 += band - 120
 
 
+def _feed(nt, g, ref, axis, scale_from=None):
+    """Hull-frame position into the group: ref's object space, hull axis swizzled to Z, in metres."""
+    tc = nt.nodes.new('ShaderNodeTexCoord'); tc.name = "SS coords"; tc.object = ref
+    sep = nt.nodes.new('ShaderNodeSeparateXYZ'); sep.name = "SS split"
+    comb = nt.nodes.new('ShaderNodeCombineXYZ'); comb.name = "SS hull frame"
+    nt.links.new(tc.outputs['Object'], sep.inputs[0])
+    order = {'X': ('Y', 'Z', 'X'), 'Y': ('Z', 'X', 'Y'), 'Z': ('X', 'Y', 'Z')}[axis]
+    for i, c in enumerate(order):
+        nt.links.new(sep.outputs[c], comb.inputs[i])
+    src = comb.outputs[0]
+    nodes = [tc, sep, comb]
+    if scale_from is not None:  # object space -> metres, driven from the object's signed scale
+        vm = nt.nodes.new('ShaderNodeVectorMath'); vm.name = "SS to metres"; vm.operation = 'MULTIPLY'
+        nt.links.new(src, vm.inputs[0])
+        for i in range(3):
+            drv = vm.inputs[1].driver_add("default_value", i).driver
+            drv.type = 'SCRIPTED'
+            v = drv.variables.new()
+            v.name, v.type = "s", 'SINGLE_PROP'
+            v.targets[0].id_type, v.targets[0].id = 'OBJECT', scale_from
+            v.targets[0].data_path = "scale[%d]" % 'XYZ'.index(order[i])
+            drv.expression = "s"
+        src = vm.outputs[0]
+        nodes.append(vm)
+    nt.links.new(src, g.inputs['Position'])
+    for i, n in enumerate(nodes):
+        n.location = (g.location.x - 800 + i * 200, g.location.y - 200)
+
+
 def setup_material(obj_name, material=MATERIAL):
-    """Give obj_name a material using the group: Principled + bump-only displacement, Size driven by scale."""
+    """Test-scene material for a Z-up cylinder: its own space in metres, Base/Length from its scale."""
     o = bpy.data.objects[obj_name]
     ng = bpy.data.node_groups[GROUP]
     m = bpy.data.materials.get(material) or bpy.data.materials.new(material)
@@ -702,15 +732,63 @@ def setup_material(obj_name, material=MATERIAL):
     nt.links.new(b.outputs[0], out.inputs['Surface'])
     nt.links.new(dsp.outputs[0], out.inputs['Displacement'])
     m.displacement_method = 'BUMP'
-    for i in range(3):  # signed scale, so "down" stays world-down on mirrored objects
-        drv = g.inputs['Size'].driver_add("default_value", i).driver
-        drv.type = 'SCRIPTED'
-        v = drv.variables.new()
-        v.name, v.type = "s", 'SINGLE_PROP'
-        v.targets[0].id_type, v.targets[0].id, v.targets[0].data_path = 'OBJECT', o, f"scale[{i}]"
-        drv.expression = "s"
+    _feed(nt, g, o, 'Z', scale_from=o)
+    half = abs(o.scale.z)
+    g.inputs['Base'].default_value, g.inputs['Length'].default_value = -half, 2 * half
     if o.material_slots:
         o.material_slots[0].material = m
     else:
         o.data.materials.append(m)
     return m
+
+
+def install_on_material(mat, ref, axis='X', base=-16.5, length=33.0, overrides=None):
+    """Put the procedural steel into an existing material, keeping its name, custom properties and
+    texture-set nodes (the export and Bundle rely on those). A Mix Shader picks between the material's
+    own surface (the game's texture set) and the procedural steel: the "SS switch" value node is
+    1 for procedural, 0 for the texture set. Re-running replaces the previous install."""
+    nt = mat.node_tree
+    out = next(n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL' and n.is_active_output)
+    original = None
+    if out.inputs['Surface'].is_linked:
+        src = out.inputs['Surface'].links[0].from_node
+        if src.name == "SS mix":
+            original = src.inputs[1].links[0].from_socket if src.inputs[1].is_linked else None
+        else:
+            original = out.inputs['Surface'].links[0].from_socket
+    if nt.animation_data:
+        for fc in list(nt.animation_data.drivers):
+            if fc.data_path.startswith('nodes["SS '):
+                nt.animation_data.drivers.remove(fc)
+    for n in [n for n in nt.nodes if n.name.startswith("SS ")]:
+        nt.nodes.remove(n)
+    g = nt.nodes.new('ShaderNodeGroup'); g.name = "SS Starship Steel"
+    g.node_tree, g.label, g.location, g.width = bpy.data.node_groups[GROUP], "Starship Steel", (-700, -400), 260
+    for k, v in (overrides or {}).items():
+        g.inputs[k].default_value = v
+    g.inputs['Base'].default_value, g.inputs['Length'].default_value = base, length
+    _feed(nt, g, ref, axis)
+    b = nt.nodes.new('ShaderNodeBsdfPrincipled'); b.name = "SS bsdf"; b.location = (-300, -400)
+    for a, bb in [("Base Color", "Base Color"), ("Metallic", "Metallic"), ("Roughness", "Roughness"),
+                  ("Specular", "Specular IOR Level")]:
+        nt.links.new(g.outputs[a], b.inputs[bb])
+    sw = nt.nodes.new('ShaderNodeValue'); sw.name = "SS switch"; sw.label = "Procedural 1 / texture set 0"
+    sw.outputs[0].default_value = 1.0; sw.location = (-300, 250)
+    mix = nt.nodes.new('ShaderNodeMixShader'); mix.name = "SS mix"
+    mix.location = (out.location.x - 200, out.location.y)
+    out.location.x += 100
+    nt.links.new(sw.outputs[0], mix.inputs[0])
+    if original is not None:
+        nt.links.new(original, mix.inputs[1])
+    nt.links.new(b.outputs[0], mix.inputs[2])
+    nt.links.new(mix.outputs[0], out.inputs['Surface'])
+    hm = nt.nodes.new('ShaderNodeMath'); hm.name = "SS height switch"; hm.operation = 'MULTIPLY'
+    nt.links.new(g.outputs['Height'], hm.inputs[0]); nt.links.new(sw.outputs[0], hm.inputs[1])
+    dsp = nt.nodes.new('ShaderNodeDisplacement'); dsp.name = "SS bump"; dsp.space = 'WORLD'
+    dsp.inputs['Midlevel'].default_value, dsp.inputs['Scale'].default_value = 0.0, 1.0
+    nt.links.new(hm.outputs[0], dsp.inputs['Height'])
+    if not out.inputs['Displacement'].is_linked:
+        nt.links.new(dsp.outputs[0], out.inputs['Displacement'])
+    hm.location, dsp.location = (-300, -1000), (-100, -1000)
+    mat.displacement_method = 'BUMP'
+    return g
