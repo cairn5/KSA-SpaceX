@@ -982,7 +982,7 @@ def _outward_normal(b, G, plan, port, at):
     return b.vmath('SCALE', n, side)
 
 
-def _unroll(b, G, plan, port, q):
+def _unroll(b, G, plan, port, q, clamp=None):
     """Lattice point q (flap plane, z = 0) -> point on the flap, as if the flap's skin were unrolled flat
     across its edge. The edge's cross-section is the real one: bottom face, a quarter round (Bevel
     Radius), the flat side, another quarter round, the top face. d = how far q lies outside the outline
@@ -999,7 +999,8 @@ def _unroll(b, G, plan, port, q):
     zt = b.math('ADD', G["Mid Z"], Re)
     Lq = b.math('MULTIPLY', rb, math.pi / 2)                         # a quarter round
     Lf = b.math('MAXIMUM', b.math('SUBTRACT', b.math('MULTIPLY', Re, 2.0), b.math('MULTIPLY', rb, 2.0)), 0.0)
-    s_ = b.math('ADD', d, rb)                                        # distance round from where the bevel starts
+    d_map = d if clamp is None else b.math('MINIMUM', d, clamp)     # past the clamp: pulled back onto it
+    s_ = b.math('ADD', d_map, rb)                                    # distance round from where the bevel starts
     al = b.math('DIVIDE', b.math('MAXIMUM', s_, 0.0), rb)
     be = b.math('DIVIDE', b.math('MAXIMUM', b.math('SUBTRACT', s_, b.math('ADD', Lq, Lf)), 0.0), rb)
     pieces = [  # (u outward from the outline, z, normal u, normal z), last first
@@ -1011,7 +1012,7 @@ def _unroll(b, G, plan, port, q):
         (b.math('MULTIPLY_ADD', rb, b.math('SINE', al), b.math('MULTIPLY', rb, -1.0)),
          b.math('SUBTRACT', b.math('ADD', zb, rb), b.math('MULTIPLY', rb, b.math('COSINE', al))),
          b.math('SINE', al), b.math('MULTIPLY', b.math('COSINE', al), -1.0)),                               # lower round
-        (d, zb, 0.0, -1.0),                                                                                 # underside
+        (d_map, zb, 0.0, -1.0),                                                                             # underside
     ]
     limits = [None, Le, b.math('ADD', Lq, Lf), Lq, 0.0]
 
@@ -1031,15 +1032,9 @@ def _unroll(b, G, plan, port, q):
 
 
 def _flap_limit(b, G, outv, Le, margin):
-    """How far past the outline tiles (and under-seal, + margin) reach: round the leading edge (the
-    edge facing forward, outward along local +X) and Wrap Width onto the top; elsewhere they stop
-    where the edge starts to round over (one bevel radius inside the outline)."""
-    lead = b.cmp('GREATER_THAN', b.sep(outv)[0], 0.5)
-    wrap = b.math('ADD', Le, G["Wrap Width"])
-    stop = b.math('MULTIPLY', G["Bevel Radius"], -1.0)
-    m = b.node('ShaderNodeMix', data_type='FLOAT')
-    b.link(lead, m.inputs[0]); b.link(stop, m.inputs[2]); b.link(wrap, m.inputs[3])
-    return b.math('ADD', m.outputs[0], margin)
+    """How far past the outline tiles (and under-seal, + margin) reach: round every edge, stopping
+    where the top face begins (plus Wrap Width onto the top, 0 by default)."""
+    return b.math('ADD', b.math('ADD', Le, G["Wrap Width"]), margin)
 
 
 FLAP_COMMON = [
@@ -1050,7 +1045,7 @@ FLAP_COMMON = [
     ("Half Thickness", FLT, 0.18, "m"),
     ("Edge Length", FLT, 0.6, "Distance round the edge from underside to top, m"),
     ("Bevel Radius", FLT, 0.1, "The flap edge's rounding radius, m"),
-    ("Wrap Width", FLT, 0.05, "How far the tiles come back in on the top, m"),
+    ("Wrap Width", FLT, 0.0, "How far the tiles come back in on the top past the edge, m"),
     ("Coating Thickness", FLT, 0.004, "m"),
 ]
 
@@ -1125,7 +1120,9 @@ def build_flap_tiles(tile_mat):
     # then out along its own surface normal: bottom on the coating, top one tile thickness out. Over the
     # tight edge the tops fan apart; those gaps are where the glued tiles' mortar shows.
     pv = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
-    sv, nv, _, _, _ = _unroll(b, G, plan, port, b.xyz(pv[0], pv[1], 0.0))
+    # vertices past the end of the edge are pulled back onto it: no tile spills onto the top
+    sv, nv, _, _, _ = _unroll(b, G, plan, port, b.xyz(pv[0], pv[1], 0.0),
+                              clamp=b.math('ADD', G["Edge Length"], G["Wrap Width"]))
     lift = b.math('MULTIPLY_ADD', b.named("tile_top"), G["Tile Thickness"], G["Coating Thickness"])
     spv = b.node('GeometryNodeSetPosition')
     b.link(real.outputs[0], spv.inputs['Geometry']); b.link(b.vmath('ADD', sv, b.vmath('SCALE', nv, lift)), spv.inputs['Position'])
@@ -1144,7 +1141,7 @@ def build_flap_coating(coat_mat):
     """The under-seal: a fine grid in the flap plane put through the same unroll as the tiles, so it
     covers the underside, the edge and the top band, and nothing else."""
     ng, gi, go = _group("KSA Heat Shield Flap Coating", FLAP_COMMON + MORTAR_INPUTS + [
-        ("Margin", FLT, 0.08, "Coating beyond the tiles on the top, m"),
+        ("Margin", FLT, 0.0, "Coating beyond the tiles onto the top, m"),
         ("Grid Origin", 'NodeSocketVector', (0, 0, 0), "Lattice corner (local)"),
         ("Grid Size", 'NodeSocketVector', (1, 1, 0), "Lattice extent (local), m"),
         ("Grid Step", FLT, 0.04, "m"),
@@ -1160,7 +1157,7 @@ def build_flap_coating(coat_mat):
     b.link(b.math('ADD', b.math('FLOOR', b.math('DIVIDE', size[1], G["Grid Step"])), 1.0), grid.inputs['Vertices Y'])
     centre = b.vmath('ADD', G["Grid Origin"], b.vmath('SCALE', G["Grid Size"], 0.5))
     q = b.vmath('ADD', b.node('GeometryNodeInputPosition').outputs[0], centre)
-    surf, normal, d, Le, outv = _unroll(b, G, plan, port, q)
+    surf, normal, d, Le, outv = _unroll(b, G, plan, port, q, clamp=b.math('ADD', G["Edge Length"], G["Wrap Width"]))
     g = b.store(grid.outputs['Mesh'], "d_out", d)
     g = b.store(g, "d_lim", _flap_limit(b, G, outv, Le, G["Margin"]))
     g = b.store(g, "c_pos", b.vmath('ADD', surf, b.vmath('SCALE', normal, G["Coating Thickness"])), data_type='FLOAT_VECTOR')
@@ -1184,7 +1181,7 @@ def build_flap_coating(coat_mat):
     return ng
 
 
-def _flap_inputs(flap, tile_radius=0.11, wrap=0.05):
+def _flap_inputs(flap, tile_radius=0.11, wrap=0.0):
     """Per-flap inputs measured from its base mesh and Bevel modifier."""
     co = [v.co for v in flap.data.vertices]
     lo = Vector([min(v[k] for v in co) for k in range(3)])
