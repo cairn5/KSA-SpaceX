@@ -169,7 +169,10 @@ def build_tiles(tile_mat):
         ("Smallest Tile", FLT, 0.35, "Smallest tile, as a fraction of Tile Radius"),
         ("Tile Thickness", FLT, 0.035, "m"),
         ("Coating Thickness", FLT, 0.004, "Tiles sit on the coating, m"),
-        ("Missing Tiles", FLT, 0.002, "Fraction of tiles left off (the coating shows)"),
+        ("Missing Tiles", FLT, 0.0, "Fraction of tiles left off (the coating shows)"),
+        ("Tip Radius", FLT, 1.0, "Inside this hull radius the tip is tiled from a flat grid across the tip, m"),
+        ("Tip Tile", FLT, 0.4, "Tip tile size, as a fraction of Tile Radius"),
+        ("Tip Grid", INT, 40, "Tip grid points per side (enough to span 2 x Tip Radius)"),
         ("Start X", FLT, -16.45, "Aft end of the tiled hull (ship X, m)"),
         ("End X", FLT, 34.28, "Nose tip (ship X, m)"),
         ("Profile Samples", INT, 2500, "Samples of the hull profile, for distances along the surface"),
@@ -252,7 +255,7 @@ def build_tiles(tile_mat):
     rnd = b.node('FunctionNodeRandomValue', data_type='FLOAT'); rnd.inputs['Seed'].default_value = 7
     ok = b.boolean('AND', b.cmp('LESS_THAN', b.math('ABSOLUTE', arc), b.math('SUBTRACT', b.math('MULTIPLY', r_row, math.pi),
                                                                                b.math('MULTIPLY', w, 0.5))),
-                   b.cmp('LESS_THAN', n_row, b.math('SUBTRACT', n_max, 0.3)))
+                   b.cmp('GREATER_THAN', r_row, b.math('MULTIPLY_ADD', a_row, 0.6, G["Tip Radius"])))
     ok = b.boolean('AND', ok, rc.outputs['Is Hit'])
     ok = b.boolean('AND', ok, b.cmp('GREATER_THAN', sz.outputs['Value'], 0.5))
     ok = b.boolean('AND', ok, b.cmp('GREATER_EQUAL', rnd.outputs[0], G["Missing Tiles"]))
@@ -282,13 +285,68 @@ def build_tiles(tile_mat):
     g = b.store(inst.outputs[0], "tile_random", rnd2.outputs[0], domain='INSTANCE')
     real = b.node('GeometryNodeRealizeInstances'); b.link(g, real.inputs['Geometry'])
 
+    # --- the tip: a flat hex grid across the tip (in the YZ plane), each tile projected straight back
+    # along the ship axis onto the nose. A gap-free flat grid projects to a gap-free covering, so the
+    # tip is tiled smoothly right to the point; it meets the side rows at Tip Radius (in the mortar).
+    at = b.math('MULTIPLY', a, G["Tip Tile"])
+    wt = b.math('MULTIPLY', at, math.sqrt(3.0))
+    tp = b.node('GeometryNodePoints'); b.link(b.math('MULTIPLY', G["Tip Grid"], G["Tip Grid"]), tp.inputs['Count'])
+    ti = b.node('GeometryNodeInputIndex').outputs[0]
+    ii = b.math('FLOOR', b.math('DIVIDE', ti, G["Tip Grid"]))
+    jt = b.math('FLOORED_MODULO', ti, G["Tip Grid"])
+    half = b.math('MULTIPLY', G["Tip Grid"], 0.5)
+    ty = b.math('MULTIPLY', b.math('ADD', b.math('SUBTRACT', jt, half), b.math('MULTIPLY', b.math('FLOORED_MODULO', ii, 2.0), 0.5)), wt)
+    tz = b.math('MULTIPLY', b.math('SUBTRACT', ii, half), b.math('MULTIPLY', at, 1.5))
+    tr = b.math('SQRT', b.math('ADD', b.math('MULTIPLY', ty, ty), b.math('MULTIPLY', tz, tz)))
+    front = b.math('ADD', G["End X"], 1.0)
+    trc = b.node('GeometryNodeRaycast')
+    b.link(hull, trc.inputs['Target Geometry']); b.link(b.xyz(front, ty, tz), trc.inputs['Source Position'])
+    trc.inputs['Ray Direction'].default_value = (-1.0, 0.0, 0.0); trc.inputs['Ray Length'].default_value = 10.0
+    szt = b.node('GeometryNodeSampleNearestSurface', data_type='FLOAT')
+    b.link(zone, szt.inputs['Mesh']); b.link(b.named("Tiles"), szt.inputs['Value'])
+    b.link(trc.outputs['Hit Position'], szt.inputs['Sample Position'])
+    tok = b.boolean('AND', b.cmp('LESS_THAN', tr, b.math('MULTIPLY_ADD', at, -0.4, G["Tip Radius"])), trc.outputs['Is Hit'])
+    tok = b.boolean('AND', tok, b.cmp('GREATER_THAN', szt.outputs['Value'], 0.5))
+    tg = b.store(tp.outputs[0], "keep", tok, data_type='BOOLEAN')
+    tsp = b.node('GeometryNodeSetPosition'); b.link(tg, tsp.inputs['Geometry']); b.link(b.xyz(front, ty, tz), tsp.inputs['Position'])
+    tdk = b.node('GeometryNodeDeleteGeometry', domain='POINT')
+    b.link(tsp.outputs[0], tdk.inputs['Geometry']); b.link(b.boolean('NOT', b.named("keep", 'BOOLEAN')), tdk.inputs['Selection'])
+    tcyl = b.node('GeometryNodeMeshCylinder', fill_type='TRIANGLE_FAN')
+    tcyl.inputs['Vertices'].default_value = 6
+    tcyl.inputs['Fill Segments'].default_value = 2
+    b.link(at, tcyl.inputs['Radius']); b.link(G["Tile Thickness"], tcyl.inputs['Depth'])
+    ttop = b.cmp('GREATER_THAN', b.sep(b.node('GeometryNodeInputPosition').outputs[0])[2], 0.0)
+    ttile = b.store(tcyl.outputs['Mesh'], "tile_top", ttop)
+    ttile = b.store(ttile, "tip_tile", 1.0)
+    tsm = b.node('GeometryNodeSetMaterial'); b.link(ttile, tsm.inputs['Geometry']); tsm.inputs['Material'].default_value = tile_mat
+    tinst = b.node('GeometryNodeInstanceOnPoints')
+    b.link(tdk.outputs[0], tinst.inputs['Points']); b.link(tsm.outputs[0], tinst.inputs['Instance'])
+    tinst.inputs['Rotation'].default_value = (0.0, math.pi / 2, 0.0)   # tile axis along +X, corners along Z
+    trnd = b.node('FunctionNodeRandomValue', data_type='FLOAT'); trnd.inputs['Seed'].default_value = 3
+    tg = b.store(tinst.outputs[0], "tile_random", trnd.outputs[0], domain='INSTANCE')
+    treal = b.node('GeometryNodeRealizeInstances'); b.link(tg, treal.inputs['Geometry'])
+    join = b.node('GeometryNodeJoinGeometry')
+    b.L.new(real.outputs[0], join.inputs[0]); b.L.new(treal.outputs[0], join.inputs[0])
+
     # --- flush: every vertex onto the hull, bottom on the coating, top one tile thickness out ------
-    p = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
-    rv, out_v, _ = b.ray_in(hull, p[0], b.math('ARCTAN2', p[2], p[1]))
+    # (side tiles along radial rays from the axis; tip tiles straight back along the ship axis)
     lift = b.math('MULTIPLY_ADD', b.named("tile_top"), G["Tile Thickness"], G["Coating Thickness"])
+    pos = b.node('GeometryNodeInputPosition').outputs[0]
+    p = b.sep(pos)
+    rv, out_v, _ = b.ray_in(hull, p[0], b.math('ARCTAN2', p[2], p[1]))
     flush = b.vmath('ADD', rv.outputs['Hit Position'], b.vmath('SCALE', b.outward(rv, out_v), lift))
+    xr = b.node('GeometryNodeRaycast')
+    b.link(hull, xr.inputs['Target Geometry']); b.link(b.xyz(front, p[1], p[2]), xr.inputs['Source Position'])
+    xr.inputs['Ray Direction'].default_value = (-1.0, 0.0, 0.0); xr.inputs['Ray Length'].default_value = 10.0
+    xside = b.math('SIGN', b.sep(xr.outputs['Hit Normal'])[0])         # tip faces +X: make the normal face out
+    xn = b.vmath('SCALE', xr.outputs['Hit Normal'], xside)
+    tflush = b.vmath('ADD', xr.outputs['Hit Position'], b.vmath('SCALE', xn, lift))
+    is_tip = b.cmp('GREATER_THAN', b.named("tip_tile"), 0.5)
+    mixp = b.node('ShaderNodeMix', data_type='VECTOR'); b.link(is_tip, mixp.inputs[0])
+    b.link(flush, mixp.inputs[4]); b.link(tflush, mixp.inputs[5])
+    hit = b.boolean('OR', b.boolean('AND', is_tip, xr.outputs['Is Hit']), b.boolean('AND', b.boolean('NOT', is_tip), rv.outputs['Is Hit']))
     spv = b.node('GeometryNodeSetPosition')
-    b.link(real.outputs[0], spv.inputs['Geometry']); b.link(flush, spv.inputs['Position']); b.link(rv.outputs['Is Hit'], spv.inputs['Selection'])
+    b.link(join.outputs[0], spv.inputs['Geometry']); b.link(mixp.outputs[1], spv.inputs['Position']); b.link(hit, spv.inputs['Selection'])
     b.link(spv.outputs[0], go.inputs[0])
     return ng
 
@@ -603,7 +661,7 @@ def build_flap_tiles(tile_mat):
         ("Tile Thickness", FLT, 0.035, "m"),
         ("Grid Origin", 'NodeSocketVector', (0, 0, 0), "Lattice corner (local), clear of the unrolled edge"),
         ("Rows", INT, 30, ""), ("Columns", INT, 60, ""),
-        ("Missing Tiles", FLT, 0.002, ""),
+        ("Missing Tiles", FLT, 0.0, ""),
     ])
     b = B(ng)
     G = gi.outputs
