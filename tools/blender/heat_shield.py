@@ -264,8 +264,8 @@ MORTAR_INPUTS = [
 
 FIN_INPUTS = [
     ("Fin Extra", 'NodeSocketFloat', 10.0, "Extra coverage round the forward fins, degrees"),
-    ("Fin Taper From X", 'NodeSocketFloat', 20.6, "Ship X where the extra coverage starts (tapering in diagonally), m"),
-    ("Fin Taper To X", 'NodeSocketFloat', 23.6, "Ship X from which the full extra applies (the forward fins' aft end), m"),
+    ("Fin Taper From X", 'NodeSocketFloat', 23.6, "Ship X of the forward fins' trailing edge: the extra coverage starts here, m"),
+    ("Fin Taper To X", 'NodeSocketFloat', 25.6, "Ship X where the extra reaches full width (a trapezoid alongside the fin), m"),
 ]
 
 
@@ -277,7 +277,7 @@ def _cov_x(b, G, x):
     return b.math('RADIANS', b.math('MULTIPLY_ADD', t.outputs[0], G["Fin Extra"], G["Coverage"]))
 
 
-def fin_coverage_deg(x, coverage=110.0, extra=10.0, x_from=20.6, x_to=23.6):
+def fin_coverage_deg(x, coverage=110.0, extra=10.0, x_from=23.6, x_to=25.6):
     t = min(max((x - x_from) / (x_to - x_from), 0.0), 1.0)
     return coverage + extra * t
 
