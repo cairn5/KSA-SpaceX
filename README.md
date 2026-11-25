@@ -4,7 +4,7 @@ A simple 9 m Starship for testing AdvancedFlightComputer in Kitten Space Agency:
 
 | Part | Size | What it is |
 |---|---|---|
-| Starship Nose | 9 m × 17 m, blunt | about 16 t; the flight computer (the stock large probe core's control, avionics and power, with a 10 MJ battery, about ten days); methalox header tank (about 14 t); forward RCS |
+| Starship Nose | 9 m × 17.8 m, blunt | about 16 t; the flight computer (the stock large probe core's control, avionics and power, with a 10 MJ battery, about ten days); methalox header tank (about 14 t); forward RCS |
 | Starship Body | 9 m × 33 m | one barrel to the base: 28 m methalox tank (steel 304L, 4 mm, true 4.5 m radius, about 1,400 t), and below it the 6 m skirt with the thrust puck and six internal engine mounts up inside; aft RCS |
 | Starship Stretch Tank 10 m | 9 m | optional, between nose and body |
 | Raptor | 1.3 m exit | Raptor 2 size; methalox 3.6, 300 bar, AR 34, gimbals 15° at 20°/s, 40 % min throttle |

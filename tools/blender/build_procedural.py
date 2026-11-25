@@ -43,14 +43,15 @@ def base(name):
 R_HULL = 4.5
 NOSE_LEN = 17.0
 # The nose's outline, a Bezier from the tip down to the base: (point, left handle, right handle) in
-# (x, r). Traced in the scratch Nose.blend (2026-11-25): a round tip, full radius 12 m down, then
-# straight to the base at the connector (x = 0).
+# (x, r). Traced in the scratch Nose.blend (2026-11-25), raised 0.785 m so the trace's base sits on
+# the connector (x = 0): a round tip 17.785 m up, full radius 12 m below it, straight to the base.
+NOSE_SHIFT = 0.785
 NOSE_POINTS = [
-    ((17.0, 0.0), (17.0, -2.065), (17.0, 0.5162)),
-    ((15.4257, 1.4798), (16.2461, 0.9803), (14.6052, 1.9794)),
-    ((12.9902, 2.7218), (13.6691, 2.4315), (11.6324, 3.3024)),
-    ((5.0, 4.5), (8.25, 4.5), (5.0 - 5.0 / 3, 4.5)),
-    ((0.0, 4.5), (5.0 / 3, 4.5), (-5.0 / 3, 4.5)),
+    ((17.7850, 0.0), (17.7850, -2.065), (17.7850, 0.5162)),
+    ((16.2107, 1.4798), (17.0311, 0.9803), (15.3902, 1.9794)),
+    ((13.7752, 2.7218), (14.4541, 2.4315), (12.4174, 3.3024)),
+    ((5.7850, 4.5), (9.0350, 4.5), (-0.7150, 4.5)),
+    ((0.0000, 4.5), (1.6667, 4.5), (-1.6666, 4.5)),
 ]
 TANK_SHORT = 10.0
 BODY_LEN = 33.0
@@ -60,7 +61,7 @@ SEA_EXIT_R, SEA_LEN = 0.65, 3.1
 VAC_EXIT_R, VAC_LEN = 1.15, 4.6
 MOUNT_X = BODY_BASE + 0.05 + VAC_LEN
 RCS_POD_ANGLES = (270, 150, 30)
-RCS_NOSE_H = 9.0
+RCS_NOSE_H = 9.0 + NOSE_SHIFT     # moved up with the nose's shape
 RCS_HOUSING = (1.0, 1.0, 0.4, 0.05)  # across, along, height above the skin, sunk below it
 RCS_PORT_R = 0.175
 FLAP_REST_FOLD = 60.0
@@ -74,7 +75,7 @@ FLAP_ROOT_GAP = 0.15
 FLAP_HINGE_R = 0.3
 FLAP_HARDPOINT_SCALE = 0.5
 AFT_FLAP_TE_ABOVE_BASE = 0.05
-FWD_FLAP_H = 7.0                      # forward flap hinge point above the nose's base
+FWD_FLAP_H = 7.0 + NOSE_SHIFT                          # forward flap hinge point above the nose's base
 
 # ---- Texture sets: one material (Diffuse, Normal, PBR images) per part --------------------------
 # set: (image size, subparts). The RCS housings and ports sit on both the body and the nose, so they
