@@ -21,6 +21,14 @@ from mathutils.kdtree import KDTree
 
 COLL = "Heat shield (not exported)"
 TILE_TOP = 0.004 + 0.035          # coating + tile thickness
+AO_DISTANCE = 0.05                # ambient occlusion reach: the tile gaps and edges, not the hull's shape
+# The tiles sit snug and flush, so their own geometry gives the normal map nothing to show at the
+# texture's resolution (body ~8 mm a texel). For the game the normal pass rounds each tile's rim down:
+# CHAMFER of the way in from the rim (in "tile_edge" units, 0 centre .. 1 rim: ~1.5 cm on a 0.27 m tile),
+# CHAMFER_DEPTH deep. The tile material in the .blend is left as it is.
+CHAMFER = 0.13
+CHAMFER_DEPTH = 0.004
+TILE_MATERIAL = "KSAStarship_HeatTile"
 PARTS = {   # part: (coating object, tiles object, texture size, flap object or None)
     "Body": ("Heat shield coating", "Heat shield tiles", 4096, None),
     "Nose": ("Heat shield coating", "Heat shield tiles", 4096, None),
@@ -135,8 +143,41 @@ def _unwrap(o):
     bpy.ops.object.mode_set(mode='OBJECT')
 
 
+class _Chamfer:
+    """While open, the tile material's BSDF normal is bumped down at each tile's rim."""
+    def __enter__(self):
+        self.m = bpy.data.materials.get(TILE_MATERIAL)
+        self.nodes = []
+        if self.m is None:
+            return self
+        nt = self.m.node_tree
+        bs = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+        self.was = bs.inputs['Normal'].links[0].from_socket if bs.inputs['Normal'].is_linked else None
+        at = nt.nodes.new('ShaderNodeAttribute'); at.attribute_type = 'GEOMETRY'; at.attribute_name = "tile_edge"
+        mr = nt.nodes.new('ShaderNodeMapRange'); mr.interpolation_type = 'SMOOTHSTEP'
+        nt.links.new(at.outputs['Fac'], mr.inputs[0])
+        mr.inputs[1].default_value = 1.0; mr.inputs[2].default_value = 1.0 - CHAMFER     # 0 at the rim, 1 inside
+        bump = nt.nodes.new('ShaderNodeBump')
+        bump.inputs['Strength'].default_value = 1.0; bump.inputs['Distance'].default_value = CHAMFER_DEPTH
+        nt.links.new(mr.outputs[0], bump.inputs['Height'])
+        if self.was is not None:
+            nt.links.new(self.was, bump.inputs['Normal'])
+        nt.links.new(bump.outputs[0], bs.inputs['Normal'])
+        self.bs, self.nodes = bs, [at, mr, bump]
+        return self
+
+    def __exit__(self, *exc):
+        if not self.nodes:
+            return
+        nt = self.m.node_tree
+        for n in self.nodes:
+            nt.nodes.remove(n)
+        if self.was is not None:
+            nt.links.new(self.was, self.bs.inputs['Normal'])
+
+
 def _bake_pass(low, highs, img, kind, channel):
-    """kind 'EMIT' with each high material's `channel` routed to emission, or 'NORMAL'."""
+    """kind 'EMIT' with each high material's `channel` routed to emission, 'NORMAL', or 'AO'."""
     sc = bpy.context.scene
     rewired = []
     if kind == 'EMIT':
@@ -184,9 +225,22 @@ def _bake_pass(low, highs, img, kind, channel):
     b = sc.render.bake
     b.use_selected_to_active = True; b.cage_extrusion = 0.01; b.max_ray_distance = 0.12
     b.margin = 8; b.use_clear = True; b.normal_space = 'TANGENT'
+    # for AO the shell (at the tile tops) must not shade the gaps under it
+    rays = ("visible_camera", "visible_diffuse", "visible_glossy", "visible_transmission", "visible_shadow")
+    kept_rays = {r: getattr(low, r) for r in rays}
+    kept_dist = sc.world.light_settings.distance if sc.world else None
+    if kind == 'AO':
+        for r in rays:
+            setattr(low, r, False)
+        if sc.world:
+            sc.world.light_settings.distance = AO_DISTANCE
     try:
         bpy.ops.object.bake(type=kind)
     finally:
+        for r, v in kept_rays.items():
+            setattr(low, r, v)
+        if kept_dist is not None:
+            sc.world.light_settings.distance = kept_dist
         b.use_selected_to_active = False
         lnt.nodes.remove(tex)
         for m, out, was, emit, extra in rewired:
@@ -197,7 +251,7 @@ def _bake_pass(low, highs, img, kind, channel):
                 nt.nodes.remove(extra)
 
 
-def bake(part, samples=4):
+def bake(part, samples=4, ao_samples=32):
     coat_name, tiles_name, size, _ = PARTS[part]
     low = bpy.data.objects[f"Heat shield bake ({part})"]
     highs = [bpy.data.objects[tiles_name], bpy.data.objects[coat_name]]
@@ -211,12 +265,29 @@ def bake(part, samples=4):
         sc.cycles.device = 'CPU'
     textures = bpy.path.abspath("//textures")
     written = []
+    ao = None
     try:
-        for kind_name, cs, kind, channel in (("Diffuse", 'sRGB', 'EMIT', "colour"), ("PBR", 'Non-Color', 'EMIT', "pbr"),
+        for kind_name, cs, kind, channel in (("AO", 'Non-Color', 'AO', None),
+                                             ("Diffuse", 'sRGB', 'EMIT', "colour"), ("PBR", 'Non-Color', 'EMIT', "pbr"),
                                              ("Normal", 'Non-Color', 'NORMAL', None)):
             img = bpy.data.images.new(f"_hsb_{part}_{kind_name}", size, size, alpha=False)
             img.colorspace_settings.name = cs
-            _bake_pass(low, highs, img, kind, channel)
+            if kind == 'AO':
+                sc.cycles.samples = max(samples, ao_samples)
+            if kind == 'NORMAL':
+                with _Chamfer():
+                    _bake_pass(low, highs, img, kind, channel)
+            else:
+                _bake_pass(low, highs, img, kind, channel)
+            sc.cycles.samples = samples
+            if kind == 'AO':                          # kept for the PBR texture's R channel
+                ao = np.empty(size * size * 4, np.float32); img.pixels.foreach_get(ao)
+                ao = ao.reshape(-1, 4)[:, 0].copy()
+                bpy.data.images.remove(img)
+                continue
+            if kind_name == "PBR" and ao is not None:
+                px = np.empty(size * size * 4, np.float32); img.pixels.foreach_get(px)
+                px = px.reshape(-1, 4); px[:, 0] = ao; img.pixels.foreach_set(px.ravel())
             path = os.path.join(textures, f"KSAStarship_HeatShield{part}_{kind_name}.png")
             img.filepath_raw = path; img.file_format = 'PNG'; img.save()
             bpy.data.images.remove(img)

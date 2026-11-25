@@ -11,6 +11,12 @@ Each set is baked from copies of the subparts that draw with it, placed where th
 (the steel reads its position from the Body root, so a copy must sit where its part does). A
 starboard flap set is baked from the port flap with the starboard material, as its UVs are the
 same. The copies go again afterwards; the .blend is left as it was (not saved).
+
+The game's raster shading is not Cycles: stock KSA metal sits at roughness ~0.4-0.7 (median 0.5) and its
+normal maps tilt up to ~0.6 at panel edges, where the steel's true-to-scale grooves (2 mm deep, 9 cm
+wide) tilt 0.04 and read flat, and roughness 0.28 reads as polished chrome under the sun. So the bake
+sets GAME_PBR on the steel for the PBR pass and scales the RELIEF inputs by RELIEF_GAIN for the normal
+pass; the material in the .blend (and Cycles renders) keep their own values.
 """
 import os
 
@@ -19,6 +25,11 @@ import bpy
 STEM = "KSAStarship"
 STEEL_SETS = ("Body", "Nose", "FlapAftPort", "FlapAftStarboard", "FlapForwardPort", "FlapForwardStarboard")
 SIZES = {"Body": 4096, "Nose": 4096}          # raised from 2048 so the greebles survive
+GAME_PBR = {"Roughness": 0.42, "Roughness Streaks": 0.08}
+RELIEF_GAIN = 3.0
+RELIEF = {"Ring Groove Depth": RELIEF_GAIN, "Stringer Groove Depth": RELIEF_GAIN, "Weld Depth": RELIEF_GAIN,
+          "Mark Relief": RELIEF_GAIN, "Plate Thickness": RELIEF_GAIN, "Spacer Thickness": RELIEF_GAIN,
+          "Ridge Height": RELIEF_GAIN, "Wide Ridge Height": RELIEF_GAIN, "Unevenness": 1.5}
 SOURCES = {"Body": "Body shell", "Nose": "Nose shell", "FlapAftPort": "Flap aft", "FlapAftStarboard": "Flap aft",
            "FlapForwardPort": "Flap forward", "FlapForwardStarboard": "Flap forward"}
 
@@ -78,6 +89,25 @@ def _bake(obj, mat, img, kind, socket=None):
         nt.links.new(was, out.inputs['Surface'])
 
 
+class _Inputs:
+    """Sets the steel node's unlinked inputs for one pass: values from `values`, or scaled by `gains`."""
+    def __init__(self, node, values=None, gains=None):
+        self.node, self.values, self.gains, self.kept = node, values or {}, gains or {}, {}
+
+    def __enter__(self):
+        for name in set(self.values) | set(self.gains):
+            sock = self.node.inputs.get(name)
+            if sock is None or sock.is_linked:
+                continue
+            self.kept[name] = sock.default_value
+            sock.default_value = self.values[name] if name in self.values else sock.default_value * self.gains[name]
+        return self
+
+    def __exit__(self, *exc):
+        for name, v in self.kept.items():
+            self.node.inputs[name].default_value = v
+
+
 def _pbr_socket(nt, g):
     """(AO = 1, roughness, metallic) as a colour from the steel group's outputs."""
     c = nt.nodes.new('ShaderNodeCombineColor')
@@ -118,7 +148,9 @@ def bake(sets=STEEL_SETS, samples=8):
                     extra = None
                     if kind == "PBR":
                         extra = _pbr_socket(nt, g); sock = extra.outputs[0]
-                    _bake(obj, mat, img, how, sock)
+                    with _Inputs(g, values=GAME_PBR if kind == "PBR" else None,
+                                 gains=RELIEF if kind == "Normal" else None):
+                        _bake(obj, mat, img, how, sock)
                     if extra is not None:
                         nt.nodes.remove(extra)
                     path = os.path.join(textures, f"{STEM}_{set_name}_{kind}.png")
