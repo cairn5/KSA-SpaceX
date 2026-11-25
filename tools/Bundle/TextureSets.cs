@@ -54,7 +54,7 @@ static class TextureSets
         {
             foreach (string kind in Kinds)
                 added.Add(new XElement("Texture", new XAttribute("Id", $"{Stem}_{set}_{kind}"),
-                    new XAttribute("Path", $"Textures/{Stem}_{set}_{kind}.png"), new XAttribute("Category", "Vessel")));
+                    new XAttribute("Path", $"Textures/{Stem}_{set}_{kind}.ktx2"), new XAttribute("Category", "Vessel")));
             added.Add(new XElement("PbrMaterial", new XAttribute("Id", MaterialId(set)),
                 new XElement("Diffuse", new XAttribute("Ref", $"{Stem}_{set}_Diffuse")),
                 new XElement("Normal", new XAttribute("Ref", $"{Stem}_{set}_Normal")),
@@ -86,16 +86,28 @@ static class TextureSets
         using (var writer = XmlWriter.Create(xmlPath, settings))
             clean.Save(writer);
 
+        // The images go into the mod as KTX2 (Ktx2Textures.cs), re-encoded only when the PNG is newer.
         string textures = Path.Combine(mod, "Textures");
-        foreach (string stale in Directory.GetFiles(textures, Stem + "_*.png"))
-            File.Delete(stale);
+        var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int encoded = 0;
         foreach (string set in sets)
             foreach (string kind in Kinds)
             {
-                string name = $"{Stem}_{set}_{kind}.png";
-                File.Copy(Path.Combine(dir, name), Path.Combine(textures, name), overwrite: true);
+                string name = $"{Stem}_{set}_{kind}";
+                string png = Path.Combine(dir, name + ".png");
+                string ktx = Path.Combine(textures, name + ".ktx2");
+                var texKind = kind == "Normal" ? Ktx2Textures.Kind.Normal : Ktx2Textures.Kind.Colour;
+                wanted.Add(name + ".ktx2");
+                wanted.Add(name + ".toml");
+                if (Ktx2Textures.Encode(png, ktx, texKind))
+                {
+                    encoded++;
+                    Console.WriteLine($"  encoded {name}.ktx2: {Ktx2Textures.Verify(ktx, png, texKind)}");
+                }
             }
-        Console.WriteLine($"  {sets.Count} texture sets: {string.Join(", ", sets)}");
+        foreach (string stale in Directory.GetFiles(textures, Stem + "_*").Where(f => !wanted.Contains(Path.GetFileName(f))))
+            File.Delete(stale);
+        Console.WriteLine($"  {sets.Count} texture sets ({encoded} images encoded): {string.Join(", ", sets)}");
         return true;
     }
 }

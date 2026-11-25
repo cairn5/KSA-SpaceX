@@ -15,5 +15,10 @@
     <Reference Include="Brutal.Gltf"><HintPath>$(KsaDir)\Brutal.Gltf.dll</HintPath></Reference>
     <Reference Include="Brutal.Numerics"><HintPath>$(KsaDir)\Brutal.Numerics.dll</HintPath></Reference>
     <Reference Include="BepuUtilities"><HintPath>$(KsaDir)\BepuUtilities.dll</HintPath></Reference>
+    <!-- Texture encoding (Ktx2Textures.cs): the game's PNG reader and libktx wrapper. -->
+    <Reference Include="Brutal.Core"><HintPath>$(KsaDir)\Brutal.Core.dll</HintPath></Reference>
+    <Reference Include="Brutal.Ktx"><HintPath>$(KsaDir)\Brutal.Ktx.dll</HintPath></Reference>
+    <Reference Include="Brutal.Texture"><HintPath>$(KsaDir)\Brutal.Texture.dll</HintPath></Reference>
+    <Reference Include="Brutal.Texture.Abstractions"><HintPath>$(KsaDir)\Brutal.Texture.Abstractions.dll</HintPath></Reference>
   </ItemGroup>
 </Project>

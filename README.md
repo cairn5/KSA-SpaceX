@@ -242,9 +242,16 @@ material in the game. The sets and their sizes are `TEXTURE_SETS` in `build_proc
 Nose 2048, the stretch tank, each flap and each Raptor 1024, Rcs 512. In the .blend each set is a
 material of the same name (`KSAStarship_Body`, ...) showing its images (Material Preview shading).
 Paint them in Blender (Texture Paint, then Image › Save) or in Substance Painter on an exported mesh,
-and save over the same PNGs. tools/Bundle copies them into the mod and writes one PbrMaterial per set
-(`tools/Bundle/TextureSets.cs`, from `model/textures/KSAStarship_TextureSets.json`, which the export
-writes).
+and save over the same PNGs. tools/Bundle writes one PbrMaterial per set (`tools/Bundle/TextureSets.cs`,
+from `model/textures/KSAStarship_TextureSets.json`, which the export writes) and puts the images in the
+mod as KTX2.
+
+**KTX2.** The PNGs are the source; the mod gets `.ktx2` (`tools/Bundle/Ktx2Textures.cs`), made with
+the game's own libraries: a full mip chain (box filtered; normal maps renormalised), Basis UASTC,
+Zstandard. Beside each goes a `.toml` (KSA's texture manifest) that has the game transcode it on load
+to the GPU formats stock parts ship in: BC7 for Diffuse and PBR (`scblockformatfamily = 6`), BC5 for
+Normal (`5`, X and Y from R and G). Bundle re-encodes an image only when its PNG is newer, and reports
+for each one what the game's loader makes of it and how close the decoded image is to the PNG.
 
 A set with no images yet gets the plain look (steel, black tiles on a 1.5 m grid, engine metal, a flat
 normal map) from `init_textures.py`. It leaves sets that are already there alone, since they may be
@@ -256,8 +263,8 @@ blender -b model/KSAStarship.blend --python tools/blender/init_textures.py -- --
 
 A new set: add it to `TEXTURE_SETS`, run `build_procedural.py`, then `init_textures.py`.
 
-The game reads PNG directly, decoded in full: a 2048 set is about 48 MB of video memory, the whole
-ship about 180 MB. Stock ships KTX2 (compressed, with mipmaps), so distant PNGs may also shimmer.
+In video memory a 2048 set is about 16 MB as BC7/BC5 with mips (64 MB as uncompressed RGBA), the
+whole ship about 60 MB.
 
 After a build, read Bundle's warnings: unapplied transforms, flat shading on hulls, non-uniform
 scales, bad hulls, and anything the export reports as a PROBLEM.
