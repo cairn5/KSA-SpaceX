@@ -109,10 +109,11 @@ numbers are the ones to trust.
 
 ```
 model/KSAStarship.blend  the source model (edit this)
-model/source/            .glb exported from the .blend by tools/Bundle, + the texture .png (edit these)
+model/source/            .glb exported from the .blend by tools/Bundle (generated; the old atlas PNGs there are read by the converter but no longer used by the mod)
+model/textures/          each part's texture set, KSAStarship_<set>_Diffuse/Normal/PBR.png (paint these)
 model/make_model.py      the script the first model came from (retired; --force to run)
 tools/blender/           setup_blend.py (glb -> .blend), build_procedural.py (the non-destructive remodel),
-                         export_glb.py (.blend -> glb)
+                         init_textures.py (fills missing texture sets), export_glb.py (.blend -> glb)
 tools/Bundle/            exports the .blend, runs KSA's own part converter -> mod/KSAStarshipAssets.xml, Meshes, Textures
 tools/engine_estimate.py thrust/Isp estimate from KSA's reaction tables
 tools/preview.py         renders preview.png from model/source
@@ -183,10 +184,10 @@ tiles, and the back (part −Z) faces +Y.
 
 **The shapes are non-destructive** (`tools/blender/build_procedural.py` built them):
 - **Nose, body, stretch tank, Raptors, RCS port**: a 2D profile curve each in *Profiles*, in the
-  XY plane with X up the stack and Y the radius, turned about X by a Screw modifier. Curved stretches
-  are Bezier (the nose's blunt tip and shoulder, the bells), straight ones poly. Edit the curve (Tab,
-  move points and handles) and the subpart follows. Each separate spline is a hard edge where it
-  meets the next. The atlas object shows the profile through "KSA Revolve".
+  XY plane with X up the stack and Y the radius. The atlas object turns it about X ("KSA Revolve"
+  geometry nodes; Steps is how many sides). Curved stretches are Bezier (the nose's blunt tip and
+  shoulder, the bells), straight ones poly. Edit the curve (Tab, move points and handles) and the
+  subpart follows. Each separate spline is a hard edge where it meets the next.
 - **Flaps**: the "KSA Flap" modifier's inputs: span, root and tip chord, root and tip thickness,
   root gap, hinge fairing radius. Side is −1 port, +1 starboard. Leave Fold Deg at 60, which is where
   KSAero builds flaps. Drivers keep each flap's collider box (span × mean chord, on the centroid) and
@@ -194,12 +195,19 @@ tiles, and the back (part −Z) faces +Y.
   its mass in `KSAStarshipGameData.xml` to the new centroid, and if you change the aft chords, change
   `AftTrailingEdgeOffset` in `tools/Bundle/FlapCheck.cs`.
 - **RCS housings**: a box with a Bevel modifier on the top edges' bevel weights.
-- **Nose hull collider** (`_ColPrim_Hull` in the Nose prefab): "KSA Hull From Profile", the convex hull
-  of the nose profile's shape. It follows the nose, so the nose flies as it looks.
-- **Textures**: "KSA Atlas UV", last on every subpart, puts each face in its atlas column: hull mode
-  tiles the belly half of the outside and makes the rest steel; flaps mark their windward face; the
-  engines and RCS ports are engine. It triangulates faces of more than four corners, which glTF
-  tangents need.
+- **Nose hull collider** (`_ColPrim_Hull` in the Nose prefab): "KSA Hull From Shape", the convex hull
+  of the nose subpart. It follows the nose, so the nose flies as it looks.
+- **UVs**: "KSA Part UV", last on every subpart, gives it a layout of its own in its part's texture
+  set, with nothing overlapping, and so paintable:
+  - revolved parts: U round the axis, V along the profile (by length, a little gap between strips).
+    The seam is on the port side, where tiles meet steel: the back is U 0–0.5, the belly 0.5–1.
+  - flaps: leeward face U 0–0.5 and windward face 0.5–1 (chord across, span up, V 0–0.85), the four
+    plate edges in a strip above, the hinge fairing and its caps along the top.
+  - RCS housings and ports share the "Rcs" set: steel housing bottom left, tile housing bottom right,
+    port across the top.
+  The layouts follow the shapes: lengthen the body and its texture stretches with it. It also marks
+  each face steel, tile or engine (for `init_textures.py`) and triangulates faces of more than four
+  corners, which glTF tangents need.
 
 Hard points and RCS clusters on the nose were placed on the nose's surface when it was built. They
 don't follow the profile, so after reshaping the nose, move them or run the builder again.
@@ -228,16 +236,34 @@ add an object named `<id>_VM` to the atlas, and that one is used.
 object to a plain mesh under its own name (the glTF exporter would name a geometry-nodes mesh
 "Mesh"), fixes driven transforms where they are, and doesn't save the .blend.
 
-**Textures** are `model/source/KSAStarship_TextureAtlas_Diffuse/Normal/PBR.png` (PBR: R = AO,
-G = roughness, B = metal). The .blend's preview material shows them (Material Preview shading), and
-texture painting in Blender saves to them (Image › Save). Materials aren't exported: every subpart uses
-the one atlas material. UVs are in regions: steel u 0–⅓, tiles ⅓–⅔, engine ⅔–1. The game reads PNG
-directly. Stock ships KTX2 with mipmaps, so distant PNGs may shimmer.
+**Textures: one set per part.** Each part has its own Diffuse, Normal and PBR images (PBR: R = AO,
+G = roughness, B = metal) in `model/textures`, named `KSAStarship_<set>_<kind>.png`, and its own
+material in the game. The sets and their sizes are `TEXTURE_SETS` in `build_procedural.py`: Body and
+Nose 2048, the stretch tank, each flap and each Raptor 1024, Rcs 512. In the .blend each set is a
+material of the same name (`KSAStarship_Body`, ...) showing its images (Material Preview shading).
+Paint them in Blender (Texture Paint, then Image › Save) or in Substance Painter on an exported mesh,
+and save over the same PNGs. tools/Bundle copies them into the mod and writes one PbrMaterial per set
+(`tools/Bundle/TextureSets.cs`, from `model/textures/KSAStarship_TextureSets.json`, which the export
+writes).
+
+A set with no images yet gets the plain look (steel, black tiles on a 1.5 m grid, engine metal, a flat
+normal map) from `init_textures.py`. It leaves sets that are already there alone, since they may be
+painted; `--force` redoes them all, `--only Body Nose` just those:
+
+```powershell
+blender -b model/KSAStarship.blend --python tools/blender/init_textures.py -- --only Body
+```
+
+A new set: add it to `TEXTURE_SETS`, run `build_procedural.py`, then `init_textures.py`.
+
+The game reads PNG directly, decoded in full: a 2048 set is about 48 MB of video memory, the whole
+ship about 180 MB. Stock ships KTX2 (compressed, with mipmaps), so distant PNGs may also shimmer.
 
 After a build, read Bundle's warnings: unapplied transforms, flat shading on hulls, non-uniform
 scales, bad hulls, and anything the export reports as a PROBLEM.
 
-To rebuild the .blend from the game's files (`model/source`, losing its edits), then remodel it:
+To rebuild the .blend from the game's files (`model/source`, losing its edits), then remodel it
+(the textures in `model/textures` are kept):
 
 ```powershell
 blender -b --factory-startup --python tools/blender/setup_blend.py -- . --force

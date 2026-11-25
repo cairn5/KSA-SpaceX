@@ -1,0 +1,101 @@
+// One texture set (Diffuse, Normal, PBR) and PbrMaterial per part instead of the converter's one atlas
+// material. model/textures/KSAStarship_TextureSets.json (written by the Blender export) says which set
+// each subpart draws with; the images are model/textures/KSAStarship_<set>_<Diffuse|Normal|PBR>.png
+// (tools/blender/init_textures.py makes any that are missing). The game gives every PartModel its own
+// material's textures (bindless), so subparts with different materials draw side by side.
+using System.Text.Json;
+using System.Xml;
+using System.Xml.Linq;
+
+static class TextureSets
+{
+    const string Stem = "KSAStarship";
+    static readonly string[] Kinds = { "Diffuse", "Normal", "PBR" };
+
+    public static string MaterialId(string set) => $"{Stem}_{set}_Material";
+
+    /// Rewrites the assets XML's textures and materials, and copies the images into the mod.
+    /// Returns false (and says why) if anything is missing.
+    public static bool Apply(string repo, string mod, string xmlPath)
+    {
+        string dir = Path.Combine(repo, "model", "textures");
+        string manifestPath = Path.Combine(dir, Stem + "_TextureSets.json");
+        if (!File.Exists(manifestPath))
+        {
+            Console.WriteLine($"  no {Path.GetRelativePath(repo, manifestPath)}: export the .blend (don't pass --no-blend)");
+            return false;
+        }
+        using var json = JsonDocument.Parse(File.ReadAllText(manifestPath));
+        var sets = json.RootElement.GetProperty("sets").EnumerateObject().Select(p => p.Name).OrderBy(s => s).ToList();
+        var subparts = json.RootElement.GetProperty("subparts").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!);
+
+        bool ok = true;
+        foreach (string set in sets)
+            foreach (string kind in Kinds)
+                if (!File.Exists(Path.Combine(dir, $"{Stem}_{set}_{kind}.png")))
+                {
+                    Console.WriteLine($"  missing model/textures/{Stem}_{set}_{kind}.png: run tools/blender/init_textures.py");
+                    ok = false;
+                }
+        if (!ok)
+            return false;
+
+        XDocument doc = XDocument.Load(xmlPath, LoadOptions.PreserveWhitespace);
+        XElement root = doc.Root!;
+        // The converter's atlas textures and its one material go.
+        foreach (XElement e in root.Elements("Texture").Where(e => ((string?)e.Attribute("Id"))?.StartsWith(Stem + "_TextureAtlas_") == true).ToList())
+            e.Remove();
+        foreach (XElement e in root.Elements("PbrMaterial").Where(e => (string?)e.Attribute("Id") == Stem + "_Material").ToList())
+            e.Remove();
+
+        XElement anchor = root.Elements("MeshAtlas").Last();
+        var added = new List<XElement>();
+        foreach (string set in sets)
+        {
+            foreach (string kind in Kinds)
+                added.Add(new XElement("Texture", new XAttribute("Id", $"{Stem}_{set}_{kind}"),
+                    new XAttribute("Path", $"Textures/{Stem}_{set}_{kind}.png"), new XAttribute("Category", "Vessel")));
+            added.Add(new XElement("PbrMaterial", new XAttribute("Id", MaterialId(set)),
+                new XElement("Diffuse", new XAttribute("Ref", $"{Stem}_{set}_Diffuse")),
+                new XElement("Normal", new XAttribute("Ref", $"{Stem}_{set}_Normal")),
+                new XElement("AoRoughMetal", new XAttribute("Ref", $"{Stem}_{set}_PBR"))));
+        }
+        anchor.AddAfterSelf(added);
+
+        foreach (XElement subpart in root.Elements("SubPart"))
+        {
+            string id = (string)subpart.Attribute("Id")!;
+            foreach (XElement material in subpart.Descendants("PartModel").Elements("Material"))
+            {
+                if (!subparts.TryGetValue(id, out string? set))
+                {
+                    Console.WriteLine($"  {id} has no texture set in {Path.GetFileName(manifestPath)}");
+                    ok = false;
+                    continue;
+                }
+                material.SetAttributeValue("Ref", MaterialId(set));
+            }
+        }
+        if (!ok)
+            return false;
+
+        var settings = new XmlWriterSettings { Indent = true, IndentChars = "  ", Encoding = new System.Text.UTF8Encoding(false) };
+        // Re-indent from scratch (the inserted elements have no whitespace of their own).
+        XDocument clean = XDocument.Parse(doc.ToString(SaveOptions.DisableFormatting));
+        clean.Declaration = new XDeclaration("1.0", "utf-8", null);
+        using (var writer = XmlWriter.Create(xmlPath, settings))
+            clean.Save(writer);
+
+        string textures = Path.Combine(mod, "Textures");
+        foreach (string stale in Directory.GetFiles(textures, Stem + "_*.png"))
+            File.Delete(stale);
+        foreach (string set in sets)
+            foreach (string kind in Kinds)
+            {
+                string name = $"{Stem}_{set}_{kind}.png";
+                File.Copy(Path.Combine(dir, name), Path.Combine(textures, name), overwrite: true);
+            }
+        Console.WriteLine($"  {sets.Count} texture sets: {string.Join(", ", sets)}");
+        return true;
+    }
+}

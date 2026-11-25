@@ -5,15 +5,16 @@
 #
 # What it builds:
 #   * Revolved subparts (nose, body, stretch tank, Raptors, RCS port) are 2D profile curves (Bezier
-#     where the shape is curved) in "Profiles (not exported)", each turned about X by a Screw
-#     modifier. The atlas object only shows that ("KSA Revolve" geometry nodes), so edit the curve.
+#     where the shape is curved) in "Profiles (not exported)", each turned about X by the atlas
+#     object's "KSA Revolve" geometry nodes, so edit the curve.
 #   * Flaps are "KSA Flap" geometry nodes: span, root and tip chord, thickness and hinge fairing are
 #     modifier inputs. Their collider boxes follow by drivers, and so do the aft hard points (the aft
 #     flaps' trailing edges stay at the base).
 #   * RCS housings are a box with a bevelled top (Bevel modifier on bevel weights).
-#   * "KSA Atlas UV" gives every subpart its texture: steel, tiles (the belly half of the hull) or
-#     engine, from the texture atlas's three columns.
-#   * The nose's convex-hull collider is the nose profile's hull ("KSA Hull From Profile").
+#   * Each part has its own texture set (Diffuse, Normal, PBR in model/textures, see TEXTURE_SETS),
+#     and "KSA Part UV" lays every subpart out in its set without overlaps, so the sets can be painted.
+#     tools/blender/init_textures.py fills a set that has no images yet with the plain look.
+#   * The nose's convex-hull collider is the nose's hull ("KSA Hull From Shape").
 #   * Prefab subpart objects show their atlas subpart live ("KSA Show Subpart").
 # Shapes follow model/make_model.py except where the photo of the real ship says otherwise: a
 # blunter nose and longer flaps.
@@ -70,6 +71,29 @@ FLAP_HARDPOINT_SCALE = 0.5
 AFT_FLAP_TE_ABOVE_BASE = 0.05
 FWD_FLAP_H = 7.0                      # forward flap hinge point above the nose's base
 
+# ---- Texture sets: one material (Diffuse, Normal, PBR images) per part --------------------------
+# set: (image size, subparts). The RCS housings and ports sit on both the body and the nose, so they
+# have a set of their own. Images are model/textures/KSAStarship_<set>_<Diffuse|Normal|PBR>.png.
+TEXTURE_DIR = "//textures/"
+TEXTURE_SETS = {
+    "Body": (2048, ["Body"]),
+    "Nose": (2048, ["Nose"]),
+    "TankShort": (1024, ["TankShort"]),
+    "FlapAftPort": (1024, ["FlapAftPort"]),
+    "FlapAftStarboard": (1024, ["FlapAftStarboard"]),
+    "FlapForwardPort": (1024, ["FlapForwardPort"]),
+    "FlapForwardStarboard": (1024, ["FlapForwardStarboard"]),
+    "RaptorSea": (1024, ["RaptorSea"]),
+    "RaptorVac": (1024, ["RaptorVac"]),
+    "Rcs": (512, ["RcsHousingSteel", "RcsHousingTile", "RcsThruster"]),
+}
+# Where a subpart sits in a shared set: (offset, scale) of its 0-1 layout.
+UV_RECTS = {
+    "RcsHousingSteel": ((0.0, 0.0, 0.0), (0.5, 0.5, 0.0)),
+    "RcsHousingTile": ((0.5, 0.0, 0.0), (0.5, 0.5, 0.0)),
+    "RcsThruster": ((0.0, 0.5, 0.0), (1.0, 0.5, 0.0)),
+}
+
 # glTF <-> Blender: Blender (x, y, z) = glTF (x, -z, y), a quarter turn about X.
 C = Matrix.Rotation(math.pi / 2, 4, 'X')
 
@@ -83,7 +107,81 @@ def to_blender(position, quat_xyzw, scale=(1, 1, 1)):
 scene = bpy.data.scenes[0]
 view_layer = scene.view_layers[0]
 atlas = bpy.data.collections[ATLAS]
-material = bpy.data.materials[STEM + "_Preview"]
+
+
+def texture_image(set_name, kind, size, colourspace):
+    """The set's image: the PNG in model/textures if it is there, else a placeholder pointing at it
+    (pink until init_textures.py writes it)."""
+    name = f"{STEM}_{set_name}_{kind}.png"
+    path = TEXTURE_DIR + name
+    img = bpy.data.images.get(name)
+    if img is None:
+        absolute = bpy.path.abspath(path)
+        import os
+        if os.path.exists(absolute):
+            img = bpy.data.images.load(absolute, check_existing=True)
+            img.name = name
+        else:
+            img = bpy.data.images.new(name, size, size)
+            img.source = 'FILE'
+    img.filepath = path
+    img.colorspace_settings.name = colourspace
+    return img
+
+
+def set_material(set_name, size, grid):
+    """One part's material: its three images on its UVs, as the game draws them (PBR: R ambient
+    occlusion, G roughness, B metal). init_textures.py reads the custom properties."""
+    name = f"{STEM}_{set_name}"
+    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    mat["ksa_texture_set"] = set_name
+    mat["ksa_texture_size"] = size
+    mat["ksa_tile_grid"] = grid
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new('ShaderNodeOutputMaterial')
+    bsdf = nt.nodes.new('ShaderNodeBsdfPrincipled')
+    uvmap = nt.nodes.new('ShaderNodeUVMap')
+    uvmap.uv_map = "UVMap"
+    imgs = {}
+    for i, (kind, cs) in enumerate((("Diffuse", 'sRGB'), ("Normal", 'Non-Color'), ("PBR", 'Non-Color'))):
+        tex = nt.nodes.new('ShaderNodeTexImage')
+        tex.name = tex.label = kind
+        tex.image = texture_image(set_name, kind, size, cs)
+        tex.location = (-700, 300 - 300 * i)
+        nt.links.new(uvmap.outputs[0], tex.inputs[0])
+        imgs[kind] = tex
+    split = nt.nodes.new('ShaderNodeSeparateColor')
+    nt.links.new(imgs["PBR"].outputs[0], split.inputs[0])
+    ao = nt.nodes.new('ShaderNodeMix')
+    ao.data_type = 'RGBA'
+    ao.blend_type = 'MULTIPLY'
+    ao.inputs["Factor"].default_value = 1.0
+    nt.links.new(imgs["Diffuse"].outputs[0], ao.inputs[6])
+    nt.links.new(split.outputs[0], ao.inputs[7])
+    nt.links.new(ao.outputs[2], bsdf.inputs["Base Color"])
+    nt.links.new(split.outputs[1], bsdf.inputs["Roughness"])
+    nt.links.new(split.outputs[2], bsdf.inputs["Metallic"])
+    nmap = nt.nodes.new('ShaderNodeNormalMap')
+    nmap.uv_map = "UVMap"
+    nt.links.new(imgs["Normal"].outputs[0], nmap.inputs["Color"])
+    nt.links.new(nmap.outputs[0], bsdf.inputs["Normal"])
+    nt.links.new(bsdf.outputs[0], out.inputs[0])
+    bsdf.location, out.location = (0, 0), (300, 0)
+    return mat
+
+
+set_materials = {}
+for set_name, (size, members) in TEXTURE_SETS.items():
+    grid = "flap" if set_name.startswith("Flap") else "none" if set_name in ("Rcs", "RaptorSea", "RaptorVac") else "revolved"
+    mat = set_material(set_name, size, grid)
+    for member in members:
+        set_materials[member] = mat
+
+
+def uv_rect(name):
+    return UV_RECTS.get(name, ((0.0, 0.0, 0.0), (1.0, 1.0, 0.0)))
 
 
 def atlas_object(name):
@@ -185,13 +283,20 @@ class Graph:
         return self.ng
 
 
-# ---- KSA Atlas UV: the texture atlas's columns, and the one material ------------------------------
-# Mode: 0 by the face attribute "ksa_region" (0 steel, 1 tile, 2 engine), 1 hull (tiles on the belly half of the
-# outside, steel elsewhere), 2 steel, 3 tile, 4 engine. Hull and engine run U round the X axis;
-# the others project it. V runs up the ship, one atlas height per 50 m, so tiles come out square.
-def build_atlas_uv():
-    g = Graph("KSA Atlas UV", [("Geometry", "NodeSocketGeometry"), ("Mode", "NodeSocketInt", 1, (0, 4)),
-                               ("Material", "NodeSocketMaterial")])
+# ---- KSA Part UV: each part's own texture set, laid out without overlaps -------------------------
+# Every subpart gets a unique UV layout in its own texture set (see TEXTURE_SETS), so each set can be
+# painted. Mode: 0 keep the "UVMap" built upstream (flaps), region from the face attribute
+# "ksa_region"; 1 hull: U round the X axis (the seam on the port side, glTF -Y, where tiles meet
+# steel: back half 0-0.5, belly half 0.5-1), V along the profile ("ksa_v" from KSA Revolve), tiles on
+# the belly half of the outside; 2 the same unwrap, all engine; 3 / 4 box projection, steel / tile
+# (cells of a 3 x 2 grid by face direction, Box Size across). UV Offset and UV Scale then place the
+# layout in its set (the RCS pieces share one). The region is stored as "ksa_region_f" for baking.
+def build_part_uv():
+    g = Graph("KSA Part UV", [("Geometry", "NodeSocketGeometry"), ("Mode", "NodeSocketInt", 1, (0, 4)),
+                              ("UV Offset", "NodeSocketVector", (0.0, 0.0, 0.0)),
+                              ("UV Scale", "NodeSocketVector", (1.0, 1.0, 0.0)),
+                              ("Box Size", "NodeSocketFloat", 1.0, (0.01, 100.0)),
+                              ("Material", "NodeSocketMaterial")])
     pos = g.node('GeometryNodeInputPosition').outputs[0]
     nrm = g.node('GeometryNodeInputNormal').outputs[0]
     x, y, z = g.xyz(pos)
@@ -204,43 +309,98 @@ def build_atlas_uv():
     hull_region = g.switch(g.boolean('AND', outside, belly), 0.0, 1.0)
     # (A face attribute, not the material index: Join Geometry resets that on meshes without materials.)
     marked = g.node('GeometryNodeInputNamedAttribute', {"Name": "ksa_region"}, data_type='INT').outputs[0]
-    region = g.index_switch(g.inp("Mode"), [marked, hull_region, 0.0, 1.0, 2.0])
+    region = g.index_switch(g.inp("Mode"), [marked, hull_region, 2.0, 0.0, 1.0])
 
-    # Angle round X in glTF terms (atan2(gz, gy) = atan2(-y, z)), unwrapped to the face's own.
+    # Round the X axis: angle in glTF terms (atan2(gz, gy) = atan2(-y, z)), each corner unwrapped to
+    # its face's own angle so the faces at the seam don't stretch across the texture.
     theta = g.math('ARCTAN2', g.math('MULTIPLY', y, -1.0), z)
     theta_face = g.math('ARCTAN2', g.math('MULTIPLY', fy, -1.0), fz)
     d = g.math('SUBTRACT', theta, theta_face)
     d = g.math('SUBTRACT', d, g.math('MULTIPLY', g.math('ROUND', g.math('DIVIDE', d, 2 * math.pi)), 2 * math.pi))
-    t = g.math('ADD', theta_face, d)
-    u_hull = g.switch(belly, g.math('DIVIDE', g.math('ADD', t, math.pi), math.pi), g.math('DIVIDE', t, math.pi))
-    u_round = g.math('DIVIDE', g.math('ADD', t, math.pi), 2 * math.pi)
-    u_flat = g.math('MULTIPLY_ADD', g.math('ADD', y, z), 0.08, 0.5)
-    u_flat = g.node('ShaderNodeClamp', {0: u_flat, 1: 0.0, 2: 1.0}).outputs[0]
-    u_in = g.index_switch(g.inp("Mode"), [u_flat, u_hull, u_flat, u_flat, u_round])
-    u = g.math('ADD', g.math('MULTIPLY_ADD', region, 0.335, 0.02), g.math('MULTIPLY', u_in, 0.28))
-    r = g.math('SQRT', g.math('ADD', g.math('MULTIPLY', y, y), g.math('MULTIPLY', z, z)))
-    v = g.math('MULTIPLY_ADD', g.math('ADD', x, r), 1 / 50, 0.5)
+    # A corner on the axis has no angle of its own: it takes its face's (a fan round the tip).
+    r_corner = g.math('SQRT', g.math('ADD', g.math('MULTIPLY', y, y), g.math('MULTIPLY', z, z)))
+    d = g.switch(g.compare('LESS_THAN', r_corner, 1e-4), d, 0.0)
+    u_round = g.math('DIVIDE', g.math('ADD', g.math('ADD', theta_face, d), math.pi), 2 * math.pi)
+    v_along = g.node('GeometryNodeInputNamedAttribute', {"Name": "ksa_v"}, data_type='FLOAT').outputs[0]
+
+    # Box projection: the face's main direction picks a cell, the other two coordinates place it.
+    ax, ay, az = (g.math('ABSOLUTE', c) for c in (nx, ny, nz))
+    is_x = g.boolean('AND', g.compare('GREATER_EQUAL', ax, ay), g.compare('GREATER_EQUAL', ax, az))
+    is_y = g.boolean('AND', g.node('FunctionNodeBooleanMath', {0: is_x}, operation='NOT').outputs[0],
+                     g.compare('GREATER_EQUAL', ay, az))
+    # cells: +X 0, +Y 1, -Y 2, +Z 3, -Z 4, -X 5
+    cell = g.switch(is_x, g.switch(is_y, g.switch(g.compare('GREATER_THAN', nz, 0.0), 4.0, 3.0),
+                                   g.switch(g.compare('GREATER_THAN', ny, 0.0), 2.0, 1.0)),
+                    g.switch(g.compare('GREATER_THAN', nx, 0.0), 5.0, 0.0))
+    size = g.inp("Box Size")
+
+    def unit(c):
+        return g.node('ShaderNodeClamp', {0: g.math('ADD', g.math('DIVIDE', c, size), 0.5), 1: 0.0, 2: 1.0}).outputs[0]
+    a_box = g.switch(is_x, g.switch(is_y, x, x), y)   # X faces: (y, z); Y faces: (x, z); Z faces: (x, y)
+    b_box = g.switch(is_x, g.switch(is_y, y, z), z)
+    col = g.math('FLOORED_MODULO', cell, 3.0)
+    row = g.math('FLOOR', g.math('DIVIDE', cell, 3.0))
+    u_box = g.math('DIVIDE', g.math('ADD', col, unit(a_box)), 3.0)
+    v_box = g.math('DIVIDE', g.math('ADD', row, unit(b_box)), 2.0)
+
+    kept_u, kept_v, _ = g.xyz(g.node('GeometryNodeInputNamedAttribute', {"Name": "UVMap"}, data_type='FLOAT_VECTOR').outputs[0])
+    u_in = g.index_switch(g.inp("Mode"), [kept_u, u_round, u_round, u_box, u_box])
+    v_in = g.index_switch(g.inp("Mode"), [kept_v, v_along, v_along, v_box, v_box])
+    ox, oy, _ = g.xyz(g.inp("UV Offset"))
+    sx, sy, _ = g.xyz(g.inp("UV Scale"))
+    u = g.math('MULTIPLY_ADD', u_in, sx, ox)
+    v = g.math('MULTIPLY_ADD', v_in, sy, oy)
     # Faces of more than four corners stop Blender working out tangents, and the glTF exporter then
     # leaves them out (the game's normal map needs them): triangulate just those.
     corners = g.node('GeometryNodeInputMeshFaceNeighbors').outputs["Vertex Count"]
     tris = g.node('GeometryNodeTriangulate', {0: g.inp("Geometry"), 1: g.compare('GREATER_THAN', corners, 4.5)})
     store = g.node('GeometryNodeStoreNamedAttribute', {0: tris.outputs[0], "Name": "UVMap", "Value": g.vec(u, v, 0.0)},
                    data_type='FLOAT2', domain='CORNER')
-    setmat = g.node('GeometryNodeSetMaterial', {0: store.outputs[0], "Material": g.inp("Material")})
-    g.sockets["Material"].default_value = material
+    keep_region = g.node('GeometryNodeStoreNamedAttribute', {0: store.outputs[0], "Name": "ksa_region_f", "Value": region},
+                         data_type='FLOAT', domain='FACE')
+    setmat = g.node('GeometryNodeSetMaterial', {0: keep_region.outputs[0], "Material": g.inp("Material")})
     return g.out(setmat.outputs[0])
 
 
-# ---- KSA Revolve: a profile curve (with its Screw) as a textured subpart ---------------------------
+# ---- KSA Revolve: a profile curve turned about X, unwrapped along it -------------------------------
+# The profile (a plain curve in the XY plane, X up the stack, Y the radius) is swept round a circle
+# (Curve to Mesh) rather than by a Screw modifier, so its length along the profile can ride along:
+# "ksa_v" runs 0 to 1 from the profile's first point to its last, with a little room between strips
+# so their texels don't bleed. Each strip stays a separate piece, so where two meet is a hard edge.
+STRIP_GAP = 0.15   # metres of texture between strips
+
+
 def build_revolve(uv):
     g = Graph("KSA Revolve", [("Geometry", "NodeSocketGeometry"), ("Profile", "NodeSocketObject"),
-                              ("Mode", "NodeSocketInt", 1, (0, 4)), ("Material", "NodeSocketMaterial")])
+                              ("Steps", "NodeSocketInt", 64, (3, 512)),
+                              ("Mode", "NodeSocketInt", 1, (0, 4)),
+                              ("UV Offset", "NodeSocketVector", (0.0, 0.0, 0.0)),
+                              ("UV Scale", "NodeSocketVector", (1.0, 1.0, 0.0)),
+                              ("Material", "NodeSocketMaterial")])
     info = g.node('GeometryNodeObjectInfo', {0: g.inp("Profile")}, transform_space='ORIGINAL')
-    # Points on the axis come out of the Screw once a step: weld them (only where connected, so the
-    # rings where two profile strips meet stay apart and their edge stays hard).
-    weld = g.node('GeometryNodeMergeByDistance', {0: info.outputs["Geometry"], "Mode": "Connected", "Distance": 1e-5})
-    g.sockets["Material"].default_value = material
-    return g.out(g.group(uv, {0: weld.outputs[0], "Mode": g.inp("Mode"), "Material": g.inp("Material")}))
+    curve = g.node('GeometryNodeResampleCurve', {0: info.outputs["Geometry"], "Mode": "Evaluated"}).outputs[0]
+    length = g.math('ADD', g.node('GeometryNodeSplineLength').outputs["Length"], STRIP_GAP)
+    acc = g.node('GeometryNodeAccumulateField', {0: length}, data_type='FLOAT', domain='CURVE')
+    along = g.math('ADD', acc.outputs["Trailing"], g.node('GeometryNodeSplineParameter').outputs["Length"])
+    v = g.math('DIVIDE', along, acc.outputs["Total"])
+    curve = g.node('GeometryNodeStoreNamedAttribute', {0: curve, "Name": "ksa_v", "Value": v},
+                   data_type='FLOAT', domain='POINT').outputs[0]
+    # Curve to Mesh puts the profile's X out along the circle's radius and its Y along the circle's
+    # axis (-Z): so profile (x, r) goes in as (r - 1, x) on a unit circle, and the result is turned
+    # so the axis is X.
+    px, py, _ = g.xyz(g.node('GeometryNodeInputPosition').outputs[0])
+    curve = g.node('GeometryNodeSetPosition', {0: curve, "Position": g.vec(g.math('SUBTRACT', py, 1.0), px, 0.0)}).outputs[0]
+    circle = g.node('GeometryNodeCurvePrimitiveCircle', {"Resolution": g.inp("Steps"), "Radius": 1.0}).outputs[0]
+    swept = g.node('GeometryNodeCurveToMesh', {"Curve": circle, "Profile Curve": curve}).outputs[0]
+    swept = g.node('GeometryNodeFlipFaces', {0: swept}).outputs[0]   # Curve to Mesh winds them inward here
+    turned = g.node('GeometryNodeTransform', {0: swept})
+    turned.inputs["Rotation"].default_value = (0.0, -math.pi / 2, 0.0)
+    # Points on the axis come out once a step: weld them (only where connected, so the rings where
+    # two profile strips meet stay apart and their edge stays hard).
+    weld = g.node('GeometryNodeMergeByDistance', {0: turned.outputs[0], "Mode": "Connected", "Distance": 1e-5})
+    smooth = g.node('GeometryNodeSetShadeSmooth', {0: weld.outputs[0], "Shade Smooth": True}).outputs[0]
+    return g.out(g.group(uv, {0: smooth, "Mode": g.inp("Mode"), "UV Offset": g.inp("UV Offset"),
+                              "UV Scale": g.inp("UV Scale"), "Material": g.inp("Material")}))
 
 
 # ---- KSA Show Subpart: a prefab's placement object shows its atlas subpart ------------------------
@@ -250,11 +410,11 @@ def build_show():
     return g.out(info.outputs["Geometry"])
 
 
-# ---- KSA Hull From Profile: a convex hull collider from a profile's revolved shape -----------------
+# ---- KSA Hull From Shape: a convex hull collider round a subpart's shape (the nose) ---------------
 def build_hull():
-    g = Graph("KSA Hull From Profile", [("Geometry", "NodeSocketGeometry"), ("Profile", "NodeSocketObject"),
-                                        ("Point Spacing", "NodeSocketFloat", 0.8, (0.05, 5.0))])
-    info = g.node('GeometryNodeObjectInfo', {0: g.inp("Profile")}, transform_space='ORIGINAL')
+    g = Graph("KSA Hull From Shape", [("Geometry", "NodeSocketGeometry"), ("Shape", "NodeSocketObject"),
+                                      ("Point Spacing", "NodeSocketFloat", 0.8, (0.05, 5.0))])
+    info = g.node('GeometryNodeObjectInfo', {0: g.inp("Shape")}, transform_space='ORIGINAL')
     points = g.node('GeometryNodeMeshToPoints', {0: info.outputs["Geometry"]})
     thin = g.node('GeometryNodeMergeByDistance', {0: points.outputs[0], "Distance": g.inp("Point Spacing")})
     hull = g.node('GeometryNodeConvexHull', {0: thin.outputs[0]})
@@ -263,9 +423,15 @@ def build_hull():
 
 
 def region(g, geometry, value):
-    """Mark every face of geometry with a texture region for KSA Atlas UV's mode 0."""
+    """Mark every face of geometry with a texture region (0 steel, 1 tile, 2 engine) for KSA Part UV's mode 0."""
     return g.node('GeometryNodeStoreNamedAttribute', {0: geometry, "Name": "ksa_region", "Value": value},
                   data_type='INT', domain='FACE').outputs[0]
+
+
+def piece(g, geometry, value):
+    """Mark every face of a flap with which piece it is, for its UV layout."""
+    return g.node('GeometryNodeStoreNamedAttribute', {0: geometry, "Name": "ksa_piece", "Value": value},
+                  data_type='FLOAT', domain='FACE').outputs[0]
 
 
 # ---- KSA Flap: the flap at rest, from its planform numbers ----------------------------------------
@@ -316,8 +482,9 @@ def build_flap(uv):
     thick_here = g.math('MULTIPLY_ADD', a_here, g.math('SUBTRACT', t_tip, t_root), t_root)
     extruded = g.node('GeometryNodeExtrudeMesh', {0: plate, "Offset": g.vmath('SCALE', n, scale=thick_here), "Offset Scale": 1.0}, mode='FACES')
     leeward = region(g, extruded.outputs[0], 0)
+    leeward = piece(g, leeward, g.switch(extruded.outputs["Side"], 0.0, 2.0))
     windward = g.node('GeometryNodeFlipFaces', {0: plate}).outputs[0]
-    windward = region(g, windward, 1)
+    windward = piece(g, region(g, windward, 1), 1.0)
     plate_all = g.node('GeometryNodeJoinGeometry')
     g.feed(plate_all.inputs[0], windward)
     g.feed(plate_all.inputs[0], leeward)
@@ -328,13 +495,52 @@ def build_flap(uv):
     cyl_flat = g.node('GeometryNodeSetShadeSmooth', {0: cyl_smooth, 1: g.boolean('OR', cyl.outputs["Top"], cyl.outputs["Bottom"]), "Shade Smooth": False}).outputs[0]
     mid = g.math('MULTIPLY', side, g.math('MULTIPLY_ADD', root, 0.5, c_te))
     fairing = g.node('GeometryNodeTransform', {0: cyl_flat, "Translation": g.vec(0.0, 0.0, mid)}).outputs[0]
-    fairing = region(g, fairing, 0)
+    fairing = piece(g, region(g, fairing, 0), g.switch(cyl.outputs["Side"], 4.0, 3.0))
     whole = g.node('GeometryNodeJoinGeometry')
     g.feed(whole.inputs[0], fairing)
     g.feed(whole.inputs[0], plate_flat)
-    to_blender_frame = g.node('GeometryNodeTransform', {0: whole.outputs[0]})
+
+    # UVs, each piece in its own area of the flap's texture set (V up, U across):
+    #   0 - 0.85   leeward face (U 0 - 0.5) and windward face (U 0.5 - 1): chord across, span up;
+    #   0.85-0.92  the plate's four edges, a quarter each, thickness up;
+    #   0.92-1     the hinge fairing round its side (U 0 - 0.9) and its two end caps.
+    pos = g.node('GeometryNodeInputPosition').outputs[0]
+    _, _, pz = g.xyz(pos)
+
+    def clamp01(v):
+        return g.node('ShaderNodeClamp', {0: v, 1: 0.0, 2: 1.0}).outputs[0]
+    s_at, n_at = g.vmath('DOT_PRODUCT', pos, u), g.vmath('DOT_PRODUCT', pos, n)
+    cn = clamp01(g.math('DIVIDE', g.math('SUBTRACT', g.math('MULTIPLY', side, pz), c_te), root))
+    sn = clamp01(g.math('DIVIDE', g.math('SUBTRACT', s_at, gap), g.math('SUBTRACT', span, gap)))
+    tn = clamp01(g.math('ADD', g.math('DIVIDE', n_at, t_root), 0.5))
+    face_n = g.on_face(g.node('GeometryNodeInputNormal').outputs[0])
+    _, _, dz = g.xyz(face_n)
+    du = g.vmath('DOT_PRODUCT', face_n, u)
+    chordwise = g.compare('GREATER_EQUAL', g.math('ABSOLUTE', dz), g.math('ABSOLUTE', du))
+    edge_cell = g.switch(chordwise, g.switch(g.compare('LESS_THAN', du, 0.0), 3.0, 2.0),
+                         g.switch(g.compare('GREATER_THAN', dz, 0.0), 1.0, 0.0))
+    edge_u = g.math('MULTIPLY', g.math('ADD', edge_cell, g.switch(chordwise, cn, sn)), 0.25)
+    # Round the fairing, each corner unwrapped to its face's own angle (as round the hull).
+    phi = g.math('ARCTAN2', n_at, s_at)
+    face_pos = g.on_face(pos)
+    phi_face = g.math('ARCTAN2', g.vmath('DOT_PRODUCT', face_pos, n), g.vmath('DOT_PRODUCT', face_pos, u))
+    dphi = g.math('SUBTRACT', phi, phi_face)
+    dphi = g.math('SUBTRACT', dphi, g.math('MULTIPLY', g.math('ROUND', g.math('DIVIDE', dphi, 2 * math.pi)), 2 * math.pi))
+    round_v = g.math('DIVIDE', g.math('ADD', g.math('ADD', phi_face, dphi), math.pi), 2 * math.pi)
+    cap_d = g.math('MULTIPLY', g.inp("Hinge Radius"), 2.0)
+    cap_a = clamp01(g.math('ADD', g.math('DIVIDE', s_at, cap_d), 0.5))
+    cap_b = clamp01(g.math('ADD', g.math('DIVIDE', n_at, cap_d), 0.5))
+    cap_i = g.switch(g.compare('GREATER_THAN', cn, 0.5), 0.0, 1.0)
+    which = g.node('GeometryNodeInputNamedAttribute', {"Name": "ksa_piece"}, data_type='FLOAT').outputs[0]
+    uv_u = g.index_switch(which, [g.math('MULTIPLY', cn, 0.5), g.math('MULTIPLY_ADD', cn, 0.5, 0.5), edge_u,
+                                  g.math('MULTIPLY', cn, 0.9), g.math('MULTIPLY_ADD', g.math('ADD', cap_i, cap_a), 0.05, 0.9)])
+    uv_v = g.index_switch(which, [g.math('MULTIPLY', sn, 0.85), g.math('MULTIPLY', sn, 0.85),
+                                  g.math('MULTIPLY_ADD', tn, 0.07, 0.85),
+                                  g.math('MULTIPLY_ADD', round_v, 0.08, 0.92), g.math('MULTIPLY_ADD', cap_b, 0.08, 0.92)])
+    with_uv = g.node('GeometryNodeStoreNamedAttribute', {0: whole.outputs[0], "Name": "UVMap", "Value": g.vec(uv_u, uv_v, 0.0)},
+                     data_type='FLOAT2', domain='CORNER').outputs[0]
+    to_blender_frame = g.node('GeometryNodeTransform', {0: with_uv})
     to_blender_frame.inputs["Rotation"].default_value = (math.pi / 2, 0.0, 0.0)
-    g.sockets["Material"].default_value = material
     return g.out(g.group(uv, {0: to_blender_frame.outputs[0], "Mode": 0, "Material": g.inp("Material")}))
 
 
@@ -400,11 +606,7 @@ def profile(name, strips, steps):
                 bp.handle_left_type = bp.handle_right_type = 'ALIGNED'
     ob = bpy.data.objects.new(name, cu)
     profiles.objects.link(ob)
-    screw = ob.modifiers.new("Screw", 'SCREW')
-    screw.axis = 'X'
-    screw.steps = screw.render_steps = steps
-    screw.use_merge_vertices = True
-    screw.use_smooth_shade = True
+    ob["ksa_steps"] = steps   # steps round the axis, for KSA Revolve
     return ob
 
 
@@ -546,7 +748,7 @@ def forward_hardpoints():
 
 
 # ---- Build ---------------------------------------------------------------------------------------
-uv = build_atlas_uv()
+uv = build_part_uv()
 revolve = build_revolve(uv)
 show = build_show()
 hull = build_hull()
@@ -556,14 +758,16 @@ revolved = {
     "Nose": (nose_profile(), 1),
     "Body": (body_profile(), 1),
     "TankShort": (tank_profile(TANK_SHORT), 1),
-    "RaptorSea": (engine_profile("Profile RaptorSea", SEA_EXIT_R, SEA_LEN), 4),
-    "RaptorVac": (engine_profile("Profile RaptorVac", VAC_EXIT_R, VAC_LEN), 4),
-    "RcsThruster": (rcs_port_profile(), 4),
+    "RaptorSea": (engine_profile("Profile RaptorSea", SEA_EXIT_R, SEA_LEN), 2),
+    "RaptorVac": (engine_profile("Profile RaptorVac", VAC_EXIT_R, VAC_LEN), 2),
+    "RcsThruster": (rcs_port_profile(), 2),
 }
 for name, (prof, mode) in revolved.items():
     obj = atlas_object(sub(name))
     obj.data.clear_geometry()
-    add_gn(obj, revolve, Profile=prof, Mode=mode)
+    offset, scale = uv_rect(name)
+    add_gn(obj, revolve, Profile=prof, Steps=prof["ksa_steps"], Mode=mode, UV_Offset=offset, UV_Scale=scale,
+           Material=set_materials[name])
 
 # RCS housings: a box from `sunk` below the skin to `height` above, the top edges bevelled.
 across, along_, height, sunk = RCS_HOUSING
@@ -575,6 +779,7 @@ for region, mode in (("Steel", 2), ("Tile", 3)):
     # glTF (x, y, z) -> Blender (x, -z, y)
     verts = [(x, -z, y) for x in (-sunk, height) for (y, z) in ((-hy, -hz), (hy, -hz), (hy, hz), (-hy, hz))]
     faces = [(4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+    me.materials.clear()   # the set's material comes from KSA Part UV
     me.from_pydata(verts, [], faces)
     me.update()
     me.validate()
@@ -592,7 +797,10 @@ for region, mode in (("Steel", 2), ("Tile", 3)):
     bevel.segments = 1
     gn = obj.modifiers.new(uv.name, 'NODES')
     gn.node_group = uv
-    set_input(gn, "Mode", mode)
+    offset, scale = uv_rect("RcsHousing" + region)
+    for key, value in (("Mode", mode + 1), ("UV Offset", offset), ("UV Scale", scale), ("Box Size", 1.0),
+                       ("Material", set_materials["RcsHousing" + region])):
+        set_input(gn, key, value)
 
 # Flaps, and their collider boxes driven from the same numbers.
 for flap_name, (span, root, tip, t_root, t_tip) in FLAPS.items():
@@ -600,7 +808,7 @@ for flap_name, (span, root, tip, t_root, t_tip) in FLAPS.items():
         obj = atlas_object(sub(flap_name + side_name))
         obj.data.clear_geometry()
         add_gn(obj, flap, Span=span, Root_Chord=root, Tip_Chord=tip, Root_Thickness=t_root,
-               Tip_Thickness=t_tip, Side=side)
+               Tip_Thickness=t_tip, Side=side, Material=set_materials[flap_name + side_name])
         box = next(c for c in obj.children if c.name.startswith("_ColPrim_Box"))
         for path, index, expr in (("location", 0, "-sin(radians(fold))*span/2"),
                                   ("location", 2, "cos(radians(fold))*span/2"),
@@ -626,7 +834,7 @@ for coll in bpy.data.collections:
 nose_prefab = bpy.data.collections[P + "NoseA"]
 hull_obj = next(o for o in nose_prefab.objects if base(o.name) == "_ColPrim_Hull")
 hull_obj.data.clear_geometry()
-add_gn(hull_obj, hull, Profile=revolved["Nose"][0])
+add_gn(hull_obj, hull, Shape=atlas_object(sub("Nose")))
 
 # The nose's RCS clusters and forward hard points, on the new nose.
 for o in list(nose_prefab.objects):
@@ -707,12 +915,13 @@ notes.write(
     "  KSAStarship_MeshAtlas         the subparts' shapes, one object each at the origin\n"
     "  KSAStarship_Prefab_<Part>A    one part: subparts placed, connectors, colliders\n"
     "Shapes are non-destructive:\n"
-    "  Profiles (not exported)       2D profile curves turned by a Screw modifier: nose, body, tank,\n"
+    "  Profiles (not exported)       2D profile curves turned by 'KSA Revolve': nose, body, tank,\n"
     "                                Raptors, RCS port. Edit the curve; the atlas object follows.\n"
     "  Flaps                         'KSA Flap' modifier inputs (span, chords, thickness); the\n"
     "                                collider box and aft hard points follow by drivers.\n"
     "  RCS housings                  a box with a Bevel modifier.\n"
-    "  'KSA Atlas UV'                texture columns: steel, tiles on the belly half, engine.\n"
+    "  'KSA Part UV'                 each part's own UV layout in its own texture set\n"
+    "                                (model/textures; init_textures.py fills missing ones).\n"
     "Prefab subpart objects show their atlas subpart ('KSA Show Subpart').\n"
     "Names are what the game reads; Blender's .001 suffixes are dropped on export.\n"
     "'Ship preview' is the ship assembled from the parts and is not exported.\n"

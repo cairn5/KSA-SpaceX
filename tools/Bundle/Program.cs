@@ -70,9 +70,9 @@ Console.WriteLine("  writing " + Path.GetRelativePath(repo, xml));
 RcsWiring.Write(xml, Path.Combine(mod, "KSAStarshipRcsWiring.xml"));
 
 File.Copy(set.MeshAtlasGlb!.FullName, Path.Combine(mod, "Meshes", set.MeshAtlasGlb.Name), overwrite: true);
-foreach (FileInfo? png in new[] { set.Diffuse, set.Normal, set.AoRoughMetal, set.ThinFilm, set.Emissive, set.Alpha })
-    if (png != null)
-        File.Copy(png.FullName, Path.Combine(mod, "Textures", png.Name), overwrite: true);
+// Each part's own texture set replaces the converter's one atlas material (TextureSets.cs).
+if (!TextureSets.Apply(repo, mod, xml))
+    return 1;
 Console.WriteLine($"  {bundle.Assets.Count(a => a.GetType() == typeof(PartTemplate))} parts, {bundle.Assets.OfType<SubPartTemplate>().Count()} subparts");
 return 0;
 

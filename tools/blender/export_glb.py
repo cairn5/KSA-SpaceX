@@ -11,6 +11,9 @@
 #     hull collider's mesh data its marker's name (the converter requires it);
 #   * each atlas subpart without its own <id>_VM object gets one, a copy of its shape: the view mesh
 #     the editor picks and attaches to.
+# It also writes model/textures/KSAStarship_TextureSets.json: each subpart's texture set (from its
+# material), which tools/Bundle turns into one PbrMaterial per set.
+import json
 import os
 import re
 import sys
@@ -58,6 +61,28 @@ atlas_shapes = set()
 # modifier inputs. None of this is saved.
 exported = [o for c in collections for o in c.all_objects]
 depsgraph = bpy.context.evaluated_depsgraph_get()
+
+# Which texture set each atlas subpart draws with (its material, from KSA Part UV), for tools/Bundle:
+# model/textures/KSAStarship_TextureSets.json.
+texture_sets = {"sets": {}, "subparts": {}}
+for o in bpy.data.collections[ATLAS].all_objects:
+    if o.type != 'MESH' or o.name.startswith("_") or o.name.endswith("_VM"):
+        continue
+    ev = o.evaluated_get(depsgraph)
+    mesh = ev.to_mesh()
+    sets = {m["ksa_texture_set"]: int(m["ksa_texture_size"]) for m in mesh.materials if m and m.get("ksa_texture_set")}
+    ev.to_mesh_clear()
+    if len(sets) != 1:
+        problems.append(f"{o.name}: {len(sets)} texture sets (wants one: set its KSA Part UV material)")
+        continue
+    (set_name, size), = sets.items()
+    texture_sets["sets"][set_name] = size
+    texture_sets["subparts"][base(o.name)] = set_name
+textures_dir = os.path.join(os.path.dirname(out_dir), "textures")
+os.makedirs(textures_dir, exist_ok=True)
+with open(os.path.join(textures_dir, STEM + "_TextureSets.json"), "w", encoding="utf-8") as f:
+    json.dump(texture_sets, f, indent=2, sort_keys=True)
+    f.write("\n")
 for o in exported:
     if o.animation_data and o.animation_data.drivers:
         basis = o.matrix_basis.copy()
