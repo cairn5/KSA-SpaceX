@@ -1027,7 +1027,19 @@ def _unroll(b, G, plan, port, q):
     target = b.vmath('ADD', b.vmath('ADD', c, b.vmath('SCALE', outv, u)), b.xyz(0.0, 0.0, z))
     surf, _ = _proximity(b, port, target, 'FACES')
     normal = b.vmath('NORMALIZE', b.vmath('ADD', b.vmath('SCALE', outv, nu), b.xyz(0.0, 0.0, nz)))
-    return surf, normal, d, Le
+    return surf, normal, d, Le, outv
+
+
+def _flap_limit(b, G, outv, Le, margin):
+    """How far past the outline tiles (and under-seal, + margin) reach: round the leading edge (the
+    edge facing forward, outward along local +X) and Wrap Width onto the top; elsewhere they stop
+    where the edge starts to round over (one bevel radius inside the outline)."""
+    lead = b.cmp('GREATER_THAN', b.sep(outv)[0], 0.5)
+    wrap = b.math('ADD', Le, G["Wrap Width"])
+    stop = b.math('MULTIPLY', G["Bevel Radius"], -1.0)
+    m = b.node('ShaderNodeMix', data_type='FLOAT')
+    b.link(lead, m.inputs[0]); b.link(stop, m.inputs[2]); b.link(wrap, m.inputs[3])
+    return b.math('ADD', m.outputs[0], margin)
 
 
 FLAP_COMMON = [
@@ -1069,9 +1081,9 @@ def build_flap_tiles(tile_mat):
     qx = b.math('MULTIPLY_ADD', i, pitch, org[0])
     qy = b.math('ADD', org[1], b.math('MULTIPLY', b.math('ADD', j, b.math('MULTIPLY', b.math('FLOORED_MODULO', i, 2.0), 0.5)), w))
     q = b.xyz(qx, qy, 0.0)
-    surf, normal, d, Le = _unroll(b, gi.outputs, plan, port, q)
+    surf, normal, d, Le, outv = _unroll(b, gi.outputs, plan, port, q)
     rnd = b.node('FunctionNodeRandomValue', data_type='FLOAT'); rnd.inputs['Seed'].default_value = 11
-    keep = b.boolean('AND', b.cmp('LESS_THAN', d, b.math('ADD', Le, G["Wrap Width"])),
+    keep = b.boolean('AND', b.cmp('LESS_THAN', d, _flap_limit(b, G, outv, Le, 0.0)),
                      b.cmp('GREATER_EQUAL', rnd.outputs[0], G["Missing Tiles"]))
     g = b.store(pts.outputs[0], "keep", keep, data_type='BOOLEAN')
     g = b.store(g, "tile_normal", normal, data_type='FLOAT_VECTOR')
@@ -1113,7 +1125,7 @@ def build_flap_tiles(tile_mat):
     # then out along its own surface normal: bottom on the coating, top one tile thickness out. Over the
     # tight edge the tops fan apart; those gaps are where the glued tiles' mortar shows.
     pv = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
-    sv, nv, _, _ = _unroll(b, G, plan, port, b.xyz(pv[0], pv[1], 0.0))
+    sv, nv, _, _, _ = _unroll(b, G, plan, port, b.xyz(pv[0], pv[1], 0.0))
     lift = b.math('MULTIPLY_ADD', b.named("tile_top"), G["Tile Thickness"], G["Coating Thickness"])
     spv = b.node('GeometryNodeSetPosition')
     b.link(real.outputs[0], spv.inputs['Geometry']); b.link(b.vmath('ADD', sv, b.vmath('SCALE', nv, lift)), spv.inputs['Position'])
@@ -1148,13 +1160,13 @@ def build_flap_coating(coat_mat):
     b.link(b.math('ADD', b.math('FLOOR', b.math('DIVIDE', size[1], G["Grid Step"])), 1.0), grid.inputs['Vertices Y'])
     centre = b.vmath('ADD', G["Grid Origin"], b.vmath('SCALE', G["Grid Size"], 0.5))
     q = b.vmath('ADD', b.node('GeometryNodeInputPosition').outputs[0], centre)
-    surf, normal, d, Le = _unroll(b, G, plan, port, q)
+    surf, normal, d, Le, outv = _unroll(b, G, plan, port, q)
     g = b.store(grid.outputs['Mesh'], "d_out", d)
+    g = b.store(g, "d_lim", _flap_limit(b, G, outv, Le, G["Margin"]))
     g = b.store(g, "c_pos", b.vmath('ADD', surf, b.vmath('SCALE', normal, G["Coating Thickness"])), data_type='FLOAT_VECTOR')
     dl = b.node('GeometryNodeDeleteGeometry', domain='POINT')
     b.link(g, dl.inputs['Geometry'])
-    b.link(b.cmp('GREATER_THAN', b.named("d_out"), b.math('ADD', Le, b.math('ADD', G["Wrap Width"], G["Margin"]))),
-           dl.inputs['Selection'])
+    b.link(b.cmp('GREATER_THAN', b.named("d_out"), b.named("d_lim")), dl.inputs['Selection'])
     sp = b.node('GeometryNodeSetPosition'); b.link(dl.outputs[0], sp.inputs['Geometry'])
     b.link(b.named("c_pos", 'FLOAT_VECTOR'), sp.inputs['Position'])
     tiles_local = b.node('GeometryNodeObjectInfo', transform_space='ORIGINAL')
