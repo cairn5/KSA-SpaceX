@@ -41,6 +41,8 @@ Layers
     below the weld, strongly random per weld (Ring Grime Bias: a few are filthy).
   * Streaks: stains running down from spot welds and from grimy ring welds.
   * Per-ring and per-sheet tint, vertical roll streaks in roughness.
+  * Heat tint: thermal-cycling oxide colours (straw/bronze/purple/blue) in
+    bands along the hull, strongest on a few rings and beside the welds.
 """
 import math
 
@@ -114,6 +116,10 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Streaks", "Streak Width", F, 0.03, 0.001, 0.5, "Width at the source (m); widens downwards"),
     ("Streaks", "Streak Opacity", F, 0.7, 0, 1, "Strongest a streak gets"),
     ("Streaks", "Streak Color", C, (0.18, 0.13, 0.08, 1), None, None, "Stain colour"),
+    ("Heat Tint", "Heat Tint", F, 0.6, 0, 2, "Thermal-cycling oxide colours (straw, bronze, purple, blue)"),
+    ("Heat Tint", "Heat Tint Bias", F, 2.0, 0.1, 10, "Higher = fewer rings carry strong tint"),
+    ("Heat Tint", "Heat Band Scale", F, 1.0, 0.1, 10, "Band frequency along the hull"),
+    ("Heat Tint", "Weld Heat Tint", F, 0.5, 0, 2, "Extra tint in the heat-affected zone either side of welds"),
     ("Surface", "Steel Color", C, (0.62, 0.62, 0.60, 1), None, None, "Clean steel"),
     ("Surface", "Ring Tint Random", F, 0.08, 0, 0.5, "Brightness variation between rings / sheets"),
     ("Surface", "Roughness", F, 0.28, 0, 1, "Clean steel roughness"),
@@ -603,7 +609,27 @@ def build_group():
         L.new(fac, n.inputs[0]); L.new(a_col, n.inputs[6]); L.new(b_col, n.inputs[7])
         return n.outputs[2]
 
-    col = mixc(streaks, steel.outputs[0], G("Streak Color"), "streak stain")
+    # Heat tint: thin oxide films from thermal cycling colour the reflection itself (metal stays metal):
+    # straw -> bronze -> purple -> blue, in bands along the hull, strongest on a few rings and either
+    # side of the welds.
+    hueN = noise(vmul(P, (0.25, 0.25, 1.2)), G("Heat Band Scale"), 2.0, 0.5, "heat bands")
+    hue = M('FRACT', madd(hueN, 1.6, mul(r, 0.13)))
+    ramp = new('ShaderNodeValToRGB', label="oxide colours")
+    els = ramp.color_ramp.elements
+    stops = [(0.0, (1.0, 0.86, 0.55)), (0.25, (0.95, 0.66, 0.42)), (0.5, (0.72, 0.5, 0.85)),
+             (0.75, (0.5, 0.68, 1.0)), (1.0, (1.0, 0.86, 0.55))]
+    els[0].position, els[0].color = stops[0][0], stops[0][1] + (1.0,)
+    els[1].position, els[1].color = stops[-1][0], stops[-1][1] + (1.0,)
+    for pos, c in stops[1:-1]:
+        e = els.new(pos); e.color = c + (1.0,)
+    L.new(hue, ramp.inputs[0])
+    ringHeat = M('POWER', white(xyz(iR, 7.0, 101.0), "ring heat").outputs['Value'], G("Heat Tint Bias"))
+    patch = smooth(noise(P, 0.35, 2.0, 0.5, "heat patches"), 0.3, 0.7, 0.2, 1.0)
+    haz = mul(gauss(dR, 0.12), G("Weld Heat Tint"))  # heat-affected zone of the ring welds
+    heat = lbl(mn(mul(add(mul(mul(ringHeat, patch), G("Heat Tint")), haz), 1.0), 1.0), "HEAT TINT")
+    tinted = new('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY', label="heat tinted steel")
+    L.new(heat, tinted.inputs[0]); L.new(steel.outputs[0], tinted.inputs[6]); L.new(ramp.outputs['Color'], tinted.inputs[7])
+    col = mixc(streaks, tinted.outputs[2], G("Streak Color"), "streak stain")
     col = mixc(grime, col, G("Oxidation Color"), "ring grime")
     col = mixc(weldLine, col, G("Oxidation Color"), "weld line")
     col = mixc(dirt, col, G("Dirt Color"), "dirt")
@@ -792,3 +818,24 @@ def install_on_material(mat, ref, axis='X', base=-16.5, length=33.0, overrides=N
     hm.location, dsp.location = (-300, -1000), (-100, -1000)
     mat.displacement_method = 'BUMP'
     return g
+
+
+FLAP_OVERRIDES = {  # flaps aren't hull barrels: no rings, welds, stringers, dense/ridged rings or spacers
+    "Ridged Ring": 0, "Dense Bottom Rings": 0, "Dense Ring Chance": 0, "Spacers per Ring": 0,
+    "Ring Groove Depth": 0, "Weld Line": 0, "Ring Grime": 0, "Stringer Groove Depth": 0, "Weld Depth": 0,
+    "Groove Dirt": 0, "Ring Streak Chance": 0, "Streak Chance": 0.03, "Dash Row Chance": 0,
+    "Weld Heat Tint": 0,
+}
+
+
+def install_ship(ref_name="Body", base=-16.5, length=33.0):
+    """KSAStarship.blend: the steel on the body, nose and flap texture-set materials, one hull frame
+    (the Body root, hull axis X, base at the aft end). Re-run after build_group(): rebuilding the
+    group resets the per-material overrides."""
+    ref = bpy.data.objects[ref_name]
+    for name in ("KSAStarship_Body", "KSAStarship_Nose"):
+        install_on_material(bpy.data.materials[name], ref, 'X', base, length)
+    for kind in ("Aft", "Forward"):
+        for side in ("Port", "Starboard"):
+            install_on_material(bpy.data.materials[f"KSAStarship_Flap{kind}{side}"], ref, 'X', base, length,
+                                FLAP_OVERRIDES)
