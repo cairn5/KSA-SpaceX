@@ -112,8 +112,8 @@ model/KSAStarship.blend  the source model (edit this)
 model/source/            .glb exported from the .blend by tools/Bundle (generated; the old atlas PNGs there are read by the converter but no longer used by the mod)
 model/textures/          each part's texture set, KSAStarship_<set>_Diffuse/Normal/PBR.png (paint these)
 model/make_model.py      the script the first model came from (retired; --force to run)
-tools/blender/           setup_blend.py (glb -> .blend), build_procedural.py (the non-destructive remodel),
-                         init_textures.py (fills missing texture sets), export_glb.py (.blend -> glb)
+tools/blender/           export_glb.py (the in-place .blend -> KSA's layout -> glb), flap_fit.py (flap
+                         measurements), init_textures.py (fills missing texture sets); legacy/ (retired)
 tools/Bundle/            exports the .blend, runs KSA's own part converter -> mod/KSAStarshipAssets.xml, Meshes, Textures
 tools/engine_estimate.py thrust/Isp estimate from KSA's reaction tables
 tools/preview.py         renders preview.png from model/source
@@ -156,108 +156,97 @@ enabled = true
 
 ## Editing in Blender
 
-Open `model/KSAStarship.blend` (Blender 4.2 or later; built with 5.3). Edit, **save**, then run
-`dotnet run --project tools/Bundle`: it runs Blender headless on the saved file to write
-`model/source/*.glb` (`tools/blender/export_glb.py`), then converts them. Don't export by hand. Bundle
-finds Blender under Program Files, or set `BLENDER` to `blender.exe`.
-
-The converter is the game's own (`KSA.GlbImport.PartAssetBundler`, the GlbToXmlUtility that
-writes stock `*Assets.xml`). It reads names, so keep them.
+Open `model/KSAStarship.blend` (Blender 4.2 or later; built with 5.3). **The ship is assembled in
+place: edit what you see.** Save, then run `dotnet run --project tools/Bundle`: it runs Blender
+headless on the saved file (`tools/blender/export_glb.py`), which compiles the ship into KSA's part
+files, then converts them. Don't export by hand. Bundle finds Blender under Program Files, or set
+`BLENDER` to `blender.exe`.
 
 **Axes.** KSA's stack axis is X (top at +X, engines fire toward −X), and the ship lies along Blender's
-X. glTF is Y-up, so in Blender the belly (part +Z) faces −Y: Front view (numpad 1) looks at the
-tiles, and the back (part −Z) faces +Y.
+X. The belly (part +Z) faces Blender −Y: Front view (numpad 1) looks at the tiles, the back faces +Y.
+Port is −Z, starboard +Z.
 
-**Collections.** Each `KSAStarship_*` collection is one .glb of the same name:
-- **`KSAStarship_MeshAtlas`** holds the shapes: one object per subpart, at the origin, transforms
-  applied. The object name is the subpart id, and subpart ids must not end in a digit.
-- **`KSAStarship_Prefab_<Part>A`** is one part (the name is the part id). Its subpart objects place
-  subparts. Each shows its atlas subpart live (a "KSA Show Subpart" geometry-nodes modifier naming
-  it) and shares its mesh data, which is what the export names it by. For another copy of a
-  subpart, Alt+D one.
-- **Profiles (not exported)** holds the profile curves (below).
-- **Ship preview (not exported)** is the whole ship, each part on its parent's connector as the
-  editor mates them (collection instances). It is the one shown; tick a collection's eye to see and
-  edit it, and use local view (numpad /) to work on one object. Shapes update in the preview as you
-  edit them. Moving a connector doesn't move the preview's parts: run `build_procedural.py`'s
-  placement again, or move them by hand.
+### How the file is laid out
 
-**The shapes are non-destructive** (`tools/blender/build_procedural.py` built them):
-- **Nose, body, stretch tank, Raptors, RCS port**: a 2D profile curve each in *Profiles*, in the
-  XY plane with X up the stack and Y the radius. The atlas object turns it about X ("KSA Revolve"
-  geometry nodes; Steps is how many sides). Curved stretches are Bezier (the nose's blunt tip and
-  shoulder, the bells), straight ones poly. Edit the curve (Tab, move points and handles) and the
-  subpart follows. Each separate spline is a hard edge where it meets the next.
-- **Flaps**: hand-modelled, one shape per pair, in the **Flap shapes (edit these)** scene (the scene
-  menu, top right): `Flap Aft shape` and `Flap Forward shape`. Each is the **port** flap laid flat,
-  its origin on the hinge: X along the hinge (leading edge +X), Y out along the span, Z leeward (up is
-  the steel side; the down-facing side is tiled). Model it as you like (its Bevel modifier stays
-  live). **Move the shape along X to move where that pair is mounted**: its X location is the hinge's
-  X along the ship (body base −16.5, nose base +16.5, so the aft pair sits near −10.6 and the forward
-  pair near 24.3). Leave its other location, rotation and scale alone. All four flap subparts show the
-  shapes through "KSA Flap From Shape": folded 60° onto the hinge, where KSAero turns it, and
-  **mirrored** for starboard, so the two sides always match, mounts included. UVs are unwrapped
-  automatically (a seam where the up and down halves meet). From the shapes, every export puts both
-  hard points of each pair where its shape sits, on the hull's surface and square to it (the nose's
-  slope too), places each flap's KSAero box (span × mean chord, on the chordwise centroid), writes
-  the measurements to `model/source/KSAStarship_Flaps.json` and the shapes as text to
-  `tools/blender/flap_shapes.json` (which also seeds a rebuilt .blend). The flap masses in
-  `KSAStarshipGameData.xml` are by hand: `tools/Bundle -- check` says if they no longer match the
-  shapes (52 kg/m² of planform, at the planform's centroid) and what they should be, and if an aft
-  flap's trailing edge hangs below the base. The ship preview's flaps follow the hard points the
-  next time `build_procedural.py` runs (or the game, after a bundle).
-- **RCS housings**: a box with a Bevel modifier on the top edges' bevel weights.
-- **Nose hull collider** (`_ColPrim_Hull` in the Nose prefab): "KSA Hull From Shape", the convex hull
-  of the nose subpart. It follows the nose, so the nose flies as it looks. It is hidden in the viewport
-  (its wireframe otherwise shows over the nose); the monitor icon in the outliner shows it.
-- **UVs**: "KSA Part UV", last on every subpart, gives it a layout of its own in its part's texture
-  set, with nothing overlapping, and so paintable:
-  - revolved parts: U round the axis, V along the profile (by length, a little gap between strips).
-    The seam is on the port side, where tiles meet steel: the back is U 0–0.5, the belly 0.5–1.
-  - flaps: leeward face U 0–0.5 and windward face 0.5–1 (chord across, span up, V 0–0.85), the four
-    plate edges in a strip above, the hinge fairing and its caps along the top.
-  - RCS housings and ports share the "Rcs" set: steel housing bottom left, tile housing bottom right,
-    port across the top.
-  The layouts follow the shapes: lengthen the body and its texture stretches with it. It also marks
-  each face steel, tile or engine (for `init_textures.py`) and triangulates faces of more than four
-  corners, which glTF tangents need.
+The outliner's **Ship** collection has one collection per part:
 
-Hard points and RCS clusters on the nose were placed on the nose's surface when it was built. They
-don't follow the profile, so after reshaping the nose, move them or run the builder again.
+| Collection | Root empty | What's in it |
+|---|---|---|
+| Body | `Body` | shell, profile curve, RCS pods and ports, connectors, collider |
+| Nose | `Nose` (on the body's `_connectorTop`) | shell, profile curve, RCS pods and ports, hull collider, bottom connector |
+| Raptor sea level | `Raptor SL` (on `_connectorSeaA`) | engine, its profile, `_pivot`, collider, top connector |
+| Raptor vacuum | `Raptor Vac` (on `_connectorVacA`) | engine, its profile, collider, top connector |
+| Flaps aft / Flaps forward | `Flap aft mount` / `Flap forward mount` | the port flap (the starboard one is its mirror) |
+| Copies (not exported) | | the other engines, linked to the first |
 
-Blender can't give two objects one name, so a second `_connectorTop` shows as `_connectorTop.001`.
-That's fine: the export drops `.001` suffixes from connectors, colliders, pivots and atlas objects.
+The **Stretch tank** sits beside the ship (it isn't on the stack).
 
-**View meshes.** The export makes each subpart's `<id>_VM` view mesh, a copy of its shape: the
-editor raycasts it to pick a part and to seat a surface-attached part on it. For a simpler view mesh,
-add an object named `<id>_VM` to the atlas, and that one is used.
+- **A part's root empty is its origin** (where the game puts the part's frame). Roots are locked:
+  move the **connector** a part hangs from instead, and the part follows (the nose follows
+  `_connectorTop`, the engines their mounts), as the game's editor mates them.
+- **Markers keep KSA's names**: `_connector…` attach points (they face local +X; their scale is the
+  size: 9 stack, 1 engine mount), `_ColPrim_…` colliders (hidden: Alt+H shows them; stock aero is
+  built from colliders, so they are the shape that flies), `_pivot` (an engine gimbals about it), the
+  nose's `_ColPrim_Hull` (its convex hull, from the shell; hidden in the viewport, the monitor icon
+  shows it). Blender writes a second `_connectorTop` as `_connectorTop.001`; the export drops the suffix.
+- **Shapes are meshes named by their mesh data**: the data block `KSAStarship_Subpart_<id>` is the
+  subpart the game loads; the object's name is just for you. Objects sharing one data block (linked
+  duplicates, Alt+D) are one subpart placed several times, like the RCS pods.
 
-**Markers** in a prefab are empties, named by prefix:
-- `_connector…` are attach points. They face local +X in glTF, and their uniform scale is the size
-  (9 for the stack, 1 for engine mounts, 0.5 for flap hard points).
-- `_ColPrim_Cylinder` / `_Box` / `_Sphere` / `_Capsule` are colliders. A cylinder is diameter
-  scale.X, height scale.Y, along glTF local Y (Blender local Z). Stock aero is built from colliders,
-  so these are the shape that flies; the visible mesh is only looks.
-- A `_ColPrim_Hull` mesh is a convex-hull collider. Keep it closed and in one material. The export
-  names its mesh data after it.
-- A `_pivot` empty parented to an engine's object makes that subpart gimbal about it.
-- A `_Col…` empty parented to an **atlas** object is that subpart's own collider and moves with it.
-  The flaps' `_ColPrim_Box…` boxes work this way: KSAero turns them about the hinge given in
-  `mod/KSAeroSurfaces.xml`, and `check` tells you if one no longer lies on it.
+### Editing shapes
 
-**Modifiers** of any kind (geometry nodes, bevel, mirror) stay live: the export bakes each modified
-object to a plain mesh under its own name (the glTF exporter would name a geometry-nodes mesh
-"Mesh"), fixes driven transforms where they are, and doesn't save the .blend.
+- **Nose, body, stretch tank, Raptors, RCS port**: each shell is a profile curve turned about X
+  ("KSA Revolve" geometry nodes; Steps is how many sides). Select the **profile** (it sits on its
+  part: `Nose profile`, `Body profile`, …), Tab, and move points and handles; the shell follows.
+  Curved stretches are Bezier, straight ones poly; each separate spline is a hard edge where it meets
+  the next. The RCS port profile shapes all 24 ports.
+- **RCS pods**: linked duplicates; edit one and they all change. Move or add one (Alt+D) where you
+  like; the export takes them as placed.
+- **Flaps**: one pair at a time, the port flap in place on the ship; the **Mirror modifier** shows the
+  starboard flap, and the export makes that one from it.
+  - **Mount**: `Flap aft mount` / `Flap forward mount` is the port hinge point. Grab it (G) and it
+    slides over the hull, kept on the surface and square to it by its Shrinkwrap constraint (on the
+    nose too). Both sides' hard points go where it is.
+  - **Shape**: the flap mesh is parented to the mount. Its local axes are the flap laid flat: X along
+    the hinge (leading edge +X), Y out along the span, Z leeward (up is the steel side, the
+    down-facing side is tiled). Set the Transform Orientation to **Local** (or numpad / for local view
+    and Shift+numpad 7 to look square onto it) and edit as you like; the Bevel modifier stays live.
+    Move the flap object off its mount to set how it sits on the hinge (flush with the hull, say).
+  - KSAero turns the flap about its hinge line (the mount's Z, through the mount), from 60° out from
+    tucked as built.
+  - Every export measures the flaps: KSAero's box (span × mean chord, on the chordwise centroid), the
+    planform (`model/source/KSAStarship_Flaps.json`). The flap masses in `KSAStarshipGameData.xml` are
+    by hand: `tools/Bundle -- check` says if they no longer match the flaps (52 kg/m² of planform, at
+    the planform's centroid) and what they should be, and if an aft flap's trailing edge hangs below
+    the base.
+- **Modifiers** of any kind stay live: the export bakes each subpart to a plain mesh, in its own
+  frame. A flap's Mirror modifier is left off (the starboard flap is the mirror, made separately).
 
-**Textures: one set per part.** Each part has its own Diffuse, Normal and PBR images (PBR: R = AO,
-G = roughness, B = metal) in `model/textures`, named `KSAStarship_<set>_<kind>.png`, and its own
-material in the game. The sets and their sizes are `TEXTURE_SETS` in `build_procedural.py`: Body and
-Nose 2048, the stretch tank, each flap and each Raptor 1024, Rcs 512. In the .blend each set is a
-material of the same name (`KSAStarship_Body`, ...) showing its images (Material Preview shading).
-Paint them in Blender (Texture Paint, then Image › Save) or in Substance Painter on an exported mesh,
-and save over the same PNGs. tools/Bundle writes one PbrMaterial per set (`tools/Bundle/TextureSets.cs`,
-from `model/textures/KSAStarship_TextureSets.json`, which the export writes) and puts the images in the
-mod as KTX2.
+**UVs**: "KSA Part UV", last on every shell and pod, gives each subpart a layout of its own in its
+part's texture set, nothing overlapping, so it can be painted:
+- revolved parts: U round the axis, V along the profile (by length, a little gap between strips). The
+  seam is on the port side, where tiles meet steel: the back is U 0–0.5, the belly 0.5–1.
+- flaps ("KSA Flap UV"): unwrapped and packed, with a seam where the up- and down-facing halves meet.
+- RCS pods and ports share the "Rcs" set: steel pod bottom left, tile pod bottom right, port across
+  the top.
+The layouts follow the shapes: lengthen the body and its texture stretches with it. It also marks each
+face steel, tile or engine (for `init_textures.py`) and triangulates faces of more than four corners,
+which glTF tangents need.
+
+**View meshes.** The export makes each subpart's `<id>_VM` view mesh, a copy of its shape: the editor
+raycasts it to pick a part and to seat a surface-attached part on it.
+
+### Textures: one set per part
+
+Each part has its own Diffuse, Normal and PBR images (PBR: R = AO, G = roughness, B = metal) in
+`model/textures`, named `KSAStarship_<set>_<kind>.png`, and its own material in the game: Body and Nose
+2048, the stretch tank, each flap and each Raptor 1024, Rcs 512. In the .blend each set is a material
+of the same name (`KSAStarship_Body`, …) showing its images (Material Preview shading). Paint them in
+Blender (Texture Paint, then Image › Save) or in Substance Painter on an exported mesh, and save over
+the same PNGs. The starboard flaps have sets of their own (`…Starboard`), laid out like the port ones.
+tools/Bundle writes one PbrMaterial per set (`tools/Bundle/TextureSets.cs`, from
+`model/textures/KSAStarship_TextureSets.json`, which the export writes) and puts the images in the mod
+as KTX2.
 
 **KTX2.** The PNGs are the source; the mod gets `.ktx2` (`tools/Bundle/Ktx2Textures.cs`), made with
 the game's own libraries: a full mip chain (box filtered; normal maps renormalised), Basis UASTC,
@@ -274,7 +263,8 @@ painted; `--force` redoes them all, `--only Body Nose` just those:
 blender -b model/KSAStarship.blend --python tools/blender/init_textures.py -- --only Body
 ```
 
-A new set: add it to `TEXTURE_SETS`, run `build_procedural.py`, then `init_textures.py`.
+A new set: a material whose custom properties say `ksa_texture_set` (its name) and
+`ksa_texture_size`, set as the "KSA Part UV" material on what it covers; then `init_textures.py`.
 
 In video memory a 2048 set is about 16 MB as BC7/BC5 with mips (64 MB as uncompressed RGBA), the
 whole ship about 60 MB.
@@ -282,15 +272,9 @@ whole ship about 60 MB.
 After a build, read Bundle's warnings: unapplied transforms, flat shading on hulls, non-uniform
 scales, bad hulls, and anything the export reports as a PROBLEM.
 
-To rebuild the .blend from the game's files (`model/source`, losing its edits), then remodel it
-(the textures in `model/textures` are kept):
-
-```powershell
-blender -b --factory-startup --python tools/blender/setup_blend.py -- . --force
-blender -b model/KSAStarship.blend --python tools/blender/build_procedural.py
-```
-
-The project is a git repository, so earlier versions of the .blend are in its history.
+The project is a git repository, so earlier versions of the .blend are in its history. The scripts
+that built the earlier layouts are in `tools/blender/legacy`.
 
 New parts need entries in `KSAStarshipGameData.xml` too: mass, tanks, engines, connector
-capabilities.
+capabilities. A new part in the .blend: a collection under Ship with a root empty whose custom
+property `ksa_part` is its prefab id (`KSAStarship_Prefab_<Name>A`).

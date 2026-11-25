@@ -39,12 +39,11 @@ scene.cycles.samples = 1
 scene.render.bake.margin = 16
 scene.render.bake.use_clear = True
 
-# Everything in the atlas visible and selectable for the bake (not saved).
+# The ship's meshes, all evaluated (not saved).
 for lc in bpy.context.view_layer.layer_collection.children:
     lc.exclude = False
-    lc.hide_viewport = lc.name != ATLAS
-atlas = bpy.data.collections[ATLAS]
-dg = bpy.context.evaluated_depsgraph_get()
+for o in bpy.data.objects:
+    o.hide_viewport = False
 
 
 bake_coll = bpy.data.collections.new("bake (temporary)")
@@ -52,23 +51,38 @@ bpy.context.scene.collection.children.link(bake_coll)
 
 
 def members(mat):
-    """Plain-mesh copies of the subparts in this set: Cycles won't bake onto a mesh that is all
-    geometry nodes (the atlas objects' own meshes are empty)."""
-    out = []
-    for o in atlas.objects:
-        if o.type != 'MESH' or o.name.startswith("_"):
+    """Plain-mesh copies of the subparts drawn with this material, one per mesh (linked duplicates
+    share one), as modelled in their own frames: Cycles won't bake onto a mesh that is all geometry
+    nodes. A flap's Mirror modifier is left off (its starboard half is the other set). A starboard
+    flap set, which no object draws with, bakes from the port flap with the material swapped."""
+    port = None
+    if mat.get("ksa_texture_set", "").endswith("Starboard"):
+        port = bpy.data.materials.get(mat.name.replace("Starboard", "Port"))
+    out, seen = [], set()
+    for o in bpy.context.scene.objects:
+        if o.type != 'MESH' or o.name.startswith("_") or o.get("ksa_copy") or o.data in seen:
             continue
+        mirrors = [md for md in o.modifiers if md.type == 'MIRROR']
+        for md in mirrors:
+            md.show_viewport = False
+        dg = bpy.context.evaluated_depsgraph_get()
         me = bpy.data.meshes.new_from_object(o.evaluated_get(dg))
-        if not any(m is not None and m.name == mat.name for m in me.materials):
+        for md in mirrors:
+            md.show_viewport = True
+        wanted = port or mat
+        if not any(m is not None and m.name == wanted.name for m in me.materials):
             bpy.data.meshes.remove(me)
             continue
+        seen.add(o.data)
+        if port is not None:
+            me.materials.clear()
+            me.materials.append(mat)
         uv_map = me.uv_layers.get("UVMap")
         if uv_map is None:
             sys.exit(f"[textures] {o.name} has no UVMap")
         me.uv_layers.active = uv_map
         copy = bpy.data.objects.new(o.name + " (bake)", me)
-        copy.matrix_world = o.matrix_world
-        bake_coll.objects.link(copy)
+        bake_coll.objects.link(copy)          # at the origin: its own frame, as the grid reads it
         out.append(copy)
     return out
 
@@ -104,8 +118,8 @@ def by_region(nt, region, values):
 
 
 def grid_lines(nt, kind):
-    """1 on a tile gap, from the subpart's own coordinates: round the axis and along it on the hull,
-    along the hinge and out from it on a flap."""
+    """1 on a tile gap, from the subpart's own coordinates: round the axis and along it on the hull;
+    on a flap (modelled flat: X along the hinge, Y out along the span), along both."""
     coords = nt.nodes.new('ShaderNodeTexCoord').outputs["Object"]
     sep = nt.nodes.new('ShaderNodeSeparateXYZ')
     nt.links.new(coords, sep.inputs[0])
@@ -114,8 +128,8 @@ def grid_lines(nt, kind):
         a = sep.outputs[0]
         b = m('MULTIPLY', m('ARCTAN2', m('MULTIPLY', sep.outputs[1], -1.0), sep.outputs[2]), 4.5)
     else:
-        a = sep.outputs[1]
-        b = m('SQRT', m('ADD', m('MULTIPLY', sep.outputs[0], sep.outputs[0]), m('MULTIPLY', sep.outputs[2], sep.outputs[2])))
+        a = sep.outputs[0]
+        b = sep.outputs[1]
     def gap(c):
         f = m('FRACT', m('DIVIDE', c, GRID))
         return m('LESS_THAN', m('MINIMUM', f, m('SUBTRACT', 1.0, f)), LINE / GRID / 2)

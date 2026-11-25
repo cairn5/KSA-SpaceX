@@ -1,7 +1,15 @@
-# Writes model/source/*.glb from model/KSAStarship.blend: each collection named KSAStarship_* to the
-# .glb of the same name. tools/Bundle runs it before converting; it doesn't save the .blend.
+# Writes model/source/*.glb from model/KSAStarship.blend. tools/Bundle runs it before converting; it
+# doesn't save the .blend.
 #
 #   blender -b model/KSAStarship.blend --python tools/blender/export_glb.py -- <out dir>
+#
+# The .blend has the ship assembled in place (see its README text): a root empty per part (custom
+# property ksa_part: the prefab id) with the part's objects in its collection, and a mount per flap
+# pair (ksa_flap). First this compiles that into KSA's layout, in this session only: a mesh atlas
+# collection (one object per subpart, each mesh data block being a subpart: linked duplicates share
+# one) and a collection per prefab (subparts placed, connectors, colliders, in the part's frame). A
+# flap pair becomes two parts, port as modelled and starboard its mirror, and both hard points on the
+# hull. Then each collection named KSAStarship_* goes to the .glb of the same name.
 #
 # The converter reads names, and Blender can't give two objects one name, so names are put right
 # here, in this session only:
@@ -19,9 +27,15 @@ import re
 import sys
 
 import bpy
+import numpy as np
+from mathutils import Matrix
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import flap_fit  # noqa: E402
 
 STEM = "KSAStarship"
 ATLAS = STEM + "_MeshAtlas"
+P = STEM + "_Prefab_"
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 if not argv:
@@ -50,6 +64,145 @@ def is_marker(name):
     return name.startswith(("_connector", "_Col", "_pivot"))
 
 
+def unit(m):
+    loc, rot, _ = m.decompose()
+    return Matrix.LocRotScale(loc, rot, None)
+
+
+def compile_layout():
+    """The ship as assembled -> KSA's layout (see the top of this file). Returns the flaps' measurements."""
+    scene = bpy.context.scene
+    for o in bpy.data.objects:                       # hidden objects' matrices aren't kept up to date
+        o.hide_viewport = False
+    bpy.context.view_layer.update()
+    for c in [c for c in bpy.data.collections if c.name == ATLAS or c.name.startswith(P)]:
+        problems.append(f"the .blend already has a collection {c.name}: it should be assembled in place")
+    atlas = bpy.data.collections.new(ATLAS)
+    scene.collection.children.link(atlas)
+    subparts = {}
+    # A mesh data block named KSAStarship_Subpart_<id> is that subpart (linked duplicates share it).
+    # The modelled meshes step aside so the compiled ones can take the names.
+    sid_of = {}
+    for me in list(bpy.data.meshes):
+        if me.name.startswith(STEM + "_Subpart_"):
+            sid_of[me] = me.name
+            me.name = me.name + "~modelled"
+
+    def bake(obj, without=()):
+        mods = [m for m in obj.modifiers if m.type in without]
+        for m in mods:
+            m.show_viewport = False
+        dg = bpy.context.evaluated_depsgraph_get()
+        mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(dg))
+        for m in mods:
+            m.show_viewport = True
+        uv_map = mesh.uv_layers.get("UVMap")
+        if uv_map is not None:           # without an active UV map the exporter leaves out tangents
+            mesh.uv_layers.active = uv_map
+            uv_map.active_render = True
+        return mesh
+
+    def subpart(sid, mesh_fn):
+        if sid not in subparts:
+            mesh = mesh_fn()
+            claim(bpy.data.meshes, mesh, sid)        # the game finds atlas meshes by name
+            o = bpy.data.objects.new(sid, mesh)
+            atlas.objects.link(o)
+            subparts[sid] = o
+        return subparts[sid]
+
+    def prefab(pid):
+        c = bpy.data.collections.get(pid) or bpy.data.collections.new(pid)
+        if c.name not in scene.collection.children:
+            scene.collection.children.link(c)
+        return c
+
+    def place(obj_name, data, matrix, coll, display=None, size=None):
+        o = bpy.data.objects.new(obj_name, data)
+        if data is None:
+            o.empty_display_type = display or 'PLAIN_AXES'
+            o.empty_display_size = size or 1.0
+        coll.objects.link(o)
+        o.matrix_world = matrix
+        return o
+
+    roots = [o for o in scene.objects if "ksa_part" in o]
+    root_of = {}
+    for root in roots:
+        pc = prefab(root["ksa_part"])
+        root_of[root["ksa_part"]] = root
+        to_part = unit(root.matrix_world).inverted()
+        made = {}
+        for o in root.users_collection[0].all_objects:
+            if o is root or o.get("ksa_copy") or o.type not in ('MESH', 'EMPTY') or "ksa_flap" in o:
+                continue
+            world = to_part @ o.matrix_world
+            if is_marker(o.name):
+                data = bake(o) if o.type == 'MESH' else None        # a hull collider is a mesh
+                made[o] = place(base(o.name), data, world, pc,
+                                o.empty_display_type if o.type == 'EMPTY' else None,
+                                o.empty_display_size if o.type == 'EMPTY' else None)
+            elif o.type == 'MESH':
+                sid = sid_of.get(o.data, o.data.name)
+                made[o] = place(sid, subpart(sid, lambda: bake(o)).data, world, pc)
+        for o, e in made.items():                                    # a _pivot rides its engine
+            if o.parent in made:
+                w = e.matrix_world.copy()
+                e.parent = made[o.parent]
+                e.matrix_world = w
+
+    flaps = {}
+    body = next(r for r in roots if r["ksa_part"].endswith("BodyA"))
+    mirror = unit(body.matrix_world) @ Matrix.Diagonal((1.0, 1.0, -1.0, 1.0)) @ unit(body.matrix_world).inverted()
+    for mount in [o for o in scene.objects if o.get("ksa_flap") and o.type == 'EMPTY']:
+        kind = mount["ksa_flap"]
+        flap = next(o for o in mount.children if o.get("ksa_flap") and o.type == 'MESH')
+        hull_pid = mount["ksa_hull"]
+        to_hull = unit(root_of[hull_pid].matrix_world).inverted()
+        part = {"Port": unit(mount.matrix_world) @ flap_fit.MATE}
+        part["Starboard"] = mirror @ part["Port"] @ flap_fit.MIRROR_PART
+        mesh = bake(flap, without=('MIRROR',))
+        mesh.transform(part["Port"].inverted() @ flap.matrix_world)            # port part frame
+        flat = mesh.copy()                                                     # measured hinge-flat
+        flat.transform(flap_fit.FLAT.inverted())
+        flat.calc_loop_triangles()
+        v = np.array([x.co[:] for x in flat.vertices])
+        tris = np.array([[flat.loops[i].vertex_index for i in t.loops] for t in flat.loop_triangles])
+        m = flap_fit.measure(v, tris)
+        bpy.data.meshes.remove(flat)
+        m["hinge_ship_x"] = round(mount.matrix_world.translation.x, 4)
+        flaps[kind] = m
+        for side in ("Port", "Starboard"):
+            sid = f"{STEM}_Subpart_Flap{kind}{side}"
+            if side == "Port":
+                side_mesh = mesh
+            else:
+                side_mesh = mesh.copy()
+                side_mesh.transform(flap_fit.MIRROR_PART)
+                side_mesh.flip_normals()
+                starboard = bpy.data.materials.get(f"{STEM}_Flap{kind}Starboard")
+                if starboard is not None:
+                    side_mesh.materials.clear()
+                    side_mesh.materials.append(starboard)
+            atlas_obj = subpart(sid, lambda: side_mesh)
+            box = place(f"_ColPrim_BoxFlap{kind}{side}", None, flap_fit.box_matrix(m, side), atlas, 'CUBE', 1.0)
+            box.parent = atlas_obj
+            pc = prefab(f"{P}Flap{kind}{side}A")
+            place(sid, atlas_obj.data, Matrix.Identity(4), pc)
+            size = Matrix.Diagonal((flap_fit.HARDPOINT_SCALE,) * 3 + (1.0,))
+            place("_connectorRoot", None, size, pc, 'ARROWS', 1.0)
+            place(f"_connectorFlap{kind}{side}", None, to_hull @ part[side] @ flap_fit.MATE.inverted() @ size,
+                  prefab(hull_pid), 'ARROWS', 1.0)
+    return flaps
+
+
+flaps = compile_layout()
+with open(os.path.join(out_dir, STEM + "_Flaps.json"), "w", encoding="utf-8") as f:
+    json.dump(flaps, f, indent=2, sort_keys=True)
+    f.write("\n")
+for kind, m in flaps.items():
+    print(f"[export] flap {kind}: {m['area_m2']} m2, {m['mass_kg']} kg, mounted at ship x {m['hinge_ship_x']}")
+
 collections = sorted((c for c in bpy.data.collections
                       if c.name == ATLAS or c.name.startswith(STEM + "_Prefab_")), key=lambda c: c.name)
 atlas_shapes = set()
@@ -61,18 +214,6 @@ atlas_shapes = set()
 # modifier inputs. None of this is saved.
 exported = [o for c in collections for o in c.all_objects]
 
-# Flaps: the KSAero boxes and aft hard points from the flap shapes as they are now, their
-# measurements for tools/Bundle (model/source/KSAStarship_Flaps.json), and the shapes as text
-# (tools/blender/flap_shapes.json).
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import flap_fit  # noqa: E402
-flaps = flap_fit.fit_all()
-with open(os.path.join(out_dir, STEM + "_Flaps.json"), "w", encoding="utf-8") as f:
-    json.dump(flaps, f, indent=2, sort_keys=True)
-    f.write("\n")
-flap_fit.shapes_to_json(os.path.join(os.path.dirname(os.path.abspath(__file__)), "flap_shapes.json"))
-for kind, m in flaps.items():
-    print(f"[export] flap {kind}: {m['area_m2']} m2, {m['mass_kg']} kg")
 depsgraph = bpy.context.evaluated_depsgraph_get()
 
 # Which texture set each atlas subpart draws with (its material, from KSA Part UV), for tools/Bundle:

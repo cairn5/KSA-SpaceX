@@ -444,7 +444,8 @@ def piece(g, geometry, value):
 
 # ---- KSA Flap From Shape: a hand-modelled flap shape, folded onto the hinge ------------------------
 # The shape (an object, the port flap laid flat: origin on the hinge, X along it with the leading
-# edge +X, Y out along the span, Z leeward) is turned into the part's frame (glTF: hinge on part Z
+# edge +X, Y out along the span, Z leeward; moved off the hinge by the object's Y/Z location,
+# rotation and scale, but not its X location, which is the mount) is turned into the part's frame (glTF: hinge on part Z
 # through the origin, the plate Fold Deg out from tucked towards +Y, as KSAero turns it), mirrored
 # for starboard (Mirror). Its down-facing (windward) side is tiled. UVs: unwrapped with a seam where
 # the up-facing half meets the down-facing half, so each half is an island, and packed.
@@ -456,7 +457,12 @@ def build_flap_from_shape(uv):
         ("Fold Deg", "NodeSocketFloat", FLAP_REST_FOLD, (0.0, 90.0)),
         ("Material", "NodeSocketMaterial"),
     ])
-    shape = g.node('GeometryNodeObjectInfo', {0: g.inp("Shape")}, transform_space='ORIGINAL').outputs["Geometry"]
+    info = g.node('GeometryNodeObjectInfo', {0: g.inp("Shape")}, transform_space='ORIGINAL')
+    # The shape object's own transform moves the flap off its hinge, except its X location, which is
+    # where the pair is mounted (flap_fit.py): so (0, y, z), its rotation and its scale.
+    _, ly, lz = g.xyz(info.outputs["Location"])
+    shape = g.node('GeometryNodeTransform', {0: info.outputs["Geometry"], "Translation": g.vec(0.0, ly, lz),
+                                             "Rotation": info.outputs["Rotation"], "Scale": info.outputs["Scale"]}).outputs[0]
     _, _, nz = g.xyz(g.on_face(g.node('GeometryNodeInputNormal').outputs[0]))
     shape = region(g, shape, g.switch(g.compare('LESS_THAN', nz, -0.3), 0.0, 1.0))
     shape = g.node('GeometryNodeStoreNamedAttribute', {0: shape, "Name": "ksa_top",
@@ -509,7 +515,9 @@ def flap_shape(kind):
     for poly, smooth in zip(me.polygons, seed.get("smooth", [])):
         poly.use_smooth = smooth
     obj = bpy.data.objects.new(f"Flap {kind} shape", me)
-    obj.location.x = seed.get("hinge_x", 0.0)
+    obj.location = (seed.get("hinge_x", 0.0), *seed.get("offset_yz", (0.0, 0.0)))
+    obj.rotation_euler = seed.get("rotation", (0.0, 0.0, 0.0))
+    obj.scale = seed.get("scale", (1.0, 1.0, 1.0))
     coll.objects.link(obj)
     if seed.get("bevel"):
         bevel = obj.modifiers.new("Bevel", 'BEVEL')

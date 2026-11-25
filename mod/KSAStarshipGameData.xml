@@ -471,8 +471,8 @@
       <SolidCuboidMass>
         <Mass Kg="1390" />
         <LocationAsmb X="-0.90558" Y="0.76128" Z="1.1979" />
-        <LengthX M="2.40218" />
-        <LengthY M="1.3869" />
+        <LengthX M="2.40216" />
+        <LengthY M="1.38689" />
         <LengthZ M="9.6345" />
       </SolidCuboidMass>
     </InertMasses>
@@ -486,8 +486,8 @@
       <SolidCuboidMass>
         <Mass Kg="1390" />
         <LocationAsmb X="-0.90558" Y="0.76128" Z="-1.1979" />
-        <LengthX M="2.40218" />
-        <LengthY M="1.3869" />
+        <LengthX M="2.40216" />
+        <LengthY M="1.38689" />
         <LengthZ M="9.6345" />
       </SolidCuboidMass>
     </InertMasses>
@@ -500,10 +500,10 @@
     <InertMasses Modify="Extend">
       <SolidCuboidMass>
         <Mass Kg="663" />
-        <LocationAsmb X="-0.90629" Y="0.67786" Z="-2.313" />
-        <LengthX M="2.64268" />
-        <LengthY M="1.52575" />
-        <LengthZ M="4.1767" />
+        <LocationAsmb X="-1.10715" Y="0.66635" Z="0.9459" />
+        <LengthX M="2.79822" />
+        <LengthY M="1.61555" />
+        <LengthZ M="3.9446" />
       </SolidCuboidMass>
     </InertMasses>
   </Part>
@@ -515,10 +515,10 @@
     <InertMasses Modify="Extend">
       <SolidCuboidMass>
         <Mass Kg="663" />
-        <LocationAsmb X="-0.90629" Y="0.67786" Z="2.313" />
-        <LengthX M="2.64268" />
-        <LengthY M="1.52575" />
-        <LengthZ M="4.1767" />
+        <LocationAsmb X="-1.10715" Y="0.66635" Z="-0.9459" />
+        <LengthX M="2.79822" />
+        <LengthY M="1.61555" />
+        <LengthZ M="3.9446" />
       </SolidCuboidMass>
     </InertMasses>
   </Part>
