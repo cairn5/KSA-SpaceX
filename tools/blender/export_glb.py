@@ -32,7 +32,6 @@ from mathutils import Matrix
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import flap_fit  # noqa: E402
-import heat_shield  # noqa: E402
 
 STEM = "KSAStarship"
 ATLAS = STEM + "_MeshAtlas"
@@ -152,9 +151,14 @@ def compile_layout():
                 e.parent = made[o.parent]
                 e.matrix_world = w
 
-    # The heat shield (tools/blender/heat_shield.py: separate objects in the .blend) goes in as a subpart
-    # of the part it covers. Its view mesh is a speck: the editor picks the part by its shell.
-    shield = heat_shield.export_meshes()
+    # The heat shield goes in as a subpart of the part it covers: the baked shell (heat_shield_bake.py:
+    # "Heat shield bake (<part>)", the tiles and mortar baked onto a light mesh with its own texture
+    # set), not the full tile geometry. Its view mesh is a speck: the editor picks the part by its shell.
+    shield = {}
+    for key, part in (("Body", "Body"), ("Nose", "Nose"), ("Flap aft", "FlapAft"), ("Flap forward", "FlapForward")):
+        baked_shell = bpy.data.objects.get(f"Heat shield bake ({part})")
+        if baked_shell is not None:
+            shield[key] = baked_shell.data.copy()          # Body/Nose: ship frame; flaps: the flap's own frame
 
     def shield_subpart(sid, mesh, pc):
         atlas_obj = subpart(sid, lambda: mesh)

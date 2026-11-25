@@ -1151,7 +1151,9 @@ def build_flap_tiles(tile_mat):
     lift = b.math('MULTIPLY_ADD', b.named("tile_top"), G["Tile Thickness"], G["Coating Thickness"])
     spv = b.node('GeometryNodeSetPosition')
     b.link(real.outputs[0], spv.inputs['Geometry']); b.link(b.vmath('ADD', sv, b.vmath('SCALE', nv, lift)), spv.inputs['Position'])
-    gg = _tile_gaps(b, spv.outputs[0], G["Smear From Radius"], G["Smear To Radius"])
+    # the fold reflects the tiles (flat +Z becomes the outward face below the flap): turn them back out
+    flipped = b.node('GeometryNodeFlipFaces'); b.link(spv.outputs[0], flipped.inputs['Mesh'])
+    gg = _tile_gaps(b, flipped.outputs[0], G["Smear From Radius"], G["Smear To Radius"])
     top_face = b.cmp('GREATER_THAN', b.named("tile_top"), 0.999)
     ss = b.node('GeometryNodeSetShadeSmooth', domain='FACE'); b.link(gg, ss.inputs['Mesh']); b.link(top_face, ss.inputs['Selection'])
     sharp = b.boolean('OR', b.cmp('LESS_THAN', b.named("tile_top"), 0.999),
@@ -1186,6 +1188,7 @@ def build_flap_coating(coat_mat):
     g = b.store(grid.outputs['Mesh'], "d_out", d)
     g = b.store(g, "d_lim", _flap_limit(b, G, outv, Le, G["Margin"]))
     g = b.store(g, "c_pos", b.vmath('ADD', surf, b.vmath('SCALE', normal, G["Coating Thickness"])), data_type='FLOAT_VECTOR')
+    g = b.store(g, "c_nrm", normal, data_type='FLOAT_VECTOR')      # outward (the grid's own normals face in)
     dl = b.node('GeometryNodeDeleteGeometry', domain='POINT')
     b.link(g, dl.inputs['Geometry'])
     b.link(b.cmp('GREATER_THAN', b.named("d_out"), b.named("d_lim")), dl.inputs['Selection'])
@@ -1198,8 +1201,8 @@ def build_flap_coating(coat_mat):
     g2 = b.store(g2, "fill", fill_f)
     sp2 = b.node('GeometryNodeSetPosition'); b.link(g2, sp2.inputs['Geometry'])
     lift_m = b.math('MULTIPLY', b.cmp('GREATER_THAN', b.named("fill"), 0.3), b.math('SUBTRACT', 0.035, 0.001))
-    b.link(b.vmath('SCALE', b.node('GeometryNodeInputNormal').outputs[0], lift_m), sp2.inputs['Offset'])
-    sp = sp2
+    b.link(b.vmath('SCALE', b.named("c_nrm", 'FLOAT_VECTOR'), lift_m), sp2.inputs['Offset'])
+    sp = b.node('GeometryNodeFlipFaces'); b.link(sp2.outputs[0], sp.inputs['Mesh'])   # face out, as the tiles do
     sm = b.node('GeometryNodeSetMaterial'); b.link(sp.outputs[0], sm.inputs['Geometry']); sm.inputs['Material'].default_value = coat_mat
     sh = b.node('GeometryNodeSetShadeSmooth'); b.link(sm.outputs[0], sh.inputs['Mesh'])
     b.link(sh.outputs[0], go.inputs[0])
@@ -1262,7 +1265,8 @@ def build_flaps():
 
 
 # ---------------------------------------------------------------------------------------------------
-# Export: the heat shield as subparts of the nose, body and flaps (export_glb.py calls export_meshes).
+# Superseded for the game by heat_shield_bake.py (tiles and mortar baked onto a light shell); kept
+# for a full-geometry export. The heat shield as subparts of the nose, body and flaps.
 #
 # The tiles and under-seal are evaluated, the tiles' bottom faces (never seen) dropped, and the rest
 # split by part: a tile goes with the part its centre is in (nose forward of BODY_TOP_X), the
