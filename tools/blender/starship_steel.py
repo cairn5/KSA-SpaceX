@@ -25,6 +25,12 @@ Layers
       - a round port: dark gasket ring, bolt circle, ring of tabs,
       - a doubler plate with a bolt border (rare).
     Whole rings can carry a dash/dot row in every bay; loose flecks everywhere.
+  * Dense rivet rings: the bottom Dense Bottom Rings rings, plus 1-2 adjacent
+    rings within Dense Ring Offset Max of the top (rings count up from the
+    base), are covered in fasteners in a regular per-ring pattern, with some
+    panels plain and some in the other pattern: a staggered
+    dot field under dashed verticals, or rows of ticks over a band of tall
+    ticks. Chosen per object (Object Info Random + Seed).
   * Ring welds: a thin dark line on every weld, plus oxidation/dirt mostly
     below the weld, strongly random per weld (Ring Grime Bias: a few are filthy).
   * Streaks: stains running down from spot welds and from grimy ring welds.
@@ -41,6 +47,7 @@ F, V, C = 'NodeSocketFloat', 'NodeSocketVector', 'NodeSocketColor'
 
 INPUTS = [  # (panel, name, type, default, min, max, description)
     (None, "Size", V, (1, 1, 1), None, None, "Object space to metres (driven from the object's scale)"),
+    (None, "Seed", F, 0.0, None, None, "Reshuffles the per-object randomness (dense rings)"),
     ("Grid", "Ring Height", F, 1.83, 0.05, 100, "Height of each welded barrel ring (m)"),
     ("Grid", "Stringers", F, 72, 1, 2000, "Internal stringers around the circumference (whole number)"),
     ("Grid", "Ring Groove Width", F, 0.09, 0, 1, "Soft width of the ring weld indentation (m)"),
@@ -57,21 +64,27 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Unevenness", "Unevenness Scale", F, 0.22, 0, 10, "Noise frequency per metre (0.22 = waves over several panels)"),
     ("Unevenness", "Unevenness Detail", F, 0.8, 0, 15, "Noise octaves; keep low or every panel ripples"),
     ("Unevenness", "Dents", F, 0.0, 0, 2, "Optional smaller dents, as a fraction of Unevenness"),
-    ("Segments", "Tile Bays", F, 4, 1, 100, "Stringer bays per tile; should divide Stringers"),
+    ("Segments", "Tile Bays", F, 6, 1, 100, "Stringer bays per tile; should divide Stringers"),
     ("Segments", "Doubler Chance", F, 0.03, 0, 1, "Tiles with a doubler plate and bolt border"),
     ("Segments", "Port Chance", F, 0.015, 0, 1, "Tiles with a round port (gasket, bolt circle, tab ring)"),
     ("Segments", "Ladder Chance", F, 0.08, 0, 1, "Tiles with a ladder of dash marks beside a stringer"),
     ("Segments", "Bay Group Chance", F, 0.1, 0, 1, "Tiles with a dash/dot group in every bay at one height"),
     ("Segments", "Dash Row Chance", F, 0.25, 0, 1, "Rings with a dash/dot group in every bay round the ring"),
     ("Segments", "Group Skip", F, 0.25, 0, 1, "Fraction of bays missing their group"),
-    ("Segments", "Fleck Density", F, 0.1, 0, 1, "Loose dark flecks: chance per 15 cm cell"),
-    ("Segments", "Fastener Radius", F, 0.007, 0.001, 0.05, "Bolt head radius (m)"),
+    ("Segments", "Fleck Density", F, 0.15, 0, 1, "Loose dark flecks: chance per 30 cm cell"),
+    ("Segments", "Fastener Radius", F, 0.015, 0.001, 0.05, "Bolt head radius (m)"),
     ("Segments", "Mark Relief", F, 0.0002, 0, 0.01, "How far marks stand proud (m); more and their"
      " edges catch the sky as a pale outline"),
     ("Segments", "Plate Thickness", F, 0.0012, 0, 0.02, "Doubler plate thickness (m)"),
     ("Segments", "Greeble Dirt", F, 0.5, 0, 1, "Grime round doubler edges (random per tile)"),
-    ("Ring Grime", "Weld Line", F, 0.7, 0, 1, "Thin dark line on every ring weld"),
-    ("Ring Grime", "Weld Line Width", F, 0.005, 0.0005, 0.05, "(m)"),
+    ("Dense Rings", "Dense Ring Chance", F, 1.0, 0, 1, "Chance this object has its 1-2 densely riveted rings"),
+    ("Dense Rings", "Dense Ring Offset Max", F, 4, 1, 50, "They start within this many rings of the top"),
+    ("Dense Rings", "Dense Bottom Rings", F, 3, 0, 50, "Rings at the base that are always dense"),
+    ("Dense Rings", "Dense Panel Bays", F, 2, 1, 100, "Stringer bays per panel inside a dense ring"),
+    ("Dense Rings", "Dense Smooth Panels", F, 0.15, 0, 1, "Panels left plain inside a dense ring"),
+    ("Dense Rings", "Dense Odd Panels", F, 0.15, 0, 1, "Panels using the other pattern inside a dense ring"),
+    ("Ring Grime", "Weld Line", F, 0.85, 0, 1, "Thin dark line on every ring weld"),
+    ("Ring Grime", "Weld Line Width", F, 0.01, 0.0005, 0.05, "(m)"),
     ("Ring Grime", "Ring Grime", F, 1.6, 0, 3, "Grime on the dirtiest ring welds (clamped to 1)"),
     ("Ring Grime", "Ring Grime Bias", F, 2.5, 0.1, 20, "Higher = fewer welds carry heavy grime"),
     ("Ring Grime", "Grime Width Above", F, 0.05, 0, 1, "Band width above the weld (m)"),
@@ -235,7 +248,9 @@ def build_group():
     ang = M('ARCTAN2', y, x, label="angle")
     s = lbl(mul(add(ang, math.pi), div(G("Stringers"), 2 * math.pi)), "s: stringer coord")
     bayW = lbl(div(mul(R, 2 * math.pi), G("Stringers")), "bay width m")
-    r = lbl(div(z, G("Ring Height")), "r: ring coord")
+    sz = new('ShaderNodeSeparateXYZ'); L.new(G("Size"), sz.inputs[0])
+    halfH = absv(sz.outputs[2])  # object half height (m): rings count up from the base, as built
+    r = lbl(div(add(z, halfH), G("Ring Height")), "r: ring coord from base")
     es, er = signed_off(s), signed_off(r)
     iR = M('FLOOR', r, label="ring index")
 
@@ -318,17 +333,18 @@ def build_group():
         return mul(mark(sub(length2(dx, dy), G("Fastener Radius"))), edge)
 
     sec["cur"] = "Doubler plate"
-    hx = madd(a[0], 0.25, 0.15); hy = madd(a[1], 0.30, 0.12)
-    qx = sub(px, mul(rand_pm(a[2]), 0.15)); qy = sub(py, mul(rand_pm(b[0]), 0.2))
+    hx = madd(a[0], 0.35, 0.25); hy = madd(a[1], 0.3, 0.25)
+    qx = sub(px, mul(rand_pm(a[2]), 0.3)); qy = sub(py, mul(rand_pm(b[0]), 0.2))
     plate = mul(smooth(rrect(qx, qy, hx, hy, 0.02), 0.003, -0.003, label="plate"), isD)
-    dblM = mul(dots_border(qx, qy, sub(hx, 0.025), sub(hy, 0.025), 0.05), isD)
+    dblM = mul(dots_border(qx, qy, sub(hx, 0.04), sub(hy, 0.04), 0.1), isD)
 
     sec["cur"] = "Round port"
-    ox = sub(px, mul(rand_pm(a[2]), 0.25)); oy = sub(py, mul(rand_pm(b[0]), 0.35))
+    # sized from photos: ~1 m dark gasket ring, bolt ring inside it, hexagon of bolt pairs ~1.5 m across
+    ox = sub(px, mul(rand_pm(a[2]), 0.25)); oy = sub(py, mul(rand_pm(b[0]), 0.08))
     rho = length2(ox, oy)
     th = M('ARCTAN2', oy, ox)
-    R1 = madd(a[0], 0.08, 0.2)
-    ringM = mark(sub(absv(sub(rho, sub(R1, 0.02))), 0.02))  # dark gasket ring 4 cm wide
+    R1 = madd(a[0], 0.06, 0.44)  # outer radius of the dark ring
+    ringM = mark(sub(absv(sub(rho, sub(R1, 0.055))), 0.055))  # dark gasket ring 11 cm wide
 
     def polar_marks(n, radius, half_rad, half_tan):
         """n marks evenly round a circle; each a small rect (radial x tangential half sizes)."""
@@ -338,36 +354,46 @@ def build_group():
         tan = mul(rho, M('SINE', dth))
         return mark(rrect(rad, tan, half_rad, half_tan, mn(half_rad, half_tan)))
 
-    boltsM = polar_marks(24, add(R1, 0.035), 0.008, 0.008)
-    tabsM = polar_marks(12, add(R1, 0.13), 0.008, 0.028)
-    portM = mul(mx(mx(ringM, boltsM), tabsM), isO)
-    portH = mul(mul(smooth(sub(rho, sub(R1, 0.04)), 0.002, -0.002), isO), 0.0008)  # cover plate
+    boltsM = polar_marks(20, sub(R1, 0.16), 0.012, 0.012)
+    # flat-topped hexagon of bolt pairs: sectors centred on 30 deg + k*60 deg
+    step = math.pi / 3
+    th6 = sub(th, math.pi / 6)
+    dth = sub(th6, mul(M('ROUND', div(th6, step)), step))
+    apo = add(R1, 0.3)
+    hr = sub(mul(rho, M('COSINE', dth)), apo)
+    ht = mul(rho, M('SINE', dth))
+    hdt = mul(sub(M('FRACT', div(ht, 0.09)), 0.5), 0.09)
+    hdr = sub(absv(hr), 0.028)  # two rows either side of the hexagon edge
+    alongEdge = lt(absv(ht), sub(mul(apo, math.tan(math.pi / 6)), 0.03))
+    hexM = mul(mark(sub(length2(hdt, hdr), 0.013)), alongEdge)
+    portM = mul(mx(mx(ringM, boltsM), hexM), isO)
+    portH = mul(mul(smooth(sub(rho, sub(R1, 0.11)), 0.002, -0.002), isO), 0.0008)  # cover plate
 
     sec["cur"] = "Dash ladder"
     ks = add(M('FLOOR', mul(a[0], sub(G("Tile Bays"), 1.0))), 1.0)  # an interior stringer of the tile
-    lx = sub(sub(px, mul(sub(ks, mul(G("Tile Bays"), 0.5)), bayW)), mul(rand_pm(a[1]), 0.06))
-    ly = sub(py, mul(rand_pm(b[0]), 0.35))
-    half = madd(b[1], 0.4, 0.15)  # ladder half length 0.15..0.55 m
-    cols = add(M('FLOOR', mul(b[2], 3.0)), 1.0)  # 1..3 columns
-    rung = madd(a[2], 0.04, 0.06)  # rung pitch 6..10 cm
-    ldx, _ = grid_axis(lx, cols, 0.045)
+    lx = sub(sub(px, mul(sub(ks, mul(G("Tile Bays"), 0.5)), bayW)), mul(rand_pm(a[1]), 0.08))
+    ly = sub(py, mul(rand_pm(b[0]), 0.2))
+    half = madd(b[1], 0.4, 0.3)  # ladder half length 0.3..0.7 m
+    cols = add(M('FLOOR', mul(b[2], 2.0)), 1.0)  # 1..2 columns
+    rung = madd(a[2], 0.03, 0.09)  # rung pitch 9..12 cm
+    ldx, _ = grid_axis(lx, cols, 0.14)
     ldy = mul(sub(M('FRACT', div(ly, rung)), 0.5), rung)
     inside = lt(absv(ly), half)
-    ladM = mul(mul(mark(rrect(ldx, ldy, 0.018, 0.006, 0.002)), inside), isL)
+    ladM = mul(mul(mark(rrect(ldx, ldy, 0.055, 0.012, 0.004)), inside), isL)
 
     def bay_group(gy, kind, count, seed, label):
         """In every bay: a group at height gy, either 2-3 dashes (kind < 0.5) or a 2-3 x 1-2 dot block."""
         skip = lt(white(xyz(M('FLOOR', s), iR, seed), label + " bay skip").outputs['Value'], G("Group Skip"))
-        gx = sub(bx, mul(rand_pm(count), 0.06))
+        gx = sub(bx, mul(rand_pm(count), 0.03))
         dy = sub(py, gy)
         nd = add(M('FLOOR', mul(count, 2.0)), 2.0)  # 2..3
-        ddx, _ = grid_axis(gx, nd, 0.09)
-        dash = mark(rrect(ddx, dy, 0.035, 0.009, 0.003))
+        ddx, _ = grid_axis(gx, nd, 0.145)
+        dash = mark(rrect(ddx, dy, 0.06, 0.022, 0.005))
         nx = add(M('FLOOR', mul(count, 2.0)), 2.0)
         ny = add(M('FLOOR', mul(M('FRACT', mul(count, 7.0)), 2.0)), 1.0)  # 1..2
-        pdx, _ = grid_axis(gx, nx, 0.05)
-        pdy, _ = grid_axis(dy, ny, 0.05)
-        dot = mark(rrect(pdx, pdy, 0.011, 0.011, 0.004))
+        pdx, _ = grid_axis(gx, nx, 0.065)
+        pdy, _ = grid_axis(dy, ny, 0.065)
+        dot = mark(rrect(pdx, pdy, 0.02, 0.02, 0.006))
         isDash = lt(kind, 0.5)
         return lbl(mul(madd(isDash, sub(dash, dot), dot), sub(1.0, skip)), label)
 
@@ -380,18 +406,64 @@ def build_group():
 
     sec["cur"] = "Flecks"
     fu = mul(s, bayW)  # arc length round the hull (m)
-    cell = 0.15
+    cell = 0.3
     cu, cv = M('FLOOR', div(fu, cell)), M('FLOOR', div(z, cell))
     fr = rgb(white(xyz(cu, cv, 71.0), "fleck random").outputs['Color'])
     fv = white(xyz(cu, cv, 73.0), "fleck pick").outputs['Value']
     fdx = sub(mul(sub(M('FRACT', div(fu, cell)), 0.5), cell), mul(rand_pm(fr[0]), cell * 0.35))
     fdy = sub(mul(sub(M('FRACT', div(z, cell)), 0.5), cell), mul(rand_pm(fr[1]), cell * 0.35))
-    frad = madd(fr[2], 0.006, 0.003)
-    fleckM = mul(mark(sub(length2(fdx, fdy), frad), 0.0008), lt(fv, G("Fleck Density")))
+    frad = madd(fr[2], 0.012, 0.008)
+    fleckM = mul(mark(sub(length2(fdx, fdy), frad), 0.0015), lt(fv, G("Fleck Density")))
+
+    sec["cur"] = "Dense rivet rings (1-2 per object, near the top)"
+    # From photos: one or two adjacent rings near the top are covered in fasteners, either a staggered
+    # dot field (lower part) under dashed verticals, or rows of vertical ticks over a band of tall ticks.
+    oi = new('ShaderNodeObjectInfo')
+    seedV = xyz(G("Seed"), oi.outputs['Random'], 91.0)
+    sd = rgb(white(seedV, "object seed").outputs['Color'])
+    present = lt(white(vadd(seedV, (0.0, 0.0, 2.0)), "object seed B").outputs['Value'], G("Dense Ring Chance"))
+    topFull = sub(M('FLOOR', div(mul(halfH, 2.0), G("Ring Height"))), 1.0)  # highest whole ring
+    start = sub(topFull, M('FLOOR', mul(sd[0], G("Dense Ring Offset Max"))))
+    count = add(lt(sd[1], 0.5), 1.0)  # 1 or 2
+    isTop = mul(mul(lt(iR, add(start, 0.5)), M('GREATER_THAN', iR, sub(start, sub(count, 0.5)))), present)
+    isBottom = mul(lt(iR, sub(G("Dense Bottom Rings"), 0.5)), M('GREATER_THAN', iR, -0.5))
+    isDense = lbl(mx(isTop, isBottom), "dense ring?")
+    styleA = lt(white(xyz(iR, G("Seed"), 95.0), "dense style").outputs['Value'], 0.5)
+    yb = add(py, mul(G("Ring Height"), 0.5))  # 0 at the bottom weld of this ring
+    lowerH = mul(G("Ring Height"), 0.55)
+    # style A: staggered dot field low down, dashed verticals every half bay above it
+    row = M('FLOOR', div(yb, 0.1))
+    shift = mul(M('FLOORED_MODULO', row, 2.0), 0.5)
+    fx = mul(sub(M('FRACT', add(mul(s, 4.0), shift)), 0.5), div(bayW, 4.0))
+    fy = mul(sub(M('FRACT', div(yb, 0.1)), 0.5), 0.1)
+    inLow = mul(M('GREATER_THAN', yb, 0.08), lt(yb, sub(lowerH, 0.04)))
+    dotsA = mul(mark(sub(length2(fx, fy), 0.024)), inLow)
+    vx = mul(sub(M('FRACT', mul(s, 2.0)), 0.5), div(bayW, 2.0))
+    vy = mul(sub(M('FRACT', div(yb, 0.12)), 0.5), 0.12)
+    inHigh = mul(M('GREATER_THAN', yb, lowerH), lt(yb, sub(G("Ring Height"), 0.08)))
+    dashA = mul(mark(rrect(vx, vy, 0.006, 0.035, 0.003)), inHigh)
+    denseA = mx(dotsA, dashA)
+    # style B: rows of vertical ticks, and a band of tall dense ticks along the bottom
+    tx = mul(sub(M('FRACT', mul(s, 3.0)), 0.5), div(bayW, 3.0))
+    ty = mul(sub(M('FRACT', div(yb, 0.24)), 0.5), 0.24)
+    inRows = mul(M('GREATER_THAN', yb, 0.4), lt(yb, sub(G("Ring Height"), 0.1)))
+    ticksB = mul(mark(rrect(tx, ty, 0.007, 0.03, 0.003)), inRows)
+    bx6 = mul(sub(M('FRACT', mul(s, 6.0)), 0.5), div(bayW, 6.0))
+    bandB = mark(rrect(bx6, sub(yb, 0.2), 0.007, 0.07, 0.003))
+    denseB = mx(ticksB, bandB)
+    # a regular pattern per ring, but some panels plain and some using the other pattern
+    pv = white(xyz(M('FLOOR', div(s, G("Dense Panel Bays"))), iR, 97.0), "dense panel pick").outputs['Value']
+    plain = lt(pv, G("Dense Smooth Panels"))
+    odd = sub(lt(pv, add(G("Dense Smooth Panels"), G("Dense Odd Panels"))), plain)
+    styleP = madd(odd, madd(styleA, -2.0, 1.0), styleA)  # flip the ring's style on odd panels
+    denseM = lbl(mul(mul(madd(styleP, sub(denseA, denseB), denseB), isDense), sub(1.0, plain)),
+                 "dense ring marks")
 
     sec["cur"] = "Greebles combined"
-    marks = lbl(mn(mx(mx(mx(dblM, portM), mx(ladM, grpT)), mx(grpR, fleckM)), 1.0), "MARKS")
-    greebleH = lbl(add(add(mul(plate, G("Plate Thickness")), portH), mul(marks, G("Mark Relief"))),
+    usual = mul(mx(mx(dblM, portM), mx(mx(ladM, grpT), grpR)), sub(1.0, isDense))  # off in dense rings
+    marks = lbl(mn(mx(mx(usual, denseM), fleckM), 1.0), "MARKS")
+    greebleH = lbl(add(mul(add(mul(plate, G("Plate Thickness")), portH), sub(1.0, isDense)),
+                       mul(marks, G("Mark Relief"))),
                    "greeble height")
     greebleDirt = lbl(mul(mul(gauss(rrect(qx, qy, hx, hy, 0.02), 0.012), isD), mul(G("Greeble Dirt"), sq(b[1]))),
                       "doubler edge dirt")
