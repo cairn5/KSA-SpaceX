@@ -31,6 +31,11 @@ Layers
     panels plain and some in the other pattern: a staggered
     dot field under dashed verticals, or rows of ticks over a band of tall
     ticks. Chosen per object (Object Info Random + Seed).
+  * Vertical spacers: on alternate rings, Spacers per Ring narrow raised strips
+    with a fastener row down each long edge.
+  * Ridged ring: always the third ring from the base (RIDGED_RING), with close
+    vertical ridges over wider-spaced ridges of one length; relief only, no
+    colour. It replaces the dense pattern on that ring.
   * Ring welds: a thin dark line on every weld, plus oxidation/dirt mostly
     below the weld, strongly random per weld (Ring Grime Bias: a few are filthy).
   * Streaks: stains running down from spot welds and from grimy ring welds.
@@ -83,6 +88,14 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Dense Rings", "Dense Panel Bays", F, 2, 1, 100, "Stringer bays per panel inside a dense ring"),
     ("Dense Rings", "Dense Smooth Panels", F, 0.15, 0, 1, "Panels left plain inside a dense ring"),
     ("Dense Rings", "Dense Odd Panels", F, 0.15, 0, 1, "Panels using the other pattern inside a dense ring"),
+    ("Spacers", "Spacers per Ring", F, 4, 0, 72, "Vertical spacer strips round each spacer ring"),
+    ("Spacers", "Spacer Width", F, 0.1, 0.01, 1, "(m)"),
+    ("Spacers", "Spacer Length", F, 0.7, 0.1, 1, "Fraction of the ring height"),
+    ("Spacers", "Spacer Thickness", F, 0.001, 0, 0.02, "How far the strip stands proud (m)"),
+    ("Ridged Ring", "Ridges per Bay", F, 9, 1, 100, "Close upper ridges per stringer bay (whole number)"),
+    ("Ridged Ring", "Ridge Height", F, 0.004, 0, 0.05, "Upper ridge height (m)"),
+    ("Ridged Ring", "Wide Ridges per Bay", F, 3, 1, 100, "Wider-spaced lower ridges per bay (whole number)"),
+    ("Ridged Ring", "Wide Ridge Height", F, 0.009, 0, 0.05, "Lower ridge height (m)"),
     ("Ring Grime", "Weld Line", F, 0.85, 0, 1, "Thin dark line on every ring weld"),
     ("Ring Grime", "Weld Line Width", F, 0.01, 0.0005, 0.05, "(m)"),
     ("Ring Grime", "Ring Grime", F, 1.6, 0, 3, "Grime on the dirtiest ring welds (clamped to 1)"),
@@ -103,13 +116,17 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Surface", "Roughness Streaks", F, 0.03, 0, 0.5, "Vertical roll streaks"),
     ("Surface", "Dirt Color", C, (0.10, 0.08, 0.06, 1), None, None, "Grime"),
     ("Surface", "Dirt Roughness", F, 0.9, 0, 1, "Roughness where dirt is thick"),
-    ("Surface", "Mark Color", C, (0.035, 0.033, 0.03, 1), None, None, "Clips, tabs, bolts, flecks"),
+    ("Surface", "Mark Color", C, (0.06, 0.036, 0.024, 1), None, None, "Darker marks: manufacturing quirks (weld/fixture spots), brown-grey, not black"),
+    ("Surface", "Mark Brown", C, (0.14, 0.07, 0.032, 1), None, None, "Rust-coloured marks"),
+    ("Surface", "Rust Frequency", F, 0.65, 0, 1, "Share of marks that are rust-coloured (picked per mark)"),
+    ("Surface", "Port Color", C, (0.015, 0.015, 0.015, 1), None, None, "Port gasket, bolts and tabs: real parts"),
     ("Surface", "Mark Roughness", F, 0.55, 0, 1, ""),
 ]
 OUTPUTS = [("Base Color", C), ("Metallic", F), ("Roughness", F), ("Specular", F), ("Height", F),
            ("Dirt", F), ("Ring Grime", F), ("Streaks", F), ("Marks", F), ("Variant", F), ("Panel Random", F)]
 STREAK_CELLS_PER_RING = 4  # streak sources down a stringer: one possible source per quarter ring
 STREAK_REACH = 4  # source cells above a point that can stain it (4 x 0.46 m = 1.8 m)
+RIDGED_RING = 2  # the ridged ring is always the third ring up from the base (0 = bottom ring)
 
 
 def build_group():
@@ -379,7 +396,7 @@ def build_group():
     ldx, _ = grid_axis(lx, cols, 0.14)
     ldy = mul(sub(M('FRACT', div(ly, rung)), 0.5), rung)
     inside = lt(absv(ly), half)
-    ladM = mul(mul(mark(rrect(ldx, ldy, 0.055, 0.012, 0.004)), inside), isL)
+    ladM = mul(mul(mark(rrect(ldx, ldy, 0.055, 0.018, 0.005)), inside), isL)
 
     def bay_group(gy, kind, count, seed, label):
         """In every bay: a group at height gy, either 2-3 dashes (kind < 0.5) or a 2-3 x 1-2 dot block."""
@@ -441,15 +458,15 @@ def build_group():
     vx = mul(sub(M('FRACT', mul(s, 2.0)), 0.5), div(bayW, 2.0))
     vy = mul(sub(M('FRACT', div(yb, 0.12)), 0.5), 0.12)
     inHigh = mul(M('GREATER_THAN', yb, lowerH), lt(yb, sub(G("Ring Height"), 0.08)))
-    dashA = mul(mark(rrect(vx, vy, 0.006, 0.035, 0.003)), inHigh)
+    dashA = mul(mark(rrect(vx, vy, 0.011, 0.04, 0.004)), inHigh)
     denseA = mx(dotsA, dashA)
     # style B: rows of vertical ticks, and a band of tall dense ticks along the bottom
     tx = mul(sub(M('FRACT', mul(s, 3.0)), 0.5), div(bayW, 3.0))
     ty = mul(sub(M('FRACT', div(yb, 0.24)), 0.5), 0.24)
     inRows = mul(M('GREATER_THAN', yb, 0.4), lt(yb, sub(G("Ring Height"), 0.1)))
-    ticksB = mul(mark(rrect(tx, ty, 0.007, 0.03, 0.003)), inRows)
+    ticksB = mul(mark(rrect(tx, ty, 0.012, 0.035, 0.004)), inRows)
     bx6 = mul(sub(M('FRACT', mul(s, 6.0)), 0.5), div(bayW, 6.0))
-    bandB = mark(rrect(bx6, sub(yb, 0.2), 0.007, 0.07, 0.003))
+    bandB = mark(rrect(bx6, sub(yb, 0.2), 0.011, 0.075, 0.004))
     denseB = mx(ticksB, bandB)
     # a regular pattern per ring, but some panels plain and some using the other pattern
     pv = white(xyz(M('FLOOR', div(s, G("Dense Panel Bays"))), iR, 97.0), "dense panel pick").outputs['Value']
@@ -459,11 +476,47 @@ def build_group():
     denseM = lbl(mul(mul(madd(styleP, sub(denseA, denseB), denseB), isDense), sub(1.0, plain)),
                  "dense ring marks")
 
+    sec["cur"] = "Ridged ring (relief only)"
+    # From photos: a band of close vertical ridges over a band of wider-spaced ridges of uneven length.
+    # Pure relief, no colour: the light does the work.
+    isRidged = lbl(lt(absv(sub(iR, float(RIDGED_RING))), 0.5), "ridged ring?")  # always the third from the base
+    H = G("Ring Height")
+    inUp = mul(smooth(yb, mul(H, 0.5), mul(H, 0.52)), smooth(yb, mul(H, 0.94), mul(H, 0.92)))
+    ux = mul(sub(M('FRACT', mul(s, G("Ridges per Bay"))), 0.5), div(bayW, G("Ridges per Bay")))
+    ridgeU = mul(mul(gauss(ux, 0.011), inUp), G("Ridge Height"))
+    bandU = mul(inUp, 0.0015)  # the ridged strip stands slightly proud
+    wpb = G("Wide Ridges per Bay")
+    lx = mul(sub(M('FRACT', mul(s, wpb)), 0.5), div(bayW, wpb))
+    barTop = mul(H, 0.42)  # all the lower bars end at the same height
+    inLow = mul(smooth(yb, mul(H, 0.08), mul(H, 0.1)), smooth(yb, barTop, sub(barTop, 0.02)))
+    # rounded, so the light shades across the whole bar (flat tops only light up at their edges)
+    ridgeL = mul(mul(M('SQRT', gauss(lx, 0.03)), inLow), G("Wide Ridge Height"))
+    ridgedH = lbl(mul(add(add(ridgeU, bandU), ridgeL), isRidged), "ridged ring height")
+    plainRing = mul(sub(1.0, isDense), sub(1.0, isRidged))
+
+    sec["cur"] = "Vertical spacers (every other ring)"
+    # From photos: a tall narrow strip mid-ring with a row of fasteners down each long edge.
+    onRing = M('FLOORED_MODULO', add(iR, M('FLOOR', mul(sd[2], 2.0))), 2.0)  # alternate rings, phase per object
+    per = div(G("Stringers"), mx(G("Spacers per Ring"), 1.0))  # stringer bays between spacers
+    phase = add(M('FLOOR', mul(sd[2], per)), 0.5)  # centred in a bay
+    q = div(sub(s, phase), per)
+    spx = mul(mul(sub(M('FRACT', add(q, 0.5)), 0.5), per), bayW)
+    spy = sub(yb, mul(H, 0.5))
+    shx = mul(G("Spacer Width"), 0.5); shy = mul(mul(H, G("Spacer Length")), 0.5)
+    isSp = mul(mul(lt(onRing, 0.5), plainRing), M('GREATER_THAN', G("Spacers per Ring"), 0.5))
+    strip = mul(smooth(rrect(spx, spy, shx, shy, 0.01), 0.002, -0.002), isSp)
+    spEdge = sub(absv(spx), sub(shx, 0.018))  # fastener rows 1.8 cm in from each long edge
+    spDy = mul(sub(M('FRACT', div(spy, 0.04)), 0.5), 0.04)
+    spF = mul(mul(mark(sub(length2(spEdge, spDy), 0.009)), lt(absv(spy), sub(shy, 0.02))), isSp)
+    spOutline = mul(mul(gauss(rrect(spx, spy, shx, shy, 0.01), 0.006), isSp), 0.9)
+    spacerM = lbl(mx(spF, spOutline), "spacer marks")
+    spacerH = lbl(mul(strip, G("Spacer Thickness")), "spacer height")
+
     sec["cur"] = "Greebles combined"
-    usual = mul(mx(mx(dblM, portM), mx(mx(ladM, grpT), grpR)), sub(1.0, isDense))  # off in dense rings
-    marks = lbl(mn(mx(mx(usual, denseM), fleckM), 1.0), "MARKS")
-    greebleH = lbl(add(mul(add(mul(plate, G("Plate Thickness")), portH), sub(1.0, isDense)),
-                       mul(marks, G("Mark Relief"))),
+    usual = mul(mx(mx(dblM, portM), mx(mx(ladM, grpT), grpR)), plainRing)  # off in dense/ridged rings
+    marks = lbl(mn(mx(mx(mx(usual, spacerM), mul(denseM, sub(1.0, isRidged))), fleckM), 1.0), "MARKS")
+    greebleH = lbl(add(add(mul(add(mul(plate, G("Plate Thickness")), portH), plainRing),
+                           mul(marks, G("Mark Relief"))), add(ridgedH, spacerH)),
                    "greeble height")
     greebleDirt = lbl(mul(mul(gauss(rrect(qx, qy, hx, hy, 0.02), 0.012), isD), mul(G("Greeble Dirt"), sq(b[1]))),
                       "doubler edge dirt")
@@ -553,7 +606,13 @@ def build_group():
     col = mixc(grime, col, G("Oxidation Color"), "ring grime")
     col = mixc(weldLine, col, G("Oxidation Color"), "weld line")
     col = mixc(dirt, col, G("Dirt Color"), "dirt")
-    col = lbl(mixc(marks, col, G("Mark Color"), "marks"), "BASE COLOR")
+    # rust or darker, picked per 12 cm cell so each mark mostly gets one colour
+    pickR = white(xyz(M('FLOOR', div(fu, 0.12)), M('FLOOR', div(z, 0.12)), 83.0), "mark rust pick").outputs['Value']
+    cut = sub(1.0, G("Rust Frequency"))
+    rusty = smooth(pickR, sub(cut, 0.08), add(cut, 0.08))
+    markCol = mixc(rusty, G("Mark Color"), G("Mark Brown"), "mark colour")
+    col = mixc(marks, col, markCol, "marks")
+    col = lbl(mixc(mul(portM, plainRing), col, G("Port Color"), "port black"), "BASE COLOR")
     roughF = madd(thick, sub(G("Dirt Roughness"), rough), rough)
     # Anything part-dark and part-diffuse lights up pale in sun (pale rims round marks and dirt), so
     # metallic/roughness only switch where a mark is fully on; streaks stay metallic throughout.
