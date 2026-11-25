@@ -31,6 +31,18 @@ internal static class FlapCheck
             failures++;
             Console.WriteLine($"flaps: {what}");
         }
+        // The flap shapes' measurements, from the export (tools/blender/flap_fit.py).
+        string modDir = Path.GetDirectoryName(Path.GetFullPath(assetsXml))!;
+        string measuredPath = Path.Combine(modDir, "..", "model", "source", "KSAStarship_Flaps.json");
+        System.Text.Json.JsonElement? measured = null;
+        if (File.Exists(measuredPath))
+        {
+            measured = System.Text.Json.JsonDocument.Parse(File.ReadAllText(measuredPath)).RootElement;
+            if (measured.Value.TryGetProperty("Aft", out var aft))
+                AftTrailingEdgeOffset = aft.GetProperty("trailing_edge_behind_hinge_m").GetDouble();
+        }
+        else
+            Fail($"no {measuredPath}: export the .blend (tools/Bundle without --no-blend)");
 
         var listed = new Dictionary<string, XElement>(StringComparer.Ordinal);
         foreach (XElement entry in surfaces.Elements())
@@ -71,6 +83,44 @@ internal static class FlapCheck
                 Fail($"{id} DOES NOT lie as KSAero will hinge it (axes {(axes ? "right" : "wrong")}, root {rootOff:F4} m off the hinge, {box.Size.Z} m thick)");
         }
         failures += HardPoints(assets, Fail);
+        if (measured is { } m)
+            failures += Masses(m, Path.Combine(modDir, "KSAStarshipGameData.xml"), Fail);
+        return failures;
+    }
+
+    /// <summary>
+    /// Each flap part's InertMasses in KSAStarshipGameData.xml (by hand) should be what the export
+    /// measured from its shape: mass by planform area, at the planform's centroid at rest.
+    /// </summary>
+    private static int Masses(System.Text.Json.JsonElement measured, string gameDataXml, Action<string> fail)
+    {
+        int failures = 0;
+        XElement data = XDocument.Load(gameDataXml).Root!;
+        foreach (System.Text.Json.JsonProperty kind in measured.EnumerateObject())
+            foreach (string side in new[] { "Port", "Starboard" })
+            {
+                string id = $"KSAStarship_Prefab_Flap{kind.Name}{side}A";
+                XElement? mass = data.Elements("Part").SingleOrDefault(p => (string?)p.Attribute("Id") == id)?.Descendants("SolidCuboidMass").SingleOrDefault();
+                var want = kind.Value.GetProperty("inert_mass_part_frame").GetProperty(side);
+                double wantKg = kind.Value.GetProperty("mass_kg").GetDouble();
+                double3 wantAt = new(want.GetProperty("location_asmb")[0].GetDouble(), want.GetProperty("location_asmb")[1].GetDouble(), want.GetProperty("location_asmb")[2].GetDouble());
+                if (mass == null)
+                {
+                    failures++;
+                    fail($"{id} has no SolidCuboidMass in KSAStarshipGameData.xml");
+                    continue;
+                }
+                double kg = Num(mass.Element("Mass")!, "Kg", 0);
+                double3 at = Vec(mass.Element("LocationAsmb"));
+                double off = (at - wantAt).Length();
+                if (Math.Abs(kg - wantKg) <= 0.02 * wantKg && off <= 0.05)
+                    Console.WriteLine($"flaps: {id} mass {kg:F0} kg at the planform's centroid, as measured");
+                else
+                {
+                    failures++;
+                    fail($"{id} mass {kg:F0} kg at {S(at)} m, but its shape says {wantKg:F0} kg at {S(wantAt)} m (KSAStarshipGameData.xml)");
+                }
+            }
         return failures;
     }
 
@@ -130,8 +180,8 @@ internal static class FlapCheck
         return failures;
     }
 
-    /// <summary>The aft flap's trailing edge behind its hinge, m: the planform's c_te for a 13 m root and 10 m tip chord (the aft flaps' "KSA Flap" inputs in model/KSAStarship.blend).</summary>
-    private const double AftTrailingEdgeOffset = (13.0 * 13.0 + 13.0 * 10.0 + 10.0 * 10.0) / (3.0 * (13.0 + 10.0));
+    /// <summary>The aft flap's trailing edge behind its hinge, m, as the export measured the shape (model/source/KSAStarship_Flaps.json).</summary>
+    private static double AftTrailingEdgeOffset = double.NaN;
 
     private readonly record struct Box(double3 Centre, double3 Size, double3 X, double3 Y, double3 Z);
 

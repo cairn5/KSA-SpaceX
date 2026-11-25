@@ -458,20 +458,22 @@
        (a plain stack connector at the hinge) mates _connectorFlap{Aft,Forward}{Port,Starboard} on
        the body (aft pair, trailing edges at the base) or the nose (forward pair), which put it on
        the hinge line, leaning leeward, leading edge forward. Port is -Y (left, belly down and nose
-       forward). The mass sits at the
-       planform's centroid at rest; a box as long in X and Y as the flap reaches along them, and its
-       mean chord along Z. -->
+       forward). The flaps are hand-modelled (one shape per pair in model/KSAStarship.blend, starboard
+       its mirror); the export measures them (model/source/KSAStarship_Flaps.json) and tools/Bundle's
+       check says if these masses no longer match: 52 kg per m^2 of planform, at the planform's
+       centroid at rest, a box as long in X and Y as the flap reaches along them and its mean chord
+       along Z. -->
   <Part Id="KSAStarship_Prefab_FlapAftPortA" Modify="Patch" DisplayName="Starship Aft Flap (Port)">
     <EditorTags Modify="Extend">
       <EditorTag Ref="Structural" />
     </EditorTags>
     <InertMasses Modify="Extend">
       <SolidCuboidMass>
-        <Mass Kg="2875" />
-        <LocationAsmb X="-1.98809" Y="1.14783" />
-        <LengthX M="4.15692" />
-        <LengthY M="2.4" />
-        <LengthZ M="11.5" />
+        <Mass Kg="1390" />
+        <LocationAsmb X="-0.90558" Y="0.76128" Z="1.1979" />
+        <LengthX M="2.40218" />
+        <LengthY M="1.3869" />
+        <LengthZ M="9.6345" />
       </SolidCuboidMass>
     </InertMasses>
   </Part>
@@ -482,11 +484,11 @@
     </EditorTags>
     <InertMasses Modify="Extend">
       <SolidCuboidMass>
-        <Mass Kg="2875" />
-        <LocationAsmb X="-1.98809" Y="1.14783" />
-        <LengthX M="4.15692" />
-        <LengthY M="2.4" />
-        <LengthZ M="11.5" />
+        <Mass Kg="1390" />
+        <LocationAsmb X="-0.90558" Y="0.76128" Z="-1.1979" />
+        <LengthX M="2.40218" />
+        <LengthY M="1.3869" />
+        <LengthZ M="9.6345" />
       </SolidCuboidMass>
     </InertMasses>
   </Part>
@@ -497,11 +499,11 @@
     </EditorTags>
     <InertMasses Modify="Extend">
       <SolidCuboidMass>
-        <Mass Kg="1205" />
-        <LocationAsmb X="-1.49259" Y="0.86175" />
-        <LengthX M="3.2909" />
-        <LengthY M="1.9" />
-        <LengthZ M="6.1" />
+        <Mass Kg="663" />
+        <LocationAsmb X="-0.90629" Y="0.67786" Z="-2.313" />
+        <LengthX M="2.64268" />
+        <LengthY M="1.52575" />
+        <LengthZ M="4.1767" />
       </SolidCuboidMass>
     </InertMasses>
   </Part>
@@ -512,11 +514,11 @@
     </EditorTags>
     <InertMasses Modify="Extend">
       <SolidCuboidMass>
-        <Mass Kg="1205" />
-        <LocationAsmb X="-1.49259" Y="0.86175" />
-        <LengthX M="3.2909" />
-        <LengthY M="1.9" />
-        <LengthZ M="6.1" />
+        <Mass Kg="663" />
+        <LocationAsmb X="-0.90629" Y="0.67786" Z="2.313" />
+        <LengthX M="2.64268" />
+        <LengthY M="1.52575" />
+        <LengthZ M="4.1767" />
       </SolidCuboidMass>
     </InertMasses>
   </Part>

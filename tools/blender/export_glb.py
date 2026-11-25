@@ -60,6 +60,19 @@ atlas_shapes = set()
 # transforms (flap boxes, aft hard points) are fixed where they are first: their drivers read
 # modifier inputs. None of this is saved.
 exported = [o for c in collections for o in c.all_objects]
+
+# Flaps: the KSAero boxes and aft hard points from the flap shapes as they are now, their
+# measurements for tools/Bundle (model/source/KSAStarship_Flaps.json), and the shapes as text
+# (tools/blender/flap_shapes.json).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import flap_fit  # noqa: E402
+flaps = flap_fit.fit_all()
+with open(os.path.join(out_dir, STEM + "_Flaps.json"), "w", encoding="utf-8") as f:
+    json.dump(flaps, f, indent=2, sort_keys=True)
+    f.write("\n")
+flap_fit.shapes_to_json(os.path.join(os.path.dirname(os.path.abspath(__file__)), "flap_shapes.json"))
+for kind, m in flaps.items():
+    print(f"[export] flap {kind}: {m['area_m2']} m2, {m['mass_kg']} kg")
 depsgraph = bpy.context.evaluated_depsgraph_get()
 
 # Which texture set each atlas subpart draws with (its material, from KSA Part UV), for tools/Bundle:

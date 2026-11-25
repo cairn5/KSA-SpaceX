@@ -7,9 +7,10 @@
 #   * Revolved subparts (nose, body, stretch tank, Raptors, RCS port) are 2D profile curves (Bezier
 #     where the shape is curved) in "Profiles (not exported)", each turned about X by the atlas
 #     object's "KSA Revolve" geometry nodes, so edit the curve.
-#   * Flaps are "KSA Flap" geometry nodes: span, root and tip chord, thickness and hinge fairing are
-#     modifier inputs. Their collider boxes follow by drivers, and so do the aft hard points (the aft
-#     flaps' trailing edges stay at the base).
+#   * Flaps are hand-modelled: one shape per pair ("Flap shapes (edit these)", the port flap laid
+#     flat on its hinge), shown on all four flap subparts by "KSA Flap From Shape", folded onto the
+#     hinge and mirrored for starboard. flap_fit.py measures the shapes and places the KSAero boxes
+#     and the aft hard points (trailing edges at the base); the export does that again every time.
 #   * RCS housings are a box with a bevelled top (Bevel modifier on bevel weights).
 #   * Each part has its own texture set (Diffuse, Normal, PBR in model/textures, see TEXTURE_SETS),
 #     and "KSA Part UV" lays every subpart out in its set without overlaps, so the sets can be painted.
@@ -18,11 +19,17 @@
 #   * Prefab subpart objects show their atlas subpart live ("KSA Show Subpart").
 # Shapes follow model/make_model.py except where the photo of the real ship says otherwise: a
 # blunter nose and longer flaps.
+import json
 import math
+import os
 import re
+import sys
 
 import bpy
 from mathutils import Matrix, Quaternion, Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import flap_fit  # noqa: E402
 
 STEM = "KSAStarship"
 ATLAS = STEM + "_MeshAtlas"
@@ -65,16 +72,12 @@ RCS_NOSE_H = 9.0 + NOSE_SHIFT     # moved up with the nose's shape
 RCS_HOUSING = (1.0, 1.0, 0.4, 0.05)  # across, along, height above the skin, sunk below it
 RCS_PORT_R = 0.175
 FLAP_REST_FOLD = 60.0
-FLAPS = {
-    # name: (span, root chord, tip chord, root thickness, tip thickness), from the photo
-    "FlapAft": (4.8, 13.0, 10.0, 0.45, 0.20),
-    "FlapForward": (3.8, 7.8, 4.4, 0.35, 0.15),
-}
-FLAP_SIDES = {"Port": -1.0, "Starboard": 1.0}
-FLAP_ROOT_GAP = 0.15
-FLAP_HINGE_R = 0.3
+# Flap shapes: hand-modelled (see flap_fit.py), seeded from tools/blender/flap_shapes.json when the
+# .blend has none; the export writes that file back from the .blend.
+FLAP_KINDS = ("Aft", "Forward")
+FLAP_SIDES = ("Port", "Starboard")
+FLAP_SHAPES_JSON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "flap_shapes.json")
 FLAP_HARDPOINT_SCALE = 0.5
-AFT_FLAP_TE_ABOVE_BASE = 0.05
 FWD_FLAP_H = 7.0 + NOSE_SHIFT                          # forward flap hinge point above the nose's base
 
 # ---- Texture sets: one material (Diffuse, Normal, PBR images) per part --------------------------
@@ -440,114 +443,71 @@ def piece(g, geometry, value):
                   data_type='FLOAT', domain='FACE').outputs[0]
 
 
-# ---- KSA Flap: the flap at rest, from its planform numbers ----------------------------------------
-# Built in the part frame: hinge on part Z through the origin, the plate FoldDeg out from tucked,
-# leaning to +Y; trailing edge square to the hull, leading edge swept; windward face tiled. The
-# chordwise centroid of the planform sits on the origin, as KSAero's box does.
-def build_flap(uv):
-    g = Graph("KSA Flap", [
+# ---- KSA Flap From Shape: a hand-modelled flap shape, folded onto the hinge ------------------------
+# The shape (an object, the port flap laid flat: origin on the hinge, X along it with the leading
+# edge +X, Y out along the span, Z leeward) is turned into the part's frame (glTF: hinge on part Z
+# through the origin, the plate Fold Deg out from tucked towards +Y, as KSAero turns it), mirrored
+# for starboard (Mirror). Its down-facing (windward) side is tiled. UVs: unwrapped with a seam where
+# the up-facing half meets the down-facing half, so each half is an island, and packed.
+def build_flap_from_shape(uv):
+    g = Graph("KSA Flap From Shape", [
         ("Geometry", "NodeSocketGeometry"),
-        ("Span", "NodeSocketFloat", 4.8, (0.5, 20.0)),
-        ("Root Chord", "NodeSocketFloat", 13.0, (0.5, 30.0)),
-        ("Tip Chord", "NodeSocketFloat", 10.0, (0.1, 30.0)),
-        ("Root Thickness", "NodeSocketFloat", 0.45, (0.01, 2.0)),
-        ("Tip Thickness", "NodeSocketFloat", 0.2, (0.01, 2.0)),
-        ("Side", "NodeSocketFloat", 1.0, (-1.0, 1.0)),
-        ("Root Gap", "NodeSocketFloat", FLAP_ROOT_GAP, (0.0, 2.0)),
-        ("Hinge Radius", "NodeSocketFloat", FLAP_HINGE_R, (0.0, 2.0)),
+        ("Shape", "NodeSocketObject"),
+        ("Mirror", "NodeSocketBool", False),
         ("Fold Deg", "NodeSocketFloat", FLAP_REST_FOLD, (0.0, 90.0)),
         ("Material", "NodeSocketMaterial"),
     ])
-    span, root, tip = g.inp("Span"), g.inp("Root Chord"), g.inp("Tip Chord")
-    t_root, t_tip, side, gap = g.inp("Root Thickness"), g.inp("Tip Thickness"), g.inp("Side"), g.inp("Root Gap")
+    shape = g.node('GeometryNodeObjectInfo', {0: g.inp("Shape")}, transform_space='ORIGINAL').outputs["Geometry"]
+    _, _, nz = g.xyz(g.on_face(g.node('GeometryNodeInputNormal').outputs[0]))
+    shape = region(g, shape, g.switch(g.compare('LESS_THAN', nz, -0.3), 0.0, 1.0))
+    shape = g.node('GeometryNodeStoreNamedAttribute', {0: shape, "Name": "ksa_top",
+                                                       "Value": g.switch(g.compare('GREATER_THAN', nz, 1e-3), 0.0, 1.0)},
+                   data_type='FLOAT', domain='FACE').outputs[0]
+    # On an edge the face attribute averages its two faces: 0.5 where the halves meet.
+    top_on_edge = g.node('GeometryNodeInputNamedAttribute', {"Name": "ksa_top"}, data_type='FLOAT').outputs[0]
+    seam = g.compare('LESS_THAN', g.math('ABSOLUTE', g.math('SUBTRACT', top_on_edge, 0.5)), 0.25)
+    unwrap = g.node('GeometryNodeUVUnwrap', {"Seam": seam, "Margin": 0.01, "Fill Holes": True}).outputs["UV"]
+    packed = g.node('GeometryNodeUVPackIslands', {"UV": unwrap, "Margin": 0.01, "Rotate": True}).outputs["UV"]
+    shape = g.node('GeometryNodeStoreNamedAttribute', {0: shape, "Name": "UVMap", "Value": packed},
+                   data_type='FLOAT2', domain='CORNER').outputs[0]
+    # Hinge-local (x, y, z) -> the part's frame, in Blender's axes: x along the hinge (+Y; -Y
+    # mirrored), y out along the folded span (-sin, 0, cos), z through the plate, leeward (cos, 0, sin).
     fold = g.math('RADIANS', g.inp("Fold Deg"))
     sin_f, cos_f = g.math('SINE', fold), g.math('COSINE', fold)
-    u = g.vec(g.math('MULTIPLY', sin_f, -1.0), cos_f, 0.0)          # root to tip
-    n = g.vec(cos_f, sin_f, 0.0)                                      # through the plate, leeward
-    zaxis = (0.0, 0.0, 1.0)
-    # c_te: the trailing edge behind the hinge point, so the planform's centroid is at 0.
-    rr, rt, tt = g.math('MULTIPLY', root, root), g.math('MULTIPLY', root, tip), g.math('MULTIPLY', tip, tip)
-    c_te = g.math('DIVIDE', g.math('ADD', g.math('ADD', rr, rt), tt), g.math('MULTIPLY', g.math('ADD', root, tip), -3.0))
+    hx, hy, hz = g.xyz(g.node('GeometryNodeInputPosition').outputs[0])
+    px = g.math('ADD', g.math('MULTIPLY', g.math('MULTIPLY', sin_f, -1.0), hy), g.math('MULTIPLY', cos_f, hz))
+    py = g.switch(g.inp("Mirror"), hx, g.math('MULTIPLY', hx, -1.0))
+    pz = g.math('ADD', g.math('MULTIPLY', cos_f, hy), g.math('MULTIPLY', sin_f, hz))
+    placed = g.node('GeometryNodeSetPosition', {0: shape, "Position": g.vec(px, py, pz)}).outputs[0]
+    placed = g.node('GeometryNodeFlipFaces', {0: placed, 1: g.inp("Mirror")}).outputs[0]   # a mirror turns faces inside out
+    return g.out(g.group(uv, {0: placed, "Mode": 0, "Material": g.inp("Material")}))
 
-    grid = g.node('GeometryNodeMeshGrid', {0: 1.0, 1: 1.0, 2: 2, 3: 2})
-    gx, gy, _ = g.xyz(g.node('GeometryNodeInputPosition').outputs[0])
-    a = g.math('ADD', gx, 0.5)                                        # 0 at the root, 1 at the tip
-    b = g.math('ADD', gy, 0.5)                                        # 0 at the trailing edge, 1 at the leading
-    s = g.math('MULTIPLY_ADD', a, g.math('SUBTRACT', span, gap), gap)
-    chord = g.math('ADD', root, g.math('MULTIPLY', g.math('SUBTRACT', tip, root), g.math('DIVIDE', s, span)))
-    along = g.math('MULTIPLY', side, g.math('ADD', c_te, g.math('MULTIPLY', b, chord)))
-    thick = g.math('MULTIPLY_ADD', a, g.math('SUBTRACT', t_tip, t_root), t_root)
-    p = g.vmath('ADD', g.vmath('SCALE', u, scale=s), g.vmath('SCALE', zaxis, scale=along))
-    p = g.vmath('ADD', p, g.vmath('SCALE', n, scale=g.math('MULTIPLY', thick, -0.5)))
-    placed = g.node('GeometryNodeSetPosition', {0: grid.outputs[0], "Position": p})
-    facing_in = g.compare('LESS_THAN', g.vmath('DOT_PRODUCT', g.node('GeometryNodeInputNormal').outputs[0], n), 0.0)
-    plate = g.node('GeometryNodeFlipFaces', {0: placed.outputs[0], 1: facing_in}).outputs[0]   # now faces +n
-    # Thickness from where a point is along the span.
-    s_here = g.vmath('DOT_PRODUCT', g.node('GeometryNodeInputPosition').outputs[0], u)
-    a_here = g.math('DIVIDE', g.math('SUBTRACT', s_here, gap), g.math('SUBTRACT', span, gap))
-    thick_here = g.math('MULTIPLY_ADD', a_here, g.math('SUBTRACT', t_tip, t_root), t_root)
-    extruded = g.node('GeometryNodeExtrudeMesh', {0: plate, "Offset": g.vmath('SCALE', n, scale=thick_here), "Offset Scale": 1.0}, mode='FACES')
-    leeward = region(g, extruded.outputs[0], 0)
-    leeward = piece(g, leeward, g.switch(extruded.outputs["Side"], 0.0, 2.0))
-    windward = g.node('GeometryNodeFlipFaces', {0: plate}).outputs[0]
-    windward = piece(g, region(g, windward, 1), 1.0)
-    plate_all = g.node('GeometryNodeJoinGeometry')
-    g.feed(plate_all.inputs[0], windward)
-    g.feed(plate_all.inputs[0], leeward)
-    plate_flat = g.node('GeometryNodeSetShadeSmooth', {0: plate_all.outputs[0], "Shade Smooth": False}).outputs[0]
-    # The hinge fairing along the root, the root chord long.
-    cyl = g.node('GeometryNodeMeshCylinder', {"Vertices": 24, "Radius": g.inp("Hinge Radius"), "Depth": root}, fill_type='NGON')
-    cyl_smooth = g.node('GeometryNodeSetShadeSmooth', {0: cyl.outputs["Mesh"], 1: cyl.outputs["Side"], "Shade Smooth": True}).outputs[0]
-    cyl_flat = g.node('GeometryNodeSetShadeSmooth', {0: cyl_smooth, 1: g.boolean('OR', cyl.outputs["Top"], cyl.outputs["Bottom"]), "Shade Smooth": False}).outputs[0]
-    mid = g.math('MULTIPLY', side, g.math('MULTIPLY_ADD', root, 0.5, c_te))
-    fairing = g.node('GeometryNodeTransform', {0: cyl_flat, "Translation": g.vec(0.0, 0.0, mid)}).outputs[0]
-    fairing = piece(g, region(g, fairing, 0), g.switch(cyl.outputs["Side"], 4.0, 3.0))
-    whole = g.node('GeometryNodeJoinGeometry')
-    g.feed(whole.inputs[0], fairing)
-    g.feed(whole.inputs[0], plate_flat)
 
-    # UVs, each piece in its own area of the flap's texture set (V up, U across):
-    #   0 - 0.85   leeward face (U 0 - 0.5) and windward face (U 0.5 - 1): chord across, span up;
-    #   0.85-0.92  the plate's four edges, a quarter each, thickness up;
-    #   0.92-1     the hinge fairing round its side (U 0 - 0.9) and its two end caps.
-    pos = g.node('GeometryNodeInputPosition').outputs[0]
-    _, _, pz = g.xyz(pos)
-
-    def clamp01(v):
-        return g.node('ShaderNodeClamp', {0: v, 1: 0.0, 2: 1.0}).outputs[0]
-    s_at, n_at = g.vmath('DOT_PRODUCT', pos, u), g.vmath('DOT_PRODUCT', pos, n)
-    cn = clamp01(g.math('DIVIDE', g.math('SUBTRACT', g.math('MULTIPLY', side, pz), c_te), root))
-    sn = clamp01(g.math('DIVIDE', g.math('SUBTRACT', s_at, gap), g.math('SUBTRACT', span, gap)))
-    tn = clamp01(g.math('ADD', g.math('DIVIDE', n_at, t_root), 0.5))
-    face_n = g.on_face(g.node('GeometryNodeInputNormal').outputs[0])
-    _, _, dz = g.xyz(face_n)
-    du = g.vmath('DOT_PRODUCT', face_n, u)
-    chordwise = g.compare('GREATER_EQUAL', g.math('ABSOLUTE', dz), g.math('ABSOLUTE', du))
-    edge_cell = g.switch(chordwise, g.switch(g.compare('LESS_THAN', du, 0.0), 3.0, 2.0),
-                         g.switch(g.compare('GREATER_THAN', dz, 0.0), 1.0, 0.0))
-    edge_u = g.math('MULTIPLY', g.math('ADD', edge_cell, g.switch(chordwise, cn, sn)), 0.25)
-    # Round the fairing, each corner unwrapped to its face's own angle (as round the hull).
-    phi = g.math('ARCTAN2', n_at, s_at)
-    face_pos = g.on_face(pos)
-    phi_face = g.math('ARCTAN2', g.vmath('DOT_PRODUCT', face_pos, n), g.vmath('DOT_PRODUCT', face_pos, u))
-    dphi = g.math('SUBTRACT', phi, phi_face)
-    dphi = g.math('SUBTRACT', dphi, g.math('MULTIPLY', g.math('ROUND', g.math('DIVIDE', dphi, 2 * math.pi)), 2 * math.pi))
-    round_v = g.math('DIVIDE', g.math('ADD', g.math('ADD', phi_face, dphi), math.pi), 2 * math.pi)
-    cap_d = g.math('MULTIPLY', g.inp("Hinge Radius"), 2.0)
-    cap_a = clamp01(g.math('ADD', g.math('DIVIDE', s_at, cap_d), 0.5))
-    cap_b = clamp01(g.math('ADD', g.math('DIVIDE', n_at, cap_d), 0.5))
-    cap_i = g.switch(g.compare('GREATER_THAN', cn, 0.5), 0.0, 1.0)
-    which = g.node('GeometryNodeInputNamedAttribute', {"Name": "ksa_piece"}, data_type='FLOAT').outputs[0]
-    uv_u = g.index_switch(which, [g.math('MULTIPLY', cn, 0.5), g.math('MULTIPLY_ADD', cn, 0.5, 0.5), edge_u,
-                                  g.math('MULTIPLY', cn, 0.9), g.math('MULTIPLY_ADD', g.math('ADD', cap_i, cap_a), 0.05, 0.9)])
-    uv_v = g.index_switch(which, [g.math('MULTIPLY', sn, 0.85), g.math('MULTIPLY', sn, 0.85),
-                                  g.math('MULTIPLY_ADD', tn, 0.07, 0.85),
-                                  g.math('MULTIPLY_ADD', round_v, 0.08, 0.92), g.math('MULTIPLY_ADD', cap_b, 0.08, 0.92)])
-    with_uv = g.node('GeometryNodeStoreNamedAttribute', {0: whole.outputs[0], "Name": "UVMap", "Value": g.vec(uv_u, uv_v, 0.0)},
-                     data_type='FLOAT2', domain='CORNER').outputs[0]
-    to_blender_frame = g.node('GeometryNodeTransform', {0: with_uv})
-    to_blender_frame.inputs["Rotation"].default_value = (math.pi / 2, 0.0, 0.0)
-    return g.out(g.group(uv, {0: to_blender_frame.outputs[0], "Mode": 0, "Material": g.inp("Material")}))
+def flap_shape(kind):
+    """The editable shape of a flap pair: kept if the .blend has it, else made from flap_shapes.json."""
+    coll = bpy.data.collections.get(flap_fit.SHAPES)
+    if coll is None:
+        coll = bpy.data.collections.new(flap_fit.SHAPES)
+        scene.collection.children.link(coll)
+    obj = flap_fit.shape_object(kind)
+    if obj is not None:
+        return obj
+    seed = json.load(open(FLAP_SHAPES_JSON, encoding="utf-8"))[kind]
+    me = bpy.data.meshes.new(f"Flap {kind} shape")
+    me.from_pydata(seed["verts"], [], seed["faces"])
+    me.validate()
+    for poly, smooth in zip(me.polygons, seed.get("smooth", [])):
+        poly.use_smooth = smooth
+    obj = bpy.data.objects.new(f"Flap {kind} shape", me)
+    coll.objects.link(obj)
+    if seed.get("bevel"):
+        bevel = obj.modifiers.new("Bevel", 'BEVEL')
+        bevel.limit_method = 'ANGLE'
+        bevel.affect = 'EDGES'
+        bevel.offset_type = 'OFFSET'
+        for key, value in seed["bevel"].items():
+            setattr(bevel, key, value)
+    return obj
 
 
 def socket_id(tree, name):
@@ -762,7 +722,7 @@ uv = build_part_uv()
 revolve = build_revolve(uv)
 show = build_show()
 hull = build_hull()
-flap = build_flap(uv)
+flap = build_flap_from_shape(uv)
 
 revolved = {
     "Nose": (nose_profile(), 1),
@@ -812,27 +772,15 @@ for region, mode in (("Steel", 2), ("Tile", 3)):
                        ("Material", set_materials["RcsHousing" + region])):
         set_input(gn, key, value)
 
-# Flaps, and their collider boxes driven from the same numbers.
-for flap_name, (span, root, tip, t_root, t_tip) in FLAPS.items():
-    for side_name, side in FLAP_SIDES.items():
-        obj = atlas_object(sub(flap_name + side_name))
+# Flaps: each pair shows one shape, starboard mirrored. Boxes and aft hard points come from the
+# shapes (flap_fit.fit_all, below).
+for kind in FLAP_KINDS:
+    shape = flap_shape(kind)
+    for side in FLAP_SIDES:
+        obj = atlas_object(sub(f"Flap{kind}{side}"))
         obj.data.clear_geometry()
-        add_gn(obj, flap, Span=span, Root_Chord=root, Tip_Chord=tip, Root_Thickness=t_root,
-               Tip_Thickness=t_tip, Side=side, Material=set_materials[flap_name + side_name])
-        box = next(c for c in obj.children if c.name.startswith("_ColPrim_Box"))
-        for path, index, expr in (("location", 0, "-sin(radians(fold))*span/2"),
-                                  ("location", 2, "cos(radians(fold))*span/2"),
-                                  ("scale", 0, "span"),
-                                  ("scale", 2, "(root+tip)/2")):
-            box.driver_remove(path, index)
-            drv = box.driver_add(path, index).driver
-            drv.type = 'SCRIPTED'
-            drv.expression = expr
-            for var_name, socket in (("span", "Span"), ("root", "Root Chord"), ("tip", "Tip Chord"), ("fold", "Fold Deg")):
-                var = drv.variables.new()
-                var.name = var_name
-                var.targets[0].id = obj
-                var.targets[0].data_path = input_path(obj.modifiers[flap.name], socket)
+        add_gn(obj, flap, Shape=shape, Mirror=(side == "Starboard"), Fold_Deg=FLAP_REST_FOLD,
+               Material=set_materials[f"Flap{kind}{side}"])
 
 # Prefabs: subpart objects show their atlas subpart; the nose's hull collider is the nose's hull.
 for coll in bpy.data.collections:
@@ -861,20 +809,11 @@ for name, pos, rot in forward_hardpoints():
     o = next(o for o in nose_prefab.objects if base(o.name) == name)
     o.matrix_world = to_blender(pos, rot, (FLAP_HARDPOINT_SCALE,) * 3)
 
-# Aft hard points: the trailing edge stays AFT_FLAP_TE_ABOVE_BASE above the base, whatever the chords.
-body_prefab = bpy.data.collections[P + "BodyA"]
-for side_name in FLAP_SIDES:
-    hp = next(o for o in body_prefab.objects if base(o.name) == f"_connectorFlapAft{side_name}")
-    flap_obj = atlas_object(sub("FlapAft" + side_name))
-    hp.driver_remove("location", 0)
-    drv = hp.driver_add("location", 0).driver
-    drv.type = 'SCRIPTED'
-    drv.expression = f"{BODY_BASE + AFT_FLAP_TE_ABOVE_BASE}+(root*root+root*tip+tip*tip)/(3*(root+tip))"
-    for var_name, socket in (("root", "Root Chord"), ("tip", "Tip Chord")):
-        var = drv.variables.new()
-        var.name = var_name
-        var.targets[0].id = flap_obj
-        var.targets[0].data_path = input_path(flap_obj.modifiers[flap.name], socket)
+# KSAero boxes and the aft hard points, from the flap shapes.
+view_layer.update()
+for kind, m in flap_fit.fit_all().items():
+    print(f"[procedural] flap {kind}: {m['span_m']} m span, {m['mean_chord_m']} m mean chord, {m['area_m2']} m2, "
+          f"trailing edge {m['trailing_edge_behind_hinge_m']} m behind the hinge, {m['mass_kg']} kg")
 
 view_layer.update()
 

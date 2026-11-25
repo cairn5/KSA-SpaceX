@@ -188,12 +188,18 @@ tiles, and the back (part −Z) faces +Y.
   geometry nodes; Steps is how many sides). Curved stretches are Bezier (the nose's blunt tip and
   shoulder, the bells), straight ones poly. Edit the curve (Tab, move points and handles) and the
   subpart follows. Each separate spline is a hard edge where it meets the next.
-- **Flaps**: the "KSA Flap" modifier's inputs: span, root and tip chord, root and tip thickness,
-  root gap, hinge fairing radius. Side is −1 port, +1 starboard. Leave Fold Deg at 60, which is where
-  KSAero builds flaps. Drivers keep each flap's collider box (span × mean chord, on the centroid) and
-  the aft hard points (trailing edge 0.05 m above the base) in step. After changing a flap, also move
-  its mass in `KSAStarshipGameData.xml` to the new centroid, and if you change the aft chords, change
-  `AftTrailingEdgeOffset` in `tools/Bundle/FlapCheck.cs`.
+- **Flaps**: hand-modelled, one shape per pair, in *Flap shapes (edit these)*: `Flap Aft shape` and
+  `Flap Forward shape`. Each is the **port** flap laid flat, origin on the hinge: X along the hinge
+  (leading edge +X), Y out along the span, Z leeward (up is the steel side; the down-facing side is
+  tiled). Model it as you like (its Bevel modifier stays live). All four flap subparts show it through
+  "KSA Flap From Shape": folded 60° onto the hinge, where KSAero turns it, and **mirrored** for
+  starboard, so the two sides always match. UVs are unwrapped automatically (a seam where the up and
+  down halves meet). From the shapes, every export places each flap's KSAero box (span × mean chord,
+  on the chordwise centroid) and the aft hard points (trailing edge 0.05 m above the base), writes
+  the measurements to `model/source/KSAStarship_Flaps.json` and the shapes as text to
+  `tools/blender/flap_shapes.json` (which also seeds a rebuilt .blend). The flap masses in
+  `KSAStarshipGameData.xml` are by hand: `tools/Bundle -- check` says if they no longer match the
+  shapes (52 kg/m² of planform, at the planform's centroid) and what they should be.
 - **RCS housings**: a box with a Bevel modifier on the top edges' bevel weights.
 - **Nose hull collider** (`_ColPrim_Hull` in the Nose prefab): "KSA Hull From Shape", the convex hull
   of the nose subpart. It follows the nose, so the nose flies as it looks.
