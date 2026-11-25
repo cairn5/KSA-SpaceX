@@ -263,9 +263,9 @@ MORTAR_INPUTS = [
 
 
 FIN_INPUTS = [
-    ("Fin Extra", 'NodeSocketFloat', 10.0, "Extra coverage in the band behind the forward fins (their entry wake), degrees"),
-    ("Fin Band Aft X", 'NodeSocketFloat', 19.4, "Aft end of the band: about one fin chord behind the trailing edge, m"),
-    ("Fin Band Fwd X", 'NodeSocketFloat', 23.6, "Forward end of the band: the forward fins' trailing edge, m"),
+    ("Fin Extra", 'NodeSocketFloat', 12.5, "Extra coverage in the band behind the forward fins (their entry wake), degrees"),
+    ("Fin Band Aft X", 'NodeSocketFloat', 20.45, "Aft end of the band: about one fin chord behind the trailing edge, m"),
+    ("Fin Band Fwd X", 'NodeSocketFloat', 24.65, "Forward end of the band (a quarter chord forward of the fins' trailing edge), m"),
     ("Fin Band Ramp", 'NodeSocketFloat', 0.8, "Length of the diagonal step at each end of the band, m"),
 ]
 
@@ -284,7 +284,7 @@ def _cov_x(b, G, x):
     return b.math('RADIANS', b.math('MULTIPLY_ADD', t, G["Fin Extra"], G["Coverage"]))
 
 
-def fin_coverage_deg(x, coverage=110.0, extra=10.0, aft=19.4, fwd=23.6, ramp=0.8):
+def fin_coverage_deg(x, coverage=95.0, extra=12.5, aft=20.45, fwd=24.65, ramp=0.8):
     up = min(max((x - (aft - ramp / 2)) / ramp, 0.0), 1.0)
     down = min(max(((fwd + ramp / 2) - x) / ramp, 0.0), 1.0)
     return coverage + extra * min(up, down)
@@ -305,7 +305,7 @@ def build_tiles(tile_mat):
         ("Tip Radius", FLT, 0.4, "Inside this hull radius (nearly flat) the point is tiled from a flat grid of Smallest Tile tiles, m"),
         ("Tip Grid", INT, 56, "Tip grid points per side (enough to span 2 x Tip Radius)"),
         ("Tip Gaps", FLT, 0.14, "Gaps between the tip tiles (mortar shows), growing out from the point: fraction of a tile at Tip Radius"),
-        ("Coverage", FLT, 110.0, "Tiled side either side of the belly, degrees (the edges are trimmed to this line)"),
+        ("Coverage", FLT, 95.0, "Tiled side either side of the belly, degrees (the edges are trimmed to this line)"),
         ("Wrap Radius", FLT, 2.9, "Forward of the ring where the hull radius is this, the tiles go right round (a straight hoop edge on top), m"),
         ("Seam Gap", FLT, 0.004, "Joint between the tip tiles and the side rows, m"),
         ("Smear From Radius", FLT, 2.8, "Mortar smears on the tiles start where the local radius of curvature drops below this, m"),
@@ -619,7 +619,7 @@ def build_coating(coat_mat):
         ("Coating Thickness", FLT, 0.004, "How far the coating sits off the steel, m"),
         ("Tile Thickness", FLT, 0.035, "Keep equal to the tiles' Tile Thickness: mortar fills the gaps up to the tile faces, m"),
         ("Mortar Recess", FLT, 0.001, "Mortar top this far under the tile faces (stops the two surfaces flickering), m"),
-        ("Coverage", FLT, 110.0, "Keep equal to the tiles' Coverage, degrees"),
+        ("Coverage", FLT, 95.0, "Keep equal to the tiles' Coverage, degrees"),
         ("Wrap X", FLT, 29.0, "Ship X of the tiles' hoop edge (set by build()), m"),
         ("Underseal Margin", FLT, 0.4, "Under-seal beyond the tiles' edge, m"),
     ])
@@ -639,8 +639,6 @@ def build_coating(coat_mat):
     past_side = b.math('MULTIPLY', b.math('SUBTRACT', b.math('ABSOLUTE', vth), lim), qr)   # m past the side edge
     past_hoop = b.math('SUBTRACT', x_edge, q[0])                                         # m aft of the hoop edge
     outside = b.boolean('AND', b.cmp('GREATER_THAN', past_side, 0.0), b.cmp('GREATER_THAN', past_hoop, 0.0))
-    near = b.cmp('LESS_THAN', b.math('MINIMUM', past_side, past_hoop), 0.6)              # leave painted extras alone
-    outside = b.boolean('AND', outside, near)
     hoop = b.cmp('LESS_THAN', past_hoop, past_side)
     to_side = b.boolean('AND', outside, b.boolean('NOT', hoop))
     to_hoop = b.boolean('AND', outside, hoop)
@@ -649,7 +647,10 @@ def build_coating(coat_mat):
     xq = b.math('ADD', q[0], b.math('MULTIPLY', to_hoop, b.math('SUBTRACT', x_edge, q[0])))
     moved = b.xyz(xq, b.math('MULTIPLY', qr, b.math('COSINE', nth)), b.math('MULTIPLY', qr, b.math('SINE', nth)))
     onto, _ = _proximity(b, zone, moved, 'FACES')                                       # back onto the hull
-    edge = b.node('GeometryNodeSetPosition'); b.link(dl.outputs[0], edge.inputs['Geometry'])
+    # faces wholly past the edge go; those straddling it have their outside corners pulled onto it
+    cut = b.node('GeometryNodeDeleteGeometry', domain='FACE'); b.link(dl.outputs[0], cut.inputs['Geometry'])
+    b.link(b.cmp('GREATER_THAN', b.math('MINIMUM', past_side, past_hoop), 0.15), cut.inputs['Selection'])
+    edge = b.node('GeometryNodeSetPosition'); b.link(cut.outputs[0], edge.inputs['Geometry'])
     b.link(onto, edge.inputs['Position'])
     dl = edge
     fill, mortar = _mortar(b, G, b.object_geo(G["Tiles"]))
@@ -825,7 +826,7 @@ def hull_rings(step_x=0.12, steps_round=180):
     return rows, xmax
 
 
-def make_zone(force=False, step_x=0.12, steps_round=180, coverage_deg=110.0, wrap_radius=2.9,
+def make_zone(force=False, step_x=0.12, steps_round=180, coverage_deg=95.0, wrap_radius=2.9,
               underseal_margin=0.4):
     """The paint zone: a mesh on the body and nose shells (rings every step_x along the ship,
     steps_round round it), with "Tiles" and "Underseal" vertex groups. Keeps an existing zone (and
@@ -845,7 +846,7 @@ def make_zone(force=False, step_x=0.12, steps_round=180, coverage_deg=110.0, wra
             hoop = max(0.0, x_wrap - co.x)                  # metres aft of the hoop edge
             beyond = min(side, hoop)                        # tiled: inside the side edges or forward of the hoop
             mverts.append(co)
-            weights.append((1.0 if beyond <= 0.0 else 0.0, 1.0 if beyond <= underseal_margin else 0.0))
+            weights.append((1.0, 1.0))    # removal mask: the tiles/coating inputs decide the shape; paint 0 to remove
     faces = []
     n = steps_round
     for a_ in range(len(rows) - 1):
@@ -1034,7 +1035,9 @@ def _unroll(b, G, plan, port, q, clamp=None):
 def _flap_limit(b, G, outv, Le, margin):
     """How far past the outline tiles (and under-seal, + margin) reach: round every edge, stopping
     where the top face begins (plus Wrap Width onto the top, 0 by default)."""
-    return b.math('ADD', b.math('ADD', Le, G["Wrap Width"]), margin)
+    # d counts from the outline, but the edge starts curving one bevel radius inside it, so the edge's
+    # far end (the start of the top face) is at d = Edge Length - Bevel Radius
+    return b.math('ADD', b.math('ADD', b.math('SUBTRACT', Le, G["Bevel Radius"]), G["Wrap Width"]), margin)
 
 
 FLAP_COMMON = [
@@ -1078,7 +1081,9 @@ def build_flap_tiles(tile_mat):
     q = b.xyz(qx, qy, 0.0)
     surf, normal, d, Le, outv = _unroll(b, gi.outputs, plan, port, q)
     rnd = b.node('FunctionNodeRandomValue', data_type='FLOAT'); rnd.inputs['Seed'].default_value = 11
-    keep = b.boolean('AND', b.cmp('LESS_THAN', d, _flap_limit(b, G, outv, Le, 0.0)),
+    # tiles centred up to a tile radius past the limit are kept: the clamp trims them flush, so the row
+    # ends in a straight line instead of hexagon points
+    keep = b.boolean('AND', b.cmp('LESS_THAN', d, _flap_limit(b, G, outv, Le, a)),
                      b.cmp('GREATER_EQUAL', rnd.outputs[0], G["Missing Tiles"]))
     g = b.store(pts.outputs[0], "keep", keep, data_type='BOOLEAN')
     g = b.store(g, "tile_normal", normal, data_type='FLOAT_VECTOR')
@@ -1122,7 +1127,7 @@ def build_flap_tiles(tile_mat):
     pv = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
     # vertices past the end of the edge are pulled back onto it: no tile spills onto the top
     sv, nv, _, _, _ = _unroll(b, G, plan, port, b.xyz(pv[0], pv[1], 0.0),
-                              clamp=b.math('ADD', G["Edge Length"], G["Wrap Width"]))
+                              clamp=_flap_limit(b, G, None, G["Edge Length"], 0.0))
     lift = b.math('MULTIPLY_ADD', b.named("tile_top"), G["Tile Thickness"], G["Coating Thickness"])
     spv = b.node('GeometryNodeSetPosition')
     b.link(real.outputs[0], spv.inputs['Geometry']); b.link(b.vmath('ADD', sv, b.vmath('SCALE', nv, lift)), spv.inputs['Position'])
@@ -1157,7 +1162,7 @@ def build_flap_coating(coat_mat):
     b.link(b.math('ADD', b.math('FLOOR', b.math('DIVIDE', size[1], G["Grid Step"])), 1.0), grid.inputs['Vertices Y'])
     centre = b.vmath('ADD', G["Grid Origin"], b.vmath('SCALE', G["Grid Size"], 0.5))
     q = b.vmath('ADD', b.node('GeometryNodeInputPosition').outputs[0], centre)
-    surf, normal, d, Le, outv = _unroll(b, G, plan, port, q, clamp=b.math('ADD', G["Edge Length"], G["Wrap Width"]))
+    surf, normal, d, Le, outv = _unroll(b, G, plan, port, q, clamp=_flap_limit(b, G, None, G["Edge Length"], G["Margin"]))
     g = b.store(grid.outputs['Mesh'], "d_out", d)
     g = b.store(g, "d_lim", _flap_limit(b, G, outv, Le, G["Margin"]))
     g = b.store(g, "c_pos", b.vmath('ADD', surf, b.vmath('SCALE', normal, G["Coating Thickness"])), data_type='FLOAT_VECTOR')
@@ -1181,7 +1186,7 @@ def build_flap_coating(coat_mat):
     return ng
 
 
-def _flap_inputs(flap, tile_radius=0.11, wrap=0.0):
+def _flap_inputs(flap, tile_radius=0.11, wrap=None):
     """Per-flap inputs measured from its base mesh and Bevel modifier."""
     co = [v.co for v in flap.data.vertices]
     lo = Vector([min(v[k] for v in co) for k in range(3)])
@@ -1189,6 +1194,8 @@ def _flap_inputs(flap, tile_radius=0.11, wrap=0.0):
     h = hi.z - lo.z
     bev = next((m for m in flap.modifiers if m.type == 'BEVEL'), None)
     rb = min(bev.width, h / 2) if bev else 0.0
+    if wrap is None:      # stop just short of the top face: the real bevel is a polygon, a little flatter than the arc
+        wrap = -0.4 * rb
     edge = math.pi * rb + (h - 2 * rb)          # underside to top, round the bevelled edge
     pad = edge + wrap + 2 * tile_radius
     w, pitch = tile_radius * math.sqrt(3.0), tile_radius * 1.5
