@@ -277,7 +277,7 @@ def build_tiles(tile_mat):
         ("Tip Radius", FLT, 0.4, "Inside this hull radius (nearly flat) the point is tiled from a flat grid of Smallest Tile tiles, m"),
         ("Tip Grid", INT, 56, "Tip grid points per side (enough to span 2 x Tip Radius)"),
         ("Tip Gaps", FLT, 0.14, "Gaps between the tip tiles (mortar shows), growing out from the point: fraction of a tile at Tip Radius"),
-        ("Coverage", FLT, 100.0, "Tiled side either side of the belly, degrees (the edges are trimmed to this line)"),
+        ("Coverage", FLT, 110.0, "Tiled side either side of the belly, degrees (the edges are trimmed to this line)"),
         ("Wrap Radius", FLT, 2.9, "Forward of the ring where the hull radius is this, the tiles go right round (a straight hoop edge on top), m"),
         ("Seam Gap", FLT, 0.004, "Joint between the tip tiles and the side rows, m"),
         ("Smear From Radius", FLT, 2.8, "Mortar smears on the tiles start where the local radius of curvature drops below this, m"),
@@ -590,7 +590,7 @@ def build_coating(coat_mat):
         ("Coating Thickness", FLT, 0.004, "How far the coating sits off the steel, m"),
         ("Tile Thickness", FLT, 0.035, "Keep equal to the tiles' Tile Thickness: mortar fills the gaps up to the tile faces, m"),
         ("Mortar Recess", FLT, 0.001, "Mortar top this far under the tile faces (stops the two surfaces flickering), m"),
-        ("Coverage", FLT, 100.0, "Keep equal to the tiles' Coverage, degrees"),
+        ("Coverage", FLT, 110.0, "Keep equal to the tiles' Coverage, degrees"),
         ("Wrap X", FLT, 29.0, "Ship X of the tiles' hoop edge (set by build()), m"),
         ("Underseal Margin", FLT, 0.4, "Under-seal beyond the tiles' edge, m"),
     ])
@@ -796,7 +796,7 @@ def hull_rings(step_x=0.12, steps_round=180):
     return rows, xmax
 
 
-def make_zone(force=False, step_x=0.12, steps_round=180, coverage_deg=100.0, wrap_radius=2.9,
+def make_zone(force=False, step_x=0.12, steps_round=180, coverage_deg=110.0, wrap_radius=2.9,
               underseal_margin=0.4):
     """The paint zone: a mesh on the body and nose shells (rings every step_x along the ship,
     steps_round round it), with "Tiles" and "Underseal" vertex groups. Keeps an existing zone (and
@@ -1009,7 +1009,7 @@ FLAP_COMMON = [
     ("Half Thickness", FLT, 0.18, "m"),
     ("Edge Length", FLT, 0.6, "Distance round the edge from underside to top, m"),
     ("Bevel Radius", FLT, 0.1, "The flap edge's rounding radius, m"),
-    ("Wrap Width", FLT, 0.3, "How far the tiles come back in on the top, m"),
+    ("Wrap Width", FLT, 0.05, "How far the tiles come back in on the top, m"),
     ("Coating Thickness", FLT, 0.004, "m"),
 ]
 
@@ -1143,7 +1143,7 @@ def build_flap_coating(coat_mat):
     return ng
 
 
-def _flap_inputs(flap, tile_radius=0.11, wrap=0.3):
+def _flap_inputs(flap, tile_radius=0.11, wrap=0.05):
     """Per-flap inputs measured from its base mesh and Bevel modifier."""
     co = [v.co for v in flap.data.vertices]
     lo = Vector([min(v[k] for v in co) for k in range(3)])
