@@ -173,6 +173,7 @@ def build_tiles(tile_mat):
         ("Tip Radius", FLT, 1.0, "Inside this hull radius the tip is tiled from a flat grid across the tip, m"),
         ("Tip Tile", FLT, 0.4, "Tip tile size, as a fraction of Tile Radius"),
         ("Tip Grid", INT, 40, "Tip grid points per side (enough to span 2 x Tip Radius)"),
+        ("Seam Gap", FLT, 0.004, "Joint between the tip tiles and the side rows, m"),
         ("Start X", FLT, -16.45, "Aft end of the tiled hull (ship X, m)"),
         ("End X", FLT, 34.28, "Nose tip (ship X, m)"),
         ("Profile Samples", INT, 2500, "Samples of the hull profile, for distances along the surface"),
@@ -217,6 +218,18 @@ def build_tiles(tile_mat):
     stat = b.node('GeometryNodeAttributeStatistic', data_type='FLOAT', domain='POINT')
     b.link(profile, stat.inputs['Geometry']); b.link(b.named("pn"), stat.inputs['Attribute'])
     n_max = stat.outputs['Max']
+    # the seam ring's position along the ship: interpolated between the profile samples either side
+    # of Tip Radius (the samples alone are 2 cm apart, which would open the joint up)
+    def stat_of(name, sel, out):
+        n = b.node('GeometryNodeAttributeStatistic', data_type='FLOAT', domain='POINT')
+        b.link(profile, n.inputs['Geometry']); b.link(b.named(name), n.inputs['Attribute']); b.link(sel, n.inputs['Selection'])
+        return n.outputs[out]
+
+    wide = b.cmp('GREATER_THAN', b.named("pr"), G["Tip Radius"])
+    x_lo, r_lo = stat_of("px", wide, 'Max'), stat_of("pr", wide, 'Min')
+    x_hi, r_hi = stat_of("px", b.boolean('NOT', wide), 'Min'), stat_of("pr", b.boolean('NOT', wide), 'Max')
+    f = b.math('DIVIDE', b.math('SUBTRACT', r_lo, G["Tip Radius"]), b.math('MAXIMUM', b.math('SUBTRACT', r_lo, r_hi), 1e-6))
+    x_seam = b.math('MULTIPLY_ADD', f, b.math('SUBTRACT', x_hi, x_lo), x_lo)
 
     # --- tile centres: rows along the surface, snug neighbours from the belly line outward ---------
     pts = b.node('GeometryNodePoints'); b.link(b.math('MULTIPLY', G["Rows"], G["Columns"]), pts.inputs['Count'])
@@ -255,7 +268,7 @@ def build_tiles(tile_mat):
     rnd = b.node('FunctionNodeRandomValue', data_type='FLOAT'); rnd.inputs['Seed'].default_value = 7
     ok = b.boolean('AND', b.cmp('LESS_THAN', b.math('ABSOLUTE', arc), b.math('SUBTRACT', b.math('MULTIPLY', r_row, math.pi),
                                                                                b.math('MULTIPLY', w, 0.5))),
-                   b.cmp('GREATER_THAN', r_row, b.math('MULTIPLY_ADD', a_row, 0.6, G["Tip Radius"])))
+                   b.cmp('GREATER_THAN', r_row, b.math('MULTIPLY_ADD', a_row, -0.85, G["Tip Radius"])))
     ok = b.boolean('AND', ok, rc.outputs['Is Hit'])
     ok = b.boolean('AND', ok, b.cmp('GREATER_THAN', sz.outputs['Value'], 0.5))
     ok = b.boolean('AND', ok, b.cmp('GREATER_EQUAL', rnd.outputs[0], G["Missing Tiles"]))
@@ -305,7 +318,7 @@ def build_tiles(tile_mat):
     szt = b.node('GeometryNodeSampleNearestSurface', data_type='FLOAT')
     b.link(zone, szt.inputs['Mesh']); b.link(b.named("Tiles"), szt.inputs['Value'])
     b.link(trc.outputs['Hit Position'], szt.inputs['Sample Position'])
-    tok = b.boolean('AND', b.cmp('LESS_THAN', tr, b.math('MULTIPLY_ADD', at, -0.4, G["Tip Radius"])), trc.outputs['Is Hit'])
+    tok = b.boolean('AND', b.cmp('LESS_THAN', tr, b.math('MULTIPLY_ADD', at, 0.85, G["Tip Radius"])), trc.outputs['Is Hit'])
     tok = b.boolean('AND', tok, b.cmp('GREATER_THAN', szt.outputs['Value'], 0.5))
     tg = b.store(tp.outputs[0], "keep", tok, data_type='BOOLEAN')
     tsp = b.node('GeometryNodeSetPosition'); b.link(tg, tsp.inputs['Geometry']); b.link(b.xyz(front, ty, tz), tsp.inputs['Position'])
@@ -325,8 +338,17 @@ def build_tiles(tile_mat):
     trnd = b.node('FunctionNodeRandomValue', data_type='FLOAT'); trnd.inputs['Seed'].default_value = 3
     tg = b.store(tinst.outputs[0], "tile_random", trnd.outputs[0], domain='INSTANCE')
     treal = b.node('GeometryNodeRealizeInstances'); b.link(tg, treal.inputs['Geometry'])
+    half_gap = b.math('MULTIPLY', G["Seam Gap"], 0.5)
+    rp = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
+    rtrim = b.node('GeometryNodeSetPosition'); b.link(real.outputs[0], rtrim.inputs['Geometry'])
+    b.link(b.xyz(b.math('MINIMUM', rp[0], b.math('SUBTRACT', x_seam, half_gap)), rp[1], rp[2]), rtrim.inputs['Position'])
+    tp3 = b.sep(b.node('GeometryNodeInputPosition').outputs[0])
+    tr3 = b.math('SQRT', b.math('ADD', b.math('MULTIPLY', tp3[1], tp3[1]), b.math('MULTIPLY', tp3[2], tp3[2])))
+    k3 = b.math('MINIMUM', 1.0, b.math('DIVIDE', b.math('SUBTRACT', G["Tip Radius"], half_gap), b.math('MAXIMUM', tr3, 1e-6)))
+    ttrim = b.node('GeometryNodeSetPosition'); b.link(treal.outputs[0], ttrim.inputs['Geometry'])
+    b.link(b.xyz(tp3[0], b.math('MULTIPLY', tp3[1], k3), b.math('MULTIPLY', tp3[2], k3)), ttrim.inputs['Position'])
     join = b.node('GeometryNodeJoinGeometry')
-    b.L.new(real.outputs[0], join.inputs[0]); b.L.new(treal.outputs[0], join.inputs[0])
+    b.L.new(rtrim.outputs[0], join.inputs[0]); b.L.new(ttrim.outputs[0], join.inputs[0])
 
     # --- flush: every vertex onto the hull, bottom on the coating, top one tile thickness out ------
     # (side tiles along radial rays from the axis; tip tiles straight back along the ship axis)
