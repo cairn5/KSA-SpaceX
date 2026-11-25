@@ -263,23 +263,31 @@ MORTAR_INPUTS = [
 
 
 FIN_INPUTS = [
-    ("Fin Extra", 'NodeSocketFloat', 10.0, "Extra coverage round the forward fins, degrees"),
-    ("Fin Taper From X", 'NodeSocketFloat', 23.6, "Ship X of the forward fins' trailing edge: the extra coverage starts here, m"),
-    ("Fin Taper To X", 'NodeSocketFloat', 25.6, "Ship X where the extra reaches full width (a trapezoid alongside the fin), m"),
+    ("Fin Extra", 'NodeSocketFloat', 10.0, "Extra coverage in the band behind the forward fins (their entry wake), degrees"),
+    ("Fin Band Aft X", 'NodeSocketFloat', 19.4, "Aft end of the band: about one fin chord behind the trailing edge, m"),
+    ("Fin Band Fwd X", 'NodeSocketFloat', 23.6, "Forward end of the band: the forward fins' trailing edge, m"),
+    ("Fin Band Ramp", 'NodeSocketFloat', 0.8, "Length of the diagonal step at each end of the band, m"),
 ]
 
 
 def _cov_x(b, G, x):
-    """Half-angle of the tiled side at ship X: Coverage, plus Fin Extra round the forward fins, tapering
-    in diagonally between Fin Taper From X and Fin Taper To X."""
-    t = b.node('ShaderNodeMapRange', clamp=True)
-    b.link(x, t.inputs[0]); b.link(G["Fin Taper From X"], t.inputs[1]); b.link(G["Fin Taper To X"], t.inputs[2])
-    return b.math('RADIANS', b.math('MULTIPLY_ADD', t.outputs[0], G["Fin Extra"], G["Coverage"]))
+    """Half-angle of the tiled side at ship X: Coverage, plus Fin Extra in a trapezoidal band behind the
+    forward fins (steps up at their trailing edge, runs about a chord aft, steps back down)."""
+    half = b.math('MULTIPLY', G["Fin Band Ramp"], 0.5)
+    up = b.node('ShaderNodeMapRange', clamp=True)                   # rising at the aft end
+    b.link(x, up.inputs[0]); b.link(b.math('SUBTRACT', G["Fin Band Aft X"], half), up.inputs[1])
+    b.link(b.math('ADD', G["Fin Band Aft X"], half), up.inputs[2])
+    down = b.node('ShaderNodeMapRange', clamp=True)                 # falling at the trailing edge
+    b.link(x, down.inputs[0]); b.link(b.math('ADD', G["Fin Band Fwd X"], half), down.inputs[1])
+    b.link(b.math('SUBTRACT', G["Fin Band Fwd X"], half), down.inputs[2])
+    t = b.math('MINIMUM', up.outputs[0], down.outputs[0])
+    return b.math('RADIANS', b.math('MULTIPLY_ADD', t, G["Fin Extra"], G["Coverage"]))
 
 
-def fin_coverage_deg(x, coverage=110.0, extra=10.0, x_from=23.6, x_to=25.6):
-    t = min(max((x - x_from) / (x_to - x_from), 0.0), 1.0)
-    return coverage + extra * t
+def fin_coverage_deg(x, coverage=110.0, extra=10.0, aft=19.4, fwd=23.6, ramp=0.8):
+    up = min(max((x - (aft - ramp / 2)) / ramp, 0.0), 1.0)
+    down = min(max(((fwd + ramp / 2) - x) / ramp, 0.0), 1.0)
+    return coverage + extra * min(up, down)
 
 
 def build_tiles(tile_mat):
