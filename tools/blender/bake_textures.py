@@ -28,7 +28,9 @@ import numpy as np
 STEM = "KSAStarship"
 STEEL_SETS = ("Body", "Nose", "FlapAftPort", "FlapAftStarboard", "FlapForwardPort", "FlapForwardStarboard")
 SIZES = {"Body": 4096, "Nose": 4096}          # raised from 2048 so the greebles survive
-GAME_PBR = {"Roughness": 0.42, "Roughness Streaks": 0.015}    # streaks read far stronger in KSA than in Cycles
+# Near-mirror like the real ship (KSA's space lighting reflects only the sun, so a rough steel read as plastic
+# there); streaks read far stronger in KSA than in Cycles
+GAME_PBR = {"Roughness": 0.25, "Roughness Streaks": 0.015}
 RELIEF_GAIN = 3.0
 # Ambient occlusion from the greeble geometry (greebles.py, port.py: ksa_no_bake objects joined into a set's
 # shell) baked into that set's skin: its PBR's AO channel, and the colour a little darker, so the skin
@@ -37,7 +39,7 @@ GREEBLE_AO_DISTANCE = 0.12        # m
 GREEBLE_AO_SAMPLES = 64
 GREEBLE_AO_COLOUR = 0.5           # how much of the occlusion goes into the colour too
 OIL_CAN_GAIN = 0.6                # oil-canning (Pillow, Nose Panel Pillow) in the game's normal maps
-GAME_BASE_SCALE = 0.6
+GAME_BASE_SCALE = 0.9             # the metal's reflectance (base colour) in the game; paint and marks keep theirs
 GAME_CAVITY_AO = 0.4             # ambient occlusion at the bottom of a groove: 1 - this
 RELIEF = {"Ring Groove Depth": RELIEF_GAIN, "Stringer Groove Depth": RELIEF_GAIN, "Weld Depth": RELIEF_GAIN,
           "Mark Relief": RELIEF_GAIN, "Plate Thickness": RELIEF_GAIN, "Spacer Thickness": RELIEF_GAIN,
@@ -246,7 +248,11 @@ def bake(sets=STEEL_SETS, samples=8):
                     elif kind == "Diffuse":
                         extra = nt.nodes.new('ShaderNodeVectorMath'); extra.operation = 'SCALE'
                         nt.links.new(g.outputs['Base Color'], extra.inputs[0])
-                        extra.inputs['Scale'].default_value = GAME_BASE_SCALE
+                        # only the metal: x GAME_BASE_SCALE where metallic, x 1 where painted / marked
+                        f = nt.nodes.new('ShaderNodeMath'); f.operation = 'MULTIPLY_ADD'; f.name = "_game_ao_basescale"
+                        nt.links.new(g.outputs['Metallic'], f.inputs[0])
+                        f.inputs[1].default_value = -(1.0 - GAME_BASE_SCALE); f.inputs[2].default_value = 1.0
+                        nt.links.new(f.outputs[0], extra.inputs['Scale'])
                         sock = extra.outputs[0]
                     with _Inputs(g, values=GAME_PBR if kind == "PBR" else None,
                                  gains=RELIEF if kind == "Normal" else None):
