@@ -869,13 +869,15 @@ FLAP_OVERRIDES = {  # flaps: a flat grid in the flap's own plane, smaller cells 
 
 
 NOSE_OVERRIDES = {  # the nose: its three sections, a touch rougher, greebles off for now
-    "Nose Sections": 1, "Section 1 End": 21.08, "Section 2 End": 24.6, "Top Panel Height": 0.32,
+    # bottom: the constant-radius part, the body's rings carried on (3 rings, ending where the taper
+    # starts); then the rest up to the heat shield's hoop (x 29.84) split 2 : 1 along the surface:
+    # the tall ring, then a short band of square panels disappearing under the shield
+    "Nose Sections": 1, "Section 1 End": 21.93, "Section 2 End": 27.25, "Top Panel Height": 0.29,
     "Top Panel Offset": 0.25, "Roughness": 0.33,
     "Doubler Chance": 0, "Port Chance": 0, "Ladder Chance": 0, "Bay Group Chance": 0, "Dash Row Chance": 0,
     "Fleck Density": 0, "Spacers per Ring": 0, "Dense Ring Chance": 0, "Dense Bottom Rings": 0, "Ridged Ring": 0,
 }
-# The nose's bottom section is 2.5 rings: counted down from Section 1 End, so a weld closes it there
-# and the half ring sits at the joint with the body.
+# The nose's rings carry on the body's (a weld closes the bottom section at Section 1 End).
 NOSE_BASE = NOSE_OVERRIDES["Section 1 End"] - 3 * 1.83
 
 
