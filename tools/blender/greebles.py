@@ -16,7 +16,8 @@ sizes...) are copied from the Body material's steel node by setup(): change them
     sizes, with their bolt borders; dash ladders, bay-group and ring-row dashes and dots; the dense rings'
     dot fields, dashed verticals, tick rows and tall ticks; spacer fasteners. (Port Chance still takes
     its share of the panel picks, so the others land where they always did.)
-  * Spacer strips: every other ring, Spacers per Ring round it, at the shader's phase.
+  * Spacer strips: every other ring, Spacers per Ring round it, at the shader's phase, each across the
+    weld at the top of its ring (half in each ring).
   * The ridged ring (the third from the base): a raised band with Ridges per Bay close ribs on it
     (cuboids), and below it Wide Ridges per Bay rounded bars.
   * Heights are the shader's x Height Scale (2: the game reads relief flat; the bake's normal maps use 3).
@@ -221,10 +222,12 @@ def build_group():
     per = div(G["Stringers"], spr)
     phase = add(floor(mul(sd[2], per)), 0.5)
     onRing = M('FLOORED_MODULO', add(iRs, floor(mul(sd[2], 2.0))), 2.0)
-    isSp = AND(lt(onRing, 0.5), plain_ring(iRs), gt(G["Spacers per Ring"], 0.5))
+    # across the weld at the top of their ring, half in each ring (the one above must be plain too)
+    isSp = AND(lt(onRing, 0.5), plain_ring(iRs), plain_ring(add(iRs, 1.0)), lt(add(iRs, 1.0), NR),
+               gt(G["Spacers per Ring"], 0.5))
     tS = mul(G["Spacer Thickness"], hs)
     zcS, hS = raised(tS)
-    pS = xyz(mul(add(phase, mul(k, per)), bayW), ring_mid(iRs), zcS)
+    pS = xyz(mul(add(phase, mul(k, per)), bayW), add(ring_mid(iRs), mul(H, 0.5)), zcS)
     sS = xyz(G["Spacer Width"], mul(H, G["Spacer Length"]), hS)
     parts.append(instance(points(mul(NR, spr), pS), isSp, cube(2), sS))
 
@@ -312,7 +315,7 @@ def build_group():
     v = add(add(f["v"], mul(rand_pm(f["b"][0]), 0.2)), add(mul(hy2, -1.0), mul(j, div(mul(hy2, 2.0), sub(ny, 1.0)))))
     mark_set(mul(nCells, K), u, v, tD, sel, (rF, rF), stud())
 
-    # -- dash ladders: 1-2 columns of rungs beside an interior stringer of the panel, straddling its top weld --
+    # -- dash ladders: 1-2 columns of rungs beside an interior stringer of the panel --
     K = 32.0
     cell, sb = sub_index(K)
     f = cell_fields(cell)
@@ -321,12 +324,10 @@ def build_group():
     rung = madd(f["a"][2], 0.03, 0.09); half = madd(f["b"][1], 0.4, 0.3)
     ly = mul(add(kk, 0.5), rung)
     ks = add(floor(mul(f["a"][0], sub(G["Tile Bays"], 1.0))), 1.0)
-    # across the weld at the top of its ring: half in this ring, half in the next (which must be plain too)
-    sel = AND(f["isL"], lt(col, cols), lt(M('ABSOLUTE', ly), half), plain_ring(add(f["iR"], 1.0)),
-              lt(add(f["iR"], 1.0), NR))
+    sel = AND(f["isL"], lt(col, cols), lt(M('ABSOLUTE', ly), half))
     u = add(add(f["u"], mul(sub(ks, mul(G["Tile Bays"], 0.5)), bayW)),
             add(mul(rand_pm(f["a"][1]), 0.08), mul(sub(col, mul(sub(cols, 1.0), 0.5)), 0.14)))
-    v = add(add(add(f["v"], mul(H, 0.5)), mul(rand_pm(f["b"][0]), 0.2)), ly)
+    v = add(add(f["v"], mul(rand_pm(f["b"][0]), 0.2)), ly)
     mark_set(mul(nCells, K), u, v, 0.0, sel, (0.11, 0.036), cube(2))
 
     # -- dash/dot groups: in every bay of a panel (Bay Group Chance) or of a whole ring (Dash Row Chance) --
@@ -420,13 +421,14 @@ def build_group():
     cellsp, sb = sub_index(K)
     iRp = floor(div(cellsp, spr)); kp = M('FLOORED_MODULO', cellsp, spr)
     onp = M('FLOORED_MODULO', add(iRp, floor(mul(sd[2], 2.0))), 2.0)
-    selp = AND(lt(onp, 0.5), plain_ring(iRp), gt(G["Spacers per Ring"], 0.5))
+    selp = AND(lt(onp, 0.5), plain_ring(iRp), plain_ring(add(iRp, 1.0)), lt(add(iRp, 1.0), NR),
+               gt(G["Spacers per Ring"], 0.5))
     side = madd(M('FLOORED_MODULO', sb, 2.0), 2.0, -1.0); jj = floor(div(sb, 2.0))
     spy = mul(sub(jj, 19.5), 0.04)
     shx = mul(G["Spacer Width"], 0.5); shy = mul(mul(H, G["Spacer Length"]), 0.5)
     sel = AND(selp, lt(M('ABSOLUTE', spy), sub(shy, 0.02)))
     u = add(mul(add(phase, mul(kp, per)), bayW), mul(side, sub(shx, 0.018)))
-    mark_set(mul(mul(NR, spr), K), u, add(ring_mid(iRp), spy), tS, sel, (0.009, 0.009), stud())
+    mark_set(mul(mul(NR, spr), K), u, add(add(ring_mid(iRp), mul(H, 0.5)), spy), tS, sel, (0.009, 0.009), stud())
 
     join = N.new('GeometryNodeJoinGeometry')
     for p in reversed(parts):
