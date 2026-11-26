@@ -30,9 +30,10 @@ SIZES = {"Body": 4096, "Nose": 4096}          # raised from 2048 so the greebles
 GAME_PBR = {"Roughness": 0.42, "Roughness Streaks": 0.08}
 RELIEF_GAIN = 3.0
 GAME_BASE_SCALE = 0.6
+GAME_CAVITY_AO = 0.4             # ambient occlusion at the bottom of a groove: 1 - this
 RELIEF = {"Ring Groove Depth": RELIEF_GAIN, "Stringer Groove Depth": RELIEF_GAIN, "Weld Depth": RELIEF_GAIN,
           "Mark Relief": RELIEF_GAIN, "Plate Thickness": RELIEF_GAIN, "Spacer Thickness": RELIEF_GAIN,
-          "Ridge Height": RELIEF_GAIN, "Wide Ridge Height": RELIEF_GAIN, "Unevenness": 1.5}
+          "Ridge Height": RELIEF_GAIN, "Wide Ridge Height": RELIEF_GAIN, "Unevenness": 1.5, "Pillow": 2.0}
 SOURCES = {"Body": "Body shell", "Nose": "Nose shell", "FlapAftPort": "Flap aft", "FlapAftStarboard": "Flap aft",
            "FlapForwardPort": "Flap forward", "FlapForwardStarboard": "Flap forward"}
 
@@ -122,9 +123,12 @@ class _Inputs:
 
 
 def _pbr_socket(nt, g):
-    """(AO = 1, roughness, metallic) as a colour from the steel group's outputs."""
+    """(ambient occlusion, roughness, metallic) as a colour from the steel group's outputs: occlusion
+    from how deep in a groove the point is (the grooves are bump-only, so nothing else occludes them)."""
     c = nt.nodes.new('ShaderNodeCombineColor')
-    c.inputs[0].default_value = 1.0
+    ao = nt.nodes.new('ShaderNodeMath'); ao.operation = 'MULTIPLY_ADD'; ao.name = "_game_ao"
+    nt.links.new(g.outputs['Cavity'], ao.inputs[0]); ao.inputs[1].default_value = -GAME_CAVITY_AO; ao.inputs[2].default_value = 1.0
+    nt.links.new(ao.outputs[0], c.inputs[0])
     nt.links.new(g.outputs['Roughness'], c.inputs[1])
     nt.links.new(g.outputs['Metallic'], c.inputs[2])
     return c
@@ -171,6 +175,8 @@ def bake(sets=STEEL_SETS, samples=8):
                         _bake(obj, mat, img, how, sock)
                     if extra is not None:
                         nt.nodes.remove(extra)
+                        for n in [n for n in nt.nodes if n.name.startswith("_game_ao")]:
+                            nt.nodes.remove(n)
                     path = os.path.join(textures, f"{STEM}_{set_name}_{kind}.png")
                     img.filepath_raw = path; img.file_format = 'PNG'; img.save()
                     bpy.data.images.remove(img)

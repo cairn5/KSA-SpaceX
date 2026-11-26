@@ -77,7 +77,7 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Grid", "Stringer Groove Depth", F, 0.0015, 0, 0.1, "Deepest stringer indentation (m)"),
     ("Grid", "Groove Variation", F, 0.7, 0, 1, "How much grid lines differ from each other (0 = all equal)"),
     ("Grid", "Groove Along Variation", F, 0.6, 0, 1, "How much a line fades in and out along its length"),
-    ("Grid", "Pillow", F, 0.0, 0, 0.1, "Optional bulge of each panel between grid lines (m)"),
+    ("Grid", "Pillow", F, 0.003, 0, 0.1, "Oil-canning: each panel bulges out or dishes in, and leans a little, by up to this (m)"),
     ("Spot Welds", "Weld Pitch", F, 0.05, 0.005, 1, "Spacing of spot welds down a stringer (m)"),
     ("Spot Welds", "Weld Radius", F, 0.006, 0.001, 0.05, "(m)"),
     ("Spot Welds", "Weld Depth", F, 0.00015, 0, 0.005, "Dimple depth (m); keep faint"),
@@ -144,7 +144,8 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Surface", "Mark Roughness", F, 0.55, 0, 1, ""),
 ]
 OUTPUTS = [("Base Color", C), ("Metallic", F), ("Roughness", F), ("Specular", F), ("Height", F),
-           ("Dirt", F), ("Ring Grime", F), ("Streaks", F), ("Marks", F), ("Variant", F), ("Panel Random", F)]
+           ("Dirt", F), ("Ring Grime", F), ("Streaks", F), ("Marks", F), ("Variant", F), ("Panel Random", F),
+           ("Cavity", F)]
 STREAK_CELLS_PER_RING = 4  # streak sources down a stringer: one possible source per quarter ring
 STREAK_REACH = 4  # source cells above a point that can stain it (4 x 0.46 m = 1.8 m)
 RIDGED_RING = 2  # the ridged ring is always the third ring up from the base (0 = bottom ring)
@@ -346,7 +347,16 @@ def build_group():
     pan = white(xyz(iS, iR, 3.0), "panel random").outputs['Value']
     # sin^2 meets the grid line flat, so pillowing adds no crease
     pil = mul(sq(M('SINE', mul(M('FRACT', s), math.pi))), sq(M('SINE', mul(M('FRACT', r), math.pi))))
-    pillow = lbl(mul(pil, mul(G("Pillow"), madd(pan, 1.0, 0.5))), "pillow")
+    # oil-canning: every sheet between the grid lines bulges out or dishes in, and leans a little across
+    # and along, its own way, so neighbouring panels catch the light differently. All of it fades to
+    # nothing at the grid lines (sin and sin^2 shapes), so it never creases there.
+    pan2 = white(xyz(iS, iR, 5.0), "panel random 2").outputs['Value']
+    pan3 = white(xyz(iS, iR, 6.0), "panel random 3").outputs['Value']
+    fs, fr = M('FRACT', s), M('FRACT', r)
+    tiltS = mul(mul(M('SINE', mul(fs, 2 * math.pi)), sq(M('SINE', mul(fr, math.pi)))), rand_pm(pan2))
+    tiltR = mul(mul(sq(M('SINE', mul(fs, math.pi))), M('SINE', mul(fr, 2 * math.pi))), rand_pm(pan3))
+    oil = add(mul(pil, rand_pm(pan)), add(mul(tiltS, 0.6), mul(tiltR, 0.4)))
+    pillow = lbl(mul(oil, G("Pillow")), "oil-canning")
 
     # ---------------- spot welds ----------------
     sec["cur"] = "Spot welds down the stringers"
@@ -628,6 +638,9 @@ def build_group():
     # ---------------- combine ----------------
     sec["cur"] = "Combine height + dirt"
     height = lbl(sub(add(add(unev, pillow), greebleH), add(groove, welds)), "HEIGHT m")
+    # how deep in a groove this is, 0..1 (the game bakes it into ambient occlusion: bump-only grooves
+    # cast no occlusion of their own)
+    cavity = lbl(mn(div(groove, mx(mx(G("Ring Groove Depth"), G("Stringer Groove Depth")), 1e-6)), 1.0), "cavity")
     blotch = smooth(noise(P, 7.0, 3.0, 0.6, "dirt breakup"), 0.3, 0.7, 0.35, 1.0)
     dirt = lbl(mn(mul(mx(mul(gS, G("Groove Dirt")), greebleDirt), blotch), 1.0), "DIRT")
     streaky = smooth(noise(vmul(P, (45.0, 45.0, 1.5)), 1.0, 4.0, 0.5, "streak breakup"), 0.3, 0.7, 0.55, 1.0)
@@ -695,7 +708,7 @@ def build_group():
 
     out = new('NodeGroupOutput')
     for name, sock in [("Base Color", col), ("Metallic", metal), ("Roughness", roughF), ("Specular", spec),
-                       ("Height", height), ("Dirt", dirt), ("Ring Grime", grime), ("Streaks", streaks),
+                       ("Height", height), ("Cavity", cavity), ("Dirt", dirt), ("Ring Grime", grime), ("Streaks", streaks),
                        ("Marks", marks), ("Variant", variant), ("Panel Random", pan)]:
         L.new(sock, out.inputs[name])
 
@@ -868,7 +881,7 @@ FLAP_OVERRIDES = {  # flaps: a flat grid in the flap's own plane, smaller cells 
     # than wide, wandering grid lines and noticeably wavy sheets; no barrel features or greebles
     "Planar": 1, "Bay Width": 0.25, "Ring Height": 0.55, "Grid Warp": 0.03, "Grid Warp Scale": 0.8,
     "Ring Groove Width": 0.05, "Stringer Groove Width": 0.04,
-    "Unevenness": 0.03, "Unevenness Scale": 0.6, "Pillow": 0.0015,
+    "Unevenness": 0.03, "Unevenness Scale": 0.6, "Pillow": 0.004,
     "Ridged Ring": 0, "Dense Bottom Rings": 0, "Dense Ring Chance": 0, "Spacers per Ring": 0,
     "Weld Line": 0.15, "Ring Grime": 0.15, "Groove Dirt": 0.05, "Ring Streak Chance": 0.05, "Streak Chance": 0.03,
     "Dash Row Chance": 0, "Weld Heat Tint": 0,
