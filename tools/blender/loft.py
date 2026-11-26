@@ -37,6 +37,7 @@ SHROUDS = {  # flap: settings of its shroud loft
                          radius=0.45, end=0.35, u0=0.963, width=0.016, pitch=0.018, v_length=17.8),
 }
 PROFILES = 5
+CUT_INSET = 0.5                   # the cut stops this far short of the fin root's ends: closed shroud ends
 HULL = ("Body shell", "Nose shell")
 
 
@@ -57,6 +58,8 @@ def build_group():
                                # cut away: faces within Cut Radius of the Cut Object (the fin) and on its lee side
                                ("Cut", 'NodeSocketBool', False), ("Cut Object", 'NodeSocketObject', None),
                                ("Cut Radius", 'NodeSocketFloat', 0.08), ("Lee Offset", 'NodeSocketFloat', 0.0),
+                               # only along this stretch of the fin (its local X): the shroud's ends stay closed
+                               ("Cut Start", 'NodeSocketFloat', -1000.0), ("Cut End", 'NodeSocketFloat', 1000.0),
                                # tiles instead of the surface: small hex tiles laid over it
                                ("Tiles", 'NodeSocketBool', False), ("Tile Material", 'NodeSocketMaterial', None),
                                ("Tile Radius", 'NodeSocketFloat', 0.05), ("Tile Thickness", 'NodeSocketFloat', 0.035),
@@ -171,7 +174,9 @@ def build_group():
         L.new(sep.outputs[2], lee.inputs['A']); L.new(G["Lee Offset"], lee.inputs['B'])
         o = N.new('FunctionNodeBooleanMath'); o.operation = 'OR'; L.new(near.outputs[0], o.inputs[0]); L.new(lee.outputs[0], o.inputs[1])
         a = N.new('FunctionNodeBooleanMath'); a.operation = 'AND'; L.new(G["Cut"], a.inputs[0]); L.new(o.outputs[0], a.inputs[1])
-        return a.outputs[0]
+        span = math_('MULTIPLY', math_('GREATER_THAN', sep.outputs[0], G["Cut Start"]), math_('LESS_THAN', sep.outputs[0], G["Cut End"]))
+        a2 = N.new('FunctionNodeBooleanMath'); a2.operation = 'AND'; L.new(a.outputs[0], a2.inputs[0]); L.new(span, a2.inputs[1])
+        return a2.outputs[0]
 
     shell = N.new('GeometryNodeDeleteGeometry'); shell.domain = 'FACE'
     L.new(st.outputs[0], shell.inputs['Geometry']); L.new(cut_at(N.new('GeometryNodeInputPosition').outputs[0]), shell.inputs['Selection'])
@@ -389,6 +394,9 @@ def setup_shrouds(keep_profiles=True):
             length = float(root[:, 0].max() - root[:, 0].min())
         else:
             _, length = _make_profiles(flap, cfg, coll, bvh)
+        co = np.array([v.co[:] for v in flap.data.vertices])
+        root_x = co[np.abs(co[:, 1]) < 0.35][:, 0]
+        cut_start, cut_end = float(root_x.min()) + CUT_INSET, float(root_x.max()) - CUT_INSET
         root_obj = bpy.data.objects[cfg["root"]]
         o = bpy.data.objects.get(cfg["name"])
         if o is None:
@@ -402,6 +410,7 @@ def setup_shrouds(keep_profiles=True):
         vals = {"Profiles": coll, "Material": bpy.data.materials[cfg["material"]], "U Start": cfg["u0"],
                 "U Width": cfg["width"], "Loft Length": length, "V Length": cfg["v_length"],
                 "Cut": True, "Cut Object": flap, "Cut Radius": 0.08, "Lee Offset": 0.0,
+                "Cut Start": cut_start, "Cut End": cut_end,
                 "Tile Material": bpy.data.materials.get("KSAStarship_HeatTile")}
         for it in ng.interface.items_tree:
             if getattr(it, 'in_out', '') == 'INPUT' and it.socket_type != 'NodeSocketGeometry':

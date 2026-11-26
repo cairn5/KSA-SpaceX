@@ -170,7 +170,9 @@ def compile_layout():
         root_of[root["ksa_part"]] = root
         to_part = unit(root.matrix_world).inverted()
         made = {}
-        for o in root.users_collection[0].all_objects:
+        # a snapshot: the loop links new objects into other collections, which can invalidate a live
+        # all_objects iterator (it crashed Blender once the lofts were added)
+        for o in list(root.users_collection[0].all_objects):
             if o is root or o.get("ksa_copy") or o.get("ksa_join") or o.type not in ('MESH', 'EMPTY') or "ksa_flap" in o:
                 continue
             world = to_part @ o.matrix_world
