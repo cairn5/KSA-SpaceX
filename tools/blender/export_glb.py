@@ -108,7 +108,8 @@ def compile_layout():
             uv_map.active_render = True
         return mesh
 
-    # Objects with ksa_join = "<object name>" (the trunking) aren't subparts of their own: they're
+    # Objects with ksa_join = "<object name>" (the trunking; the flap shrouds into the heat shield's baked
+    # shell, whose texture they wear) aren't subparts of their own: they're
     # joined into that object's mesh (same frame, materials matched by name), so the body's subpart
     # carries them.
     joins = {}
@@ -116,8 +117,8 @@ def compile_layout():
         if o.get("ksa_join"):
             joins.setdefault(o["ksa_join"], []).append(o)
 
-    def bake_joined(obj):
-        mesh = bake(obj)
+    def bake_joined(obj, mesh=None):
+        mesh = bake(obj) if mesh is None else mesh
         for extra in joins.get(obj.name, []):
             em = bake(extra)
             em.transform(obj.matrix_world.inverted() @ extra.matrix_world)
@@ -197,7 +198,8 @@ def compile_layout():
     for key, part in (("Body", "Body"), ("Nose", "Nose"), ("Flap aft", "FlapAft"), ("Flap forward", "FlapForward")):
         baked_shell = bpy.data.objects.get(f"Heat shield bake ({part})")
         if baked_shell is not None:
-            shield[key] = baked_shell.data.copy()          # Body/Nose: ship frame; flaps: the flap's own frame
+            # Body/Nose: ship frame; flaps: the flap's own frame. The flap shrouds join their part's shell
+            shield[key] = bake_joined(baked_shell, baked_shell.data.copy())
 
     def shield_subpart(sid, mesh, pc):
         atlas_obj = subpart(sid, lambda: mesh)

@@ -912,7 +912,7 @@ NOSE_OVERRIDES = {  # the nose: its three sections, a touch rougher, greebles of
     "Middle Panel Bays": 4, "Top Panel Bays": 4, "Top Panel Height": 1.3, "Top Panel Offset": 0.25,
     "Roughness": 0.33, "Groove Dirt": 0.35, "Weld Line": 0.5,     # seams read as dark lines, as in the photo
     # the barrel's oil-canning (BODY_OVERRIDES) on the nose too; above the rings one sheet per panel
-    "Nose Panel Pillow": 0.012, "Oil-can Rows": 3, "Pillow": 0.004, "Unevenness": 0.025, "Unevenness Scale": 0.45, "Panel Roughness Random": 0.04,
+    "Nose Panel Pillow": 0.024, "Oil-can Rows": 3, "Pillow": 0.006, "Unevenness": 0.025, "Unevenness Scale": 0.45, "Panel Roughness Random": 0.04,
     "Doubler Chance": 0, "Port Chance": 0, "Ladder Chance": 0, "Bay Group Chance": 0, "Dash Row Chance": 0,
     "Fleck Density": 0, "Spacers per Ring": 0, "Dense Ring Chance": 0, "Dense Bottom Rings": 0, "Ridged Ring": 0,
 }

@@ -31,9 +31,9 @@ from mathutils.bvhtree import BVHTree
 GROUP = "KSA Loft"
 EDIT_COLL = "Loft profiles (edit me)"
 SHROUDS = {  # flap: settings of its shroud loft
-    "Flap aft": dict(name="Flap shroud aft", root="Body", join="Body shell", material="KSAStarship_Body",
+    "Flap aft": dict(name="Flap shroud aft", root="Body", join="Body shell", material="KSAStarship_Body", shield="Body",
                      radius=0.6, end=0.35, u0=0.845, width=0.016, pitch=0.018, v_length=33.0),
-    "Flap forward": dict(name="Flap shroud forward", root="Nose", join="Nose shell", material="KSAStarship_Nose",
+    "Flap forward": dict(name="Flap shroud forward", root="Nose", join="Nose shell", material="KSAStarship_Nose", shield="Nose",
                          radius=0.45, end=0.35, u0=0.963, width=0.016, pitch=0.018, v_length=17.8),
 }
 PROFILES = 5
@@ -70,7 +70,16 @@ def build_group():
                                ("Tile Radius", 'NodeSocketFloat', 0.05), ("Tile Thickness", 'NodeSocketFloat', 0.035),
                                ("Tile Gap", 'NodeSocketFloat', 0.002), ("Coating", 'NodeSocketFloat', 0.004),
                                # the black under-seal the tiles sit on (with the tiles only)
-                               ("Coating Material", 'NodeSocketMaterial', None)):
+                               ("Coating Material", 'NodeSocketMaterial', None),
+                               # the game's cheat: the surface wears the hull heat shield's baked texture,
+                               # UVs from the UV Object (its bake shell) at the nearest point, lifted to
+                               # its tile tops, so the hull's tiles carry straight on with no seam
+                               ("Hull UVs", 'NodeSocketBool', False), ("UV Object", 'NodeSocketObject', None),
+                               ("Lift", 'NodeSocketFloat', 0.039),
+                               # with Hull UVs: the starboard copy made here (Z -> -Z: the ship's centre plane
+                               # in the Body and Nose frames), so it takes its own side's UVs; the object's
+                               # Mirror modifier is then off
+                               ("Mirror Z", 'NodeSocketBool', False)):
         s = I.new_socket(name, in_out='INPUT', socket_type=typ)
         if default is not None:
             s.default_value = default
@@ -168,7 +177,7 @@ def build_group():
     oi = N.new('GeometryNodeObjectInfo'); oi.transform_space = 'RELATIVE'; L.new(G["Cut Object"], oi.inputs['Object'])
     inv = N.new('FunctionNodeInvertMatrix'); L.new(oi.outputs['Transform'], inv.inputs['Matrix'])
 
-    def cut_at(p):
+    def cut_at(p, parts=False):
         """Whether point p (this object's space) is cut away: within Cut Radius of the fin, or on its lee
         side (the fin's local Z above Lee Offset)."""
         prox = N.new('GeometryNodeProximity'); prox.target_element = 'FACES'
@@ -198,22 +207,32 @@ def build_group():
         over = N.new('FunctionNodeBooleanMath'); over.operation = 'AND'; L.new(lee.outputs[0], over.inputs[0]); L.new(ray.outputs['Is Hit'], over.inputs[1])
         o = N.new('FunctionNodeBooleanMath'); o.operation = 'OR'; L.new(near_span.outputs[0], o.inputs[0]); L.new(over.outputs[0], o.inputs[1])
         a = N.new('FunctionNodeBooleanMath'); a.operation = 'AND'; L.new(G["Cut"], a.inputs[0]); L.new(o.outputs[0], a.inputs[1])
+        if parts:
+            def gate(x):
+                g_ = N.new('FunctionNodeBooleanMath'); g_.operation = 'AND'; L.new(G["Cut"], g_.inputs[0]); L.new(x, g_.inputs[1])
+                return g_.outputs[0]
+            return gate(near_span.outputs[0]), gate(over.outputs[0]), prox.outputs['Position']
         return a.outputs[0]
 
     bo = N.new('GeometryNodeObjectInfo'); bo.transform_space = 'RELATIVE'; L.new(G["Body Object"], bo.inputs['Object'])
 
     def nearest_body(p):
-        """The body's nearest surface to p: (inside more than Body Depth?, that point, its normal).
+        """The body's outer skin over p, along the line out from the hull's axis (this object's X: the
+        Body and Nose frames): (more than Body Depth inside it?, the skin point, the outward direction).
+        A ray from well outside, in towards the axis through p, meets the outer skin first: p is inside by
+        how far that hit is beyond it. Rays rather than the nearest surface: the aft skirt has an inner
+        wall and the aft dome inside it, which a nearest-surface test or a ray out from p meet first.
         No Body Object: never inside."""
-        sn = N.new('GeometryNodeSampleNearestSurface'); sn.data_type = 'FLOAT_VECTOR'
-        L.new(bo.outputs['Geometry'], sn.inputs['Mesh']); L.new(p, sn.inputs['Sample Position'])
-        L.new(N.new('GeometryNodeInputPosition').outputs[0], sn.inputs['Value'])
-        sn2 = N.new('GeometryNodeSampleNearestSurface'); sn2.data_type = 'FLOAT_VECTOR'
-        L.new(bo.outputs['Geometry'], sn2.inputs['Mesh']); L.new(p, sn2.inputs['Sample Position'])
-        L.new(N.new('GeometryNodeInputNormal').outputs[0], sn2.inputs['Value'])
-        d = N.new('ShaderNodeVectorMath'); d.operation = 'DOT_PRODUCT'
-        L.new(vmath('SUBTRACT', sn.outputs['Value'], p), d.inputs[0]); L.new(sn2.outputs['Value'], d.inputs[1])
-        return math_('GREATER_THAN', d.outputs['Value'], G["Body Depth"]), sn.outputs['Value'], sn2.outputs['Value']
+        far = 30.0
+        sp_ = N.new('ShaderNodeSeparateXYZ'); L.new(p, sp_.inputs[0])
+        rad = N.new('ShaderNodeCombineXYZ'); L.new(sp_.outputs[1], rad.inputs[1]); L.new(sp_.outputs[2], rad.inputs[2])
+        out_d = vmath('NORMALIZE', rad.outputs[0])
+        ray = N.new('GeometryNodeRaycast'); L.new(bo.outputs['Geometry'], ray.inputs['Target Geometry'])
+        L.new(vmath('ADD', p, vmath('SCALE', out_d, scale=far)), ray.inputs['Source Position'])
+        L.new(vmath('SCALE', out_d, scale=-1.0), ray.inputs['Ray Direction']); ray.inputs['Ray Length'].default_value = 2 * far
+        depth = math_('SUBTRACT', far, ray.outputs['Hit Distance'])          # > 0: the skin is beyond p
+        deep = math_('MULTIPLY', ray.outputs['Is Hit'], math_('GREATER_THAN', depth, G["Body Depth"]))
+        return deep, ray.outputs['Hit Position'], out_d
 
     # the body's ends (along X): nothing past them either (the aft shroud would run past the skirt)
     bst = N.new('GeometryNodeAttributeStatistic'); bst.data_type = 'FLOAT'; bst.domain = 'POINT'
@@ -235,14 +254,25 @@ def build_group():
     # stick out up to half its size), or if all its corners are inside the body (the edge that meets the
     # hull stays, so there's no gap at the join)
     pos = N.new('GeometryNodeInputPosition').outputs[0]
+    near_c, over_c, fin_p = cut_at(pos, parts=True)
     fod = N.new('GeometryNodeFieldOnDomain'); fod.data_type = 'FLOAT'; fod.domain = 'POINT'
-    L.new(cut_at(pos), fod.inputs[0])
+    L.new(over_c, fod.inputs[0])
+    fnr = N.new('GeometryNodeFieldOnDomain'); fnr.data_type = 'FLOAT'; fnr.domain = 'POINT'
+    L.new(near_c, fnr.inputs[0])
     fin = N.new('GeometryNodeFieldOnDomain'); fin.data_type = 'FLOAT'; fin.domain = 'POINT'
     # (inside the hull only: what's past the body's ends is flattened onto them below, the end cap with it)
     L.new(math_('MULTIPLY', nearest_body(pos)[0], math_('SUBTRACT', 1.0, past_ends(pos))), fin.inputs[0])
-    gone = math_('MAXIMUM', math_('GREATER_THAN', fod.outputs[0], 0.001), math_('GREATER_THAN', fin.outputs[0], 0.999))
+    gone = math_('MAXIMUM', math_('GREATER_THAN', fod.outputs[0], 0.001),
+                 math_('MAXIMUM', math_('GREATER_THAN', fin.outputs[0], 0.999), math_('GREATER_THAN', fnr.outputs[0], 0.999)))
     dshell = N.new('GeometryNodeDeleteGeometry'); dshell.domain = 'FACE'
     L.new(st.outputs[0], dshell.inputs['Geometry']); L.new(math_('GREATER_THAN', gone, 0.5), dshell.inputs['Selection'])
+    # what's left inside the fin's clearance: out to it (a smooth edge along the fin, not whole faces' steps)
+    pos2 = N.new('GeometryNodeInputPosition').outputs[0]
+    nc2, _, fp2 = cut_at(pos2, parts=True)
+    away = vmath('SUBTRACT', pos2, fp2)
+    clr = N.new('GeometryNodeSetPosition'); L.new(dshell.outputs[0], clr.inputs['Geometry']); L.new(nc2, clr.inputs['Selection'])
+    L.new(vmath('ADD', fp2, vmath('SCALE', vmath('NORMALIZE', away), scale=G["Cut Radius"])), clr.inputs['Position'])
+    dshell = clr
     # what's left still inside (the faces that cross the hull, the end caps): onto the hull, 1 mm out
     ins, near_p, near_n = nearest_body(N.new('GeometryNodeInputPosition').outputs[0])
     shell = N.new('GeometryNodeSetPosition'); L.new(dshell.outputs[0], shell.inputs['Geometry'])
@@ -358,7 +388,11 @@ def build_group():
     tile = store(tile, "tile_edge", edge)
     lc = N.new('ShaderNodeCombineXYZ'); L.new(math_('DIVIDE', cp.outputs[0], at), lc.inputs[0]); L.new(math_('DIVIDE', cp.outputs[1], at), lc.inputs[1])
     tile = store(tile, "tile_local", lc.outputs[0], 'FLOAT_VECTOR')
-    sub = N.new('GeometryNodeSubdivideMesh'); L.new(tile, sub.inputs['Mesh']); sub.inputs['Level'].default_value = 1
+    # the lattice's hexes have corners along V (rows 1.5 radii apart, columns sqrt 3 radii): the
+    # cylinder's are along X, so turn it a quarter (its attributes, stored above, go with its points)
+    rot = N.new('GeometryNodeTransform'); L.new(tile, rot.inputs['Geometry'])
+    rot.inputs['Rotation'].default_value = (0.0, 0.0, math.pi / 2)
+    sub = N.new('GeometryNodeSubdivideMesh'); L.new(rot.outputs[0], sub.inputs['Mesh']); sub.inputs['Level'].default_value = 1
     tri = N.new('GeometryNodeTriangulate'); L.new(sub.outputs[0], tri.inputs['Mesh'])
     inst = N.new('GeometryNodeInstanceOnPoints'); L.new(dk.outputs[0], inst.inputs['Points']); L.new(tri.outputs[0], inst.inputs['Instance'])
     shrink = math_('SUBTRACT', 1.0, math_('DIVIDE', G["Tile Gap"], w))
@@ -383,8 +417,39 @@ def build_group():
     L.new(vmath('SCALE', N.new('GeometryNodeInputNormal').outputs[0], scale=G["Coating"]), csp.inputs['Offset'])
     csm = N.new('GeometryNodeSetMaterial'); L.new(csp.outputs[0], csm.inputs['Geometry']); L.new(G["Coating Material"], csm.inputs['Material'])
     tj = N.new('GeometryNodeJoinGeometry'); L.new(tsm.outputs[0], tj.inputs[0]); L.new(csm.outputs[0], tj.inputs[0])
+    # Hull UVs: the bake shell's UVs at the nearest point of it, then up to its tile tops
+    uo = N.new('GeometryNodeObjectInfo'); uo.transform_space = 'RELATIVE'; L.new(G["UV Object"], uo.inputs['Object'])
+    huv = N.new('GeometryNodeInputNamedAttribute'); huv.data_type = 'FLOAT_VECTOR'; huv.inputs['Name'].default_value = "UVMap"
+    snu = N.new('GeometryNodeSampleNearestSurface'); snu.data_type = 'FLOAT_VECTOR'
+    L.new(uo.outputs['Geometry'], snu.inputs['Mesh']); L.new(huv.outputs[0], snu.inputs['Value'])
+    L.new(N.new('GeometryNodeInputPosition').outputs[0], snu.inputs['Sample Position'])
+    suv = N.new('GeometryNodeStoreNamedAttribute'); suv.data_type = 'FLOAT2'; suv.domain = 'CORNER'
+    mz = N.new('GeometryNodeTransform'); L.new(shell.outputs[0], mz.inputs['Geometry']); mz.inputs['Scale'].default_value = (1.0, 1.0, -1.0)
+    mzf = N.new('GeometryNodeFlipFaces'); L.new(mz.outputs[0], mzf.inputs['Mesh'])
+    mzj = N.new('GeometryNodeJoinGeometry'); L.new(shell.outputs[0], mzj.inputs[0]); L.new(mzf.outputs[0], mzj.inputs[0])
+    mzs = N.new('GeometryNodeSwitch'); mzs.input_type = 'GEOMETRY'
+    L.new(G["Mirror Z"], mzs.inputs['Switch']); L.new(shell.outputs[0], mzs.inputs['False']); L.new(mzj.outputs[0], mzs.inputs['True'])
+    suv.inputs['Name'].default_value = "UVMap"; L.new(mzs.outputs[0], suv.inputs['Geometry']); L.new(snu.outputs['Value'], suv.inputs['Value'])
+    lsp = N.new('GeometryNodeSetPosition'); L.new(suv.outputs[0], lsp.inputs['Geometry'])
+    # along the shell's own normal at that point (the shroud's own turns sideways at its edges and caps):
+    # at the join the shroud lands exactly on the shell's tile tops
+    snn = N.new('GeometryNodeSampleNearestSurface'); snn.data_type = 'FLOAT_VECTOR'
+    L.new(uo.outputs['Geometry'], snn.inputs['Mesh']); L.new(N.new('GeometryNodeInputNormal').outputs[0], snn.inputs['Value'])
+    L.new(N.new('GeometryNodeInputPosition').outputs[0], snn.inputs['Sample Position'])
+    # by the shell's own height above the hull there (its tile tops where it's tiled, flush in its margins),
+    # no more than Lift
+    snp = N.new('GeometryNodeSampleNearestSurface'); snp.data_type = 'FLOAT_VECTOR'
+    L.new(uo.outputs['Geometry'], snp.inputs['Mesh']); L.new(N.new('GeometryNodeInputPosition').outputs[0], snp.inputs['Value'])
+    L.new(N.new('GeometryNodeInputPosition').outputs[0], snp.inputs['Sample Position'])
+    _, hull_p, hull_n = nearest_body(N.new('GeometryNodeInputPosition').outputs[0])
+    hdot = N.new('ShaderNodeVectorMath'); hdot.operation = 'DOT_PRODUCT'
+    L.new(vmath('SUBTRACT', snp.outputs['Value'], hull_p), hdot.inputs[0]); L.new(vmath('NORMALIZE', hull_n), hdot.inputs[1])
+    local_lift = math_('MINIMUM', math_('MAXIMUM', hdot.outputs['Value'], 0.0), G["Lift"])
+    L.new(vmath('SCALE', vmath('NORMALIZE', snn.outputs['Value']), scale=local_lift), lsp.inputs['Offset'])
+    hsw = N.new('GeometryNodeSwitch'); hsw.input_type = 'GEOMETRY'
+    L.new(G["Hull UVs"], hsw.inputs['Switch']); L.new(shell.outputs[0], hsw.inputs['False']); L.new(lsp.outputs[0], hsw.inputs['True'])
     out_sw = N.new('GeometryNodeSwitch'); out_sw.input_type = 'GEOMETRY'
-    L.new(G["Tiles"], out_sw.inputs['Switch']); L.new(shell.outputs[0], out_sw.inputs['False']); L.new(tj.outputs[0], out_sw.inputs['True'])
+    L.new(G["Tiles"], out_sw.inputs['Switch']); L.new(hsw.outputs[0], out_sw.inputs['False']); L.new(tj.outputs[0], out_sw.inputs['True'])
     L.new(out_sw.outputs[0], go.inputs[0])
     for n_, node in enumerate(N):
         node.location = ((n_ % 10) * 200, -(n_ // 10) * 220)
@@ -556,23 +621,33 @@ def setup_shrouds(keep_profiles=True):
             root_obj.users_collection[0].objects.link(o)
         o.parent = root_obj
         o.matrix_parent_inverse.identity(); o.matrix_basis.identity()
-        o["ksa_join"] = cfg["join"]
+        # the game: the shroud wears the hull heat shield's baked texture (Hull UVs), so it goes into that
+        # part's heat shield mesh; without its bake shell it falls back to the steel strip in the hull's set
+        shield = bpy.data.objects.get(f"Heat shield bake ({cfg['shield']})")
+        o["ksa_join"] = shield.name if shield else cfg["join"]
         mod = next((m for m in o.modifiers if m.type == 'NODES' and m.node_group is ng), None) or o.modifiers.new("KSA Loft", 'NODES')
         mod.node_group = ng
-        vals = {"Profiles": coll, "Material": bpy.data.materials[cfg["material"]], "U Start": cfg["u0"],
+        vals = {"Profiles": coll, "U Start": cfg["u0"],
                 "U Width": cfg["width"], "Loft Length": length, "V Length": cfg["v_length"],
                 "Cut": True, "Cut Object": flap, "Cut Radius": 0.08, "Lee Offset": 0.0,
                 "Cut Start": cut_start, "Cut End": cut_end, "Root Y": root_y,
                 "Body Object": bpy.data.objects[cfg["join"]], "Body Depth": 0.005,
                 "Coating Material": bpy.data.materials.get("KSAStarship_TileCoating"),
                 "Tile Material": bpy.data.materials.get("KSAStarship_HeatTile")}
+        svals = dict(vals, Material=bpy.data.materials[f"KSAStarship_HeatShield{cfg['shield']}"] if shield else bpy.data.materials[cfg["material"]])
+        if shield:
+            svals.update({"Hull UVs": True, "UV Object": shield, "Mirror Z": True})
         for it in ng.interface.items_tree:
             if getattr(it, 'in_out', '') == 'INPUT' and it.socket_type != 'NodeSocketGeometry':
                 target = getattr(mod.properties.inputs, it.identifier)
+                if it.name in svals:
+                    target.value = svals[it.name]
+                    continue
                 target.value = vals.get(it.name, getattr(it, "default_value", None)) if (it.name in vals or hasattr(it, "default_value")) else target.value
         mir = next((m for m in o.modifiers if m.type == 'MIRROR'), None) or o.modifiers.new("Mirror (starboard)", 'MIRROR')
         mir.use_axis = (False, False, True); mir.mirror_object = body; mir.use_mirror_merge = False
         mir.offset_u = cfg["pitch"]
+        mir.show_viewport = mir.show_render = not shield      # with Hull UVs the group mirrors it
         o.modifiers.move(o.modifiers.find(mir.name), len(o.modifiers) - 1)
         out.append(o.name)
         # its tiles: the same loft in tile mode, on an object of its own outside the exported parts
@@ -588,7 +663,9 @@ def setup_shrouds(keep_profiles=True):
         t.matrix_parent_inverse.identity(); t.matrix_basis.identity()
         tm = next((m for m in t.modifiers if m.type == 'NODES' and m.node_group is ng), None) or t.modifiers.new("KSA Loft", 'NODES')
         tm.node_group = ng
-        tvals = dict(vals, Tiles=True)
+        tvals = dict(vals, Tiles=True, Material=bpy.data.materials[cfg["material"]])
+        # with the hull's texture on the shroud the tiles are only a reference: hidden
+        t.hide_set(bool(shield)); t.hide_render = bool(shield)
         for it in ng.interface.items_tree:
             if getattr(it, 'in_out', '') == 'INPUT' and it.socket_type != 'NodeSocketGeometry':
                 target = getattr(tm.properties.inputs, it.identifier)
