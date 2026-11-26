@@ -80,10 +80,23 @@ def _copy(obj, mat):
     return copy
 
 
-def _image(name, size, colourspace):
-    img = bpy.data.images.new(name, size, size, alpha=False, float_buffer=False)
+def _image(name, size, colourspace, float_buffer=False):
+    img = bpy.data.images.new(name, size, size, alpha=False, float_buffer=float_buffer)
     img.colorspace_settings.name = colourspace
     return img
+
+
+def _dither_to_bytes(img, size):
+    """A float image as an 8-bit one, with triangular dither of one step: no flat steps on gentle slopes."""
+    px = np.empty(size * size * 4, np.float32); img.pixels.foreach_get(px)
+    px = px.reshape(-1, 4)
+    rng = np.random.default_rng(1)
+    noise = (rng.random((px.shape[0], 3), np.float32) - rng.random((px.shape[0], 3), np.float32)) / 255.0
+    px[:, :3] = np.clip(px[:, :3] + noise, 0.0, 1.0)
+    out = _image(img.name + "_8bit", size, img.colorspace_settings.name)
+    out.pixels.foreach_set(px.ravel())
+    bpy.data.images.remove(img)
+    return out
 
 
 def _bake(obj, mat, img, kind, socket=None):
@@ -100,7 +113,8 @@ def _bake(obj, mat, img, kind, socket=None):
     for n in nt.nodes:
         n.select = False
     target.select = True; nt.nodes.active = target
-    bpy.ops.object.select_all(action='DESELECT')
+    for o_ in bpy.context.view_layer.objects:      # (the operator needs Object mode and a viewport)
+        o_.select_set(False)
     obj.select_set(True); bpy.context.view_layer.objects.active = obj
     sc = bpy.context.scene
     sc.render.bake.margin = 16
@@ -189,7 +203,8 @@ def _greeble_ao(obj, size, occluders):
     for n in nt.nodes:
         n.select = False
     target.select = True; nt.nodes.active = target
-    bpy.ops.object.select_all(action='DESELECT')
+    for o_ in bpy.context.view_layer.objects:      # (the operator needs Object mode and a viewport)
+        o_.select_set(False)
     obj.select_set(True); bpy.context.view_layer.objects.active = obj
     try:
         bpy.ops.object.bake(type='AO')
@@ -204,6 +219,10 @@ def _greeble_ao(obj, size, occluders):
 
 
 def bake(sets=STEEL_SETS, samples=8):
+    # the .blend may have been saved mid-edit (a profile in Edit mode): baking needs Object mode
+    act = bpy.context.view_layer.objects.active
+    if act is not None and act.mode != 'OBJECT':
+        bpy.ops.object.mode_set(mode='OBJECT')
     sc = bpy.context.scene
     keep = (sc.render.engine, sc.cycles.samples, sc.cycles.device, sc.cycles.use_denoising)
     sc.render.engine = 'CYCLES'; sc.cycles.samples = samples; sc.cycles.use_denoising = False
@@ -241,7 +260,9 @@ def bake(sets=STEEL_SETS, samples=8):
                 for kind, cs, how, sock in (("Diffuse", 'sRGB', 'EMIT', g.outputs['Base Color']),
                                             ("PBR", 'Non-Color', 'EMIT', None),
                                             ("Normal", 'Non-Color', 'NORMAL', None)):
-                    img = _image(f"{STEM}_{set_name}_{kind}_bake", size, cs)
+                    # the normals in float, dithered down to 8 bits on saving: gentle slopes stored straight in 8
+                    # bits come out in flat steps, which a near-mirror surface shows as hard-edged patches
+                    img = _image(f"{STEM}_{set_name}_{kind}_bake", size, cs, float_buffer=(kind == "Normal"))
                     extra = None
                     if kind == "PBR":
                         extra = _pbr_socket(nt, g); sock = extra.outputs[0]
@@ -270,6 +291,8 @@ def bake(sets=STEEL_SETS, samples=8):
                             px[:, :3] *= (1.0 - GREEBLE_AO_COLOUR * (1.0 - ao))[:, None]
                         img.pixels.foreach_set(px.ravel())
                     path = os.path.join(textures, f"{STEM}_{set_name}_{kind}.png")
+                    if kind == "Normal":
+                        img = _dither_to_bytes(img, size)
                     img.filepath_raw = path; img.file_format = 'PNG'; img.save()
                     bpy.data.images.remove(img)
                     done.append(os.path.basename(path))
