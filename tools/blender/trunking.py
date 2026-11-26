@@ -11,6 +11,8 @@ Run inside Blender with the ship open:
   * A Mirror modifier across the ship's centre plane (the Body root's XY plane) makes the other side;
     its UVs go in the next strip over (Offset U), so the two are baked separately.
   * The Body shell's U is squeezed to UV_BODY_U, leaving those strips free.
+  * It stores ksa_plain = 1 (the Body steel draws no greebles on it) and ksa_ao_dirt (grime where
+    it's tucked in, by ambient occlusion).
   * Custom property ksa_join = "Body shell": export_glb.py joins it into the body shell's subpart mesh,
     and bake_textures.py bakes it with the body shell into the Body set.
 """
@@ -23,6 +25,8 @@ UV_BODY_U = 0.84                 # the hull keeps U 0 .. this (0.845-0.879: the 
 STRIP = 0.05                     # each trunk's width in U
 STRIP_START = 0.885              # the first trunk's strip; the mirror's is STRIP_PITCH further on
 STRIP_PITCH = 0.058
+AO_DIRT = 0.8                    # grime where it's tucked in (its foot on the hull), via the steel's AO Dirt
+AO_REACH = 0.15                  # ... fading out this far from the hull (m)
 BODY_LENGTH = 33.0               # the hull's V covers this length (ship X), m: V per metre along the trunk
 
 
@@ -32,7 +36,8 @@ def _uv_group():
     ng.nodes.clear(); ng.interface.clear()
     ng.interface.new_socket("Geometry", in_out='INPUT', socket_type='NodeSocketGeometry')
     ng.interface.new_socket("Geometry", in_out='OUTPUT', socket_type='NodeSocketGeometry')
-    for nm, v in (("U Start", STRIP_START), ("U Width", STRIP), ("V Per Metre", 1.0 / BODY_LENGTH)):
+    for nm, v in (("U Start", STRIP_START), ("U Width", STRIP), ("V Per Metre", 1.0 / BODY_LENGTH), ("AO Dirt", AO_DIRT),
+                  ("AO Reach", AO_REACH)):
         s = ng.interface.new_socket(nm, in_out='INPUT', socket_type='NodeSocketFloat'); s.default_value = v
     N, L = ng.nodes, ng.links
     gi, go = N.new('NodeGroupInput'), N.new('NodeGroupOutput')
@@ -65,7 +70,26 @@ def _uv_group():
     store = N.new('GeometryNodeStoreNamedAttribute'); store.data_type = 'FLOAT2'; store.domain = 'CORNER'
     store.inputs['Name'].default_value = "UVMap"
     L.new(gi.outputs["Geometry"], store.inputs['Geometry']); L.new(uv.outputs[0], store.inputs['Value'])
-    L.new(store.outputs[0], go.inputs[0])
+    # the Body steel reads these (starship_steel.py): no greebles on the trunking, AO dirt instead
+    geo = store.outputs[0]
+    # occlusion from the hull: 1 against it, fading to 0 at AO Reach (Body shell, in this object's space)
+    hull = N.new('GeometryNodeObjectInfo'); hull.transform_space = 'RELATIVE'
+    hull.inputs['Object'].default_value = bpy.data.objects["Body shell"]
+    prox = N.new('GeometryNodeProximity'); prox.target_element = 'FACES'
+    L.new(hull.outputs['Geometry'], prox.inputs['Target'])
+    fade = N.new('ShaderNodeMapRange'); fade.interpolation_type = 'SMOOTHSTEP'
+    L.new(prox.outputs['Distance'], fade.inputs[0]); fade.inputs[1].default_value = 0.0
+    L.new(gi.outputs["AO Reach"], fade.inputs[2]); fade.inputs[3].default_value = 1.0; fade.inputs[4].default_value = 0.0
+    occl = math_('MULTIPLY', fade.outputs[0], gi.outputs["AO Dirt"])
+    for nm, val in (("ksa_plain", 1.0), ("ksa_ao_dirt", occl)):
+        a = N.new('GeometryNodeStoreNamedAttribute'); a.data_type = 'FLOAT'; a.domain = 'POINT'
+        a.inputs['Name'].default_value = nm; L.new(geo, a.inputs['Geometry'])
+        if isinstance(val, float):
+            a.inputs['Value'].default_value = val
+        else:
+            L.new(val, a.inputs['Value'])
+        geo = a.outputs[0]
+    L.new(geo, go.inputs[0])
     return ng
 
 

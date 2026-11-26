@@ -124,6 +124,8 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Ring Grime", "Grime Width Below", F, 0.15, 0, 2, "Band width below the weld (m)"),
     ("Ring Grime", "Oxidation Color", C, (0.16, 0.11, 0.07, 1), None, None, "Heat tint / oxidation"),
     ("Dirt", "Groove Dirt", F, 0.1, 0, 1, "Grime along the stringer seams"),
+    ("Dirt", "Plain", F, 0.0, 0, 1, "1 = no greebles (doublers, ports, ladders, dash groups, flecks, spacers, dense and ridged rings). The materials feed it the mesh attribute ksa_plain (the trunking)"),
+    ("Dirt", "AO Dirt", F, 0.0, 0, 1, "Grime where the surface is tucked in, 0..1: the materials feed it the mesh attribute ksa_ao_dirt (the trunking works it out from how close it is to the hull)"),
     ("Streaks", "Streak Chance", F, 0.1, 0, 1, "Chance a stretch of stringer leaks a streak"),
     ("Streaks", "Ring Streak Chance", F, 0.15, 0, 1, "Chance a spot on a ring weld leaks (x that weld's grime)"),
     ("Streaks", "Streak Length", F, 1.2, 0, 5, "Typical streak length (m); capped near Ring Height"),
@@ -153,6 +155,10 @@ OUTPUTS = [("Base Color", C), ("Metallic", F), ("Roughness", F), ("Specular", F)
 STREAK_CELLS_PER_RING = 4  # streak sources down a stringer: one possible source per quarter ring
 STREAK_REACH = 4  # source cells above a point that can stain it (4 x 0.46 m = 1.8 m)
 RIDGED_RING = 2  # the ridged ring is always the third ring up from the base (0 = bottom ring)
+
+
+GREEBLES = {"Doubler Chance", "Port Chance", "Ladder Chance", "Bay Group Chance", "Dash Row Chance", "Fleck Density",
+            "Greeble Dirt", "Dense Ring Chance", "Dense Bottom Rings", "Spacers per Ring", "Ridged Ring"}
 
 
 def build_group():
@@ -192,6 +198,12 @@ def build_group():
             return local[name]
         if sec["cur"] not in gins:
             gins[sec["cur"]] = new('NodeGroupInput')
+        if not raw and name in GREEBLES:                # Plain: the greebles off
+            m_ = new('ShaderNodeMath', operation='MULTIPLY')
+            L.new(gins[sec["cur"]].outputs[name], m_.inputs[0])
+            inv_ = new('ShaderNodeMath', operation='SUBTRACT'); inv_.inputs[0].default_value = 1.0
+            L.new(gins[sec["cur"]].outputs["Plain"], inv_.inputs[1]); L.new(inv_.outputs[0], m_.inputs[1])
+            return m_.outputs[0]
         return gins[sec["cur"]].outputs[name]
 
     def link(a, s):
@@ -654,7 +666,10 @@ def build_group():
     # cast no occlusion of their own)
     cavity = lbl(mn(div(groove, mx(mx(G("Ring Groove Depth"), G("Stringer Groove Depth")), 1e-6)), 1.0), "cavity")
     blotch = smooth(noise(P, 7.0, 3.0, 0.6, "dirt breakup"), 0.3, 0.7, 0.35, 1.0)
-    dirt = lbl(mn(mul(mx(mul(gS, G("Groove Dirt")), greebleDirt), blotch), 1.0), "DIRT")
+    # AO dirt: grime where the surface is tucked in (the trunking's foot against the hull), as the mesh
+    # says (an occlusion amount it stores; Cycles' AO node gave nothing usable here)
+    aoD = G("AO Dirt")
+    dirt = lbl(mn(mul(mx(mx(mul(gS, G("Groove Dirt")), greebleDirt), aoD), blotch), 1.0), "DIRT")
     streaky = smooth(noise(vmul(P, (45.0, 45.0, 1.5)), 1.0, 4.0, 0.5, "streak breakup"), 0.3, 0.7, 0.55, 1.0)
     streaks = lbl(mn(mul(mul(mx(stS, stR), streaky), G("Streak Opacity")), 1.0), "STREAKS")
     soil = mx(dirt, grime)
@@ -864,6 +879,11 @@ def install_on_material(mat, ref, axis='X', base=-16.5, length=33.0, overrides=N
         g.inputs[k].default_value = v
     g.inputs['Base'].default_value, g.inputs['Length'].default_value = base, length
     _feed(nt, g, ref, axis)
+    # per-mesh switches: the trunking stores these (trunking.py); everything else has none (0)
+    for k, (attr, inp) in enumerate((("ksa_plain", "Plain"), ("ksa_ao_dirt", "AO Dirt"))):
+        at = nt.nodes.new('ShaderNodeAttribute'); at.name = f"SS {attr}"; at.attribute_type = 'GEOMETRY'
+        at.attribute_name = attr; at.location = (g.location.x - 300, g.location.y - 600 - 160 * k)
+        nt.links.new(at.outputs['Fac'], g.inputs[inp])
     b = nt.nodes.new('ShaderNodeBsdfPrincipled'); b.name = "SS bsdf"; b.location = (-300, -400)
     for a, bb in [("Base Color", "Base Color"), ("Metallic", "Metallic"), ("Roughness", "Roughness"),
                   ("Specular", "Specular IOR Level")]:
