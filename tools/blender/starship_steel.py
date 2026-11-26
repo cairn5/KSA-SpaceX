@@ -101,6 +101,7 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Segments", "Mark Relief", F, 0.0002, 0, 0.01, "How far marks stand proud (m); more and their"
      " edges catch the sky as a pale outline"),
     ("Segments", "Plate Thickness", F, 0.0012, 0, 0.02, "Doubler plate thickness (m)"),
+    ("Segments", "Greeble Relief", F, 1.0, 0, 1, "0 = doubler plates, port covers, spacer strips and the ridged ring are real geometry (greebles.py): the shader draws their marks but not their relief"),
     ("Segments", "Greeble Dirt", F, 0.5, 0, 1, "Grime round doubler edges (random per tile)"),
     ("Dense Rings", "Dense Ring Chance", F, 1.0, 0, 1, "Chance this object has its 1-2 densely riveted rings"),
     ("Dense Rings", "Dense Ring Offset Max", F, 4, 1, 50, "They start within this many rings of the top"),
@@ -533,8 +534,9 @@ def build_group():
     sec["cur"] = "Dense rivet rings (1-2 per object, near the top)"
     # From photos: one or two adjacent rings near the top are covered in fasteners, either a staggered
     # dot field (lower part) under dashed verticals, or rows of vertical ticks over a band of tall ticks.
-    oi = new('ShaderNodeObjectInfo')
-    seedV = xyz(G("Seed"), oi.outputs['Random'], 91.0)
+    # the material's Seed alone (not the object's random number): the bake's copies and greebles.py's
+    # geometry then see the same dense rings and spacers as the .blend
+    seedV = xyz(G("Seed"), 0.0, 91.0)
     sd = rgb(white(seedV, "object seed").outputs['Color'])
     present = lt(white(vadd(seedV, (0.0, 0.0, 2.0)), "object seed B").outputs['Value'], G("Dense Ring Chance"))
     topFull = sub(M('FLOOR', div(G("Length"), G("Ring Height"))), 1.0)  # highest whole ring
@@ -613,8 +615,9 @@ def build_group():
     sec["cur"] = "Greebles combined"
     usual = mul(mx(mx(dblM, portM), mx(mx(ladM, grpT), grpR)), plainRing)  # off in dense/ridged rings
     marks = lbl(mn(mx(mx(mx(usual, spacerM), mul(denseM, sub(1.0, isRidged))), fleckM), 1.0), "MARKS")
-    greebleH = lbl(add(add(mul(add(mul(plate, G("Plate Thickness")), portH), plainRing),
-                           mul(marks, G("Mark Relief"))), add(ridgedH, spacerH)),
+    gRel = G("Greeble Relief")
+    greebleH = lbl(add(add(mul(mul(add(mul(plate, G("Plate Thickness")), portH), plainRing), gRel),
+                           mul(marks, G("Mark Relief"))), mul(add(ridgedH, spacerH), gRel)),
                    "greeble height")
     greebleDirt = lbl(mul(mul(gauss(rrect(qx, qy, hx, hy, 0.02), 0.012), isD), mul(G("Greeble Dirt"), sq(b[1]))),
                       "doubler edge dirt")
@@ -1017,6 +1020,7 @@ NOSE_BASE = NOSE_OVERRIDES["Section 1 End"] - 3 * 1.83
 BODY_OVERRIDES = {  # the fins' character on the barrel: smaller oil-canning cells, livelier waviness,
     # each sheet its own sheen
     "Oil-can Rows": 3, "Pillow": 0.004, "Unevenness": 0.025, "Unevenness Scale": 0.45, "Panel Roughness Random": 0.04,
+    "Greeble Relief": 0,   # its plates, ports, spacers and ridged ring are geometry (greebles.py)
 }
 
 

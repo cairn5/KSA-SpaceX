@@ -55,7 +55,8 @@ def _copy(obj, mat):
         p.material_index = 0
     # what export_glb.py joins into this object (ksa_join: the trunking), joined here too, so it's baked
     # into the same texture set
-    for extra in [o for o in bpy.data.objects if o.get("ksa_join") == obj.name]:
+    # (not those wearing the hull's own UVs, ksa_no_bake: the greebles; they'd paint over the hull's texels)
+    for extra in [o for o in bpy.data.objects if o.get("ksa_join") == obj.name and not o.get("ksa_no_bake")]:
         em = bpy.data.meshes.new_from_object(extra.evaluated_get(dg))
         em.transform(obj.matrix_world.inverted() @ extra.matrix_world)
         for p in em.polygons:
