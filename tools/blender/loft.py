@@ -49,11 +49,18 @@ def build_group():
     I = ng.interface
     I.new_socket("Geometry", in_out='INPUT', socket_type='NodeSocketGeometry')
     I.new_socket("Geometry", in_out='OUTPUT', socket_type='NodeSocketGeometry')
-    for name, typ, default in (("Profiles", 'NodeSocketCollection', None), ("Around", 'NodeSocketInt', 32),
-                               ("Between", 'NodeSocketInt', 8), ("Caps", 'NodeSocketBool', True),
+    for name, typ, default in (("Profiles", 'NodeSocketCollection', None), ("Around", 'NodeSocketInt', 64),
+                               ("Between", 'NodeSocketInt', 12), ("Caps", 'NodeSocketBool', True),
                                ("Flip", 'NodeSocketBool', False), ("Material", 'NodeSocketMaterial', None),
                                ("U Start", 'NodeSocketFloat', 0.0), ("U Width", 'NodeSocketFloat', 1.0),
-                               ("Loft Length", 'NodeSocketFloat', 1.0), ("V Length", 'NodeSocketFloat', 1.0)):
+                               ("Loft Length", 'NodeSocketFloat', 1.0), ("V Length", 'NodeSocketFloat', 1.0),
+                               # cut away: faces within Cut Radius of the Cut Object (the fin) and on its lee side
+                               ("Cut", 'NodeSocketBool', False), ("Cut Object", 'NodeSocketObject', None),
+                               ("Cut Radius", 'NodeSocketFloat', 0.08), ("Lee Offset", 'NodeSocketFloat', 0.0),
+                               # tiles instead of the surface: small hex tiles laid over it
+                               ("Tiles", 'NodeSocketBool', False), ("Tile Material", 'NodeSocketMaterial', None),
+                               ("Tile Radius", 'NodeSocketFloat', 0.05), ("Tile Thickness", 'NodeSocketFloat', 0.035),
+                               ("Tile Gap", 'NodeSocketFloat', 0.002), ("Coating", 'NodeSocketFloat', 0.004)):
         s = I.new_socket(name, in_out='INPUT', socket_type=typ)
         if default is not None:
             s.default_value = default
@@ -147,7 +154,133 @@ def build_group():
     uv = N.new('ShaderNodeCombineXYZ'); L.new(math_('MULTIPLY_ADD', u, G["U Width"], G["U Start"]), uv.inputs[0]); L.new(v, uv.inputs[1])
     st = N.new('GeometryNodeStoreNamedAttribute'); st.data_type = 'FLOAT2'; st.domain = 'CORNER'
     st.inputs['Name'].default_value = "UVMap"; L.new(ss.outputs[0], st.inputs['Geometry']); L.new(uv.outputs[0], st.inputs['Value'])
-    L.new(st.outputs[0], go.inputs[0])
+    # ---- the cut: faces near the fin or on its lee side go (the shroud is open there) ----
+    oi = N.new('GeometryNodeObjectInfo'); oi.transform_space = 'RELATIVE'; L.new(G["Cut Object"], oi.inputs['Object'])
+    inv = N.new('FunctionNodeInvertMatrix'); L.new(oi.outputs['Transform'], inv.inputs['Matrix'])
+
+    def cut_at(p):
+        """Whether point p (this object's space) is cut away: within Cut Radius of the fin, or on its lee
+        side (the fin's local Z above Lee Offset)."""
+        prox = N.new('GeometryNodeProximity'); prox.target_element = 'FACES'
+        L.new(oi.outputs['Geometry'], prox.inputs['Target']); L.new(p, prox.inputs['Source Position'])
+        tp = N.new('FunctionNodeTransformPoint'); L.new(p, tp.inputs['Vector']); L.new(inv.outputs['Matrix'], tp.inputs['Transform'])
+        sep = N.new('ShaderNodeSeparateXYZ'); L.new(tp.outputs[0], sep.inputs[0])
+        near = N.new('FunctionNodeCompare'); near.data_type = 'FLOAT'; near.operation = 'LESS_THAN'
+        L.new(prox.outputs['Distance'], near.inputs['A']); L.new(G["Cut Radius"], near.inputs['B'])
+        lee = N.new('FunctionNodeCompare'); lee.data_type = 'FLOAT'; lee.operation = 'GREATER_THAN'
+        L.new(sep.outputs[2], lee.inputs['A']); L.new(G["Lee Offset"], lee.inputs['B'])
+        o = N.new('FunctionNodeBooleanMath'); o.operation = 'OR'; L.new(near.outputs[0], o.inputs[0]); L.new(lee.outputs[0], o.inputs[1])
+        a = N.new('FunctionNodeBooleanMath'); a.operation = 'AND'; L.new(G["Cut"], a.inputs[0]); L.new(o.outputs[0], a.inputs[1])
+        return a.outputs[0]
+
+    shell = N.new('GeometryNodeDeleteGeometry'); shell.domain = 'FACE'
+    L.new(st.outputs[0], shell.inputs['Geometry']); L.new(cut_at(N.new('GeometryNodeInputPosition').outputs[0]), shell.inputs['Selection'])
+
+    # ---- tiles: a hex lattice laid out over the surface (metres round and along), every tile corner
+    # carried onto it through the loft's own grid, lifted along its normal ----
+    grid = sp.outputs[0]
+    clen = N.new('GeometryNodeCurveLength'); L.new(prof, clen.inputs[0])
+    perim = math_('DIVIDE', clen.outputs[0], math_('MAXIMUM', K, 1.0))          # mean section perimeter
+    length = math_('MAXIMUM', G["Loft Length"], 0.01)
+    at = G["Tile Radius"]
+    w = math_('MULTIPLY', at, math.sqrt(3.0))
+    cols = math_('ADD', math_('CEIL', math_('DIVIDE', perim, w)), 2.0)
+    rows_t = math_('ADD', math_('CEIL', math_('DIVIDE', length, math_('MULTIPLY', at, 1.5))), 2.0)
+    pts = N.new('GeometryNodePoints'); L.new(math_('MULTIPLY', cols, rows_t), pts.inputs['Count'])
+    pidx = N.new('GeometryNodeInputIndex').outputs[0]
+    ii = math_('FLOOR', math_('DIVIDE', pidx, cols))
+    jj = math_('FLOORED_MODULO', pidx, cols)
+    Um = math_('MULTIPLY', math_('ADD', jj, math_('MULTIPLY', math_('FLOORED_MODULO', ii, 2.0), 0.5)), w)
+    Vm = math_('MULTIPLY', ii, math_('MULTIPLY', at, 1.5))
+
+    def surface(um, vm, lift=None):
+        """The loft surface at (um round, vm along, metres) by its grid: position (lifted along the normal)."""
+        a = math_('DIVIDE', math_('MULTIPLY', um, G["Around"]), perim)
+        bb = math_('DIVIDE', math_('MULTIPLY', vm, segs), length)
+        r0 = math_('MINIMUM', math_('MAXIMUM', math_('FLOOR', bb), 0.0), math_('SUBTRACT', segs, 1.0))
+        fb = math_('MINIMUM', math_('MAXIMUM', math_('SUBTRACT', bb, r0), 0.0), 1.0)
+        i0 = math_('FLOORED_MODULO', math_('FLOOR', a), G["Around"])
+        i1 = math_('FLOORED_MODULO', math_('ADD', i0, 1.0), G["Around"])
+        fa = math_('SUBTRACT', a, math_('FLOOR', a))
+        r1 = math_('ADD', r0, 1.0)
+
+        def at_grid(r, i, value):
+            si = N.new('GeometryNodeSampleIndex'); si.data_type = 'FLOAT_VECTOR'; si.domain = 'POINT'
+            L.new(grid, si.inputs['Geometry']); L.new(value, si.inputs['Value'])
+            L.new(math_('MULTIPLY_ADD', r, G["Around"], i), si.inputs['Index'])
+            return si.outputs[0]
+
+        def bilerp(value_fn):
+            p00, p01 = at_grid(r0, i0, value_fn()), at_grid(r0, i1, value_fn())
+            p10, p11 = at_grid(r1, i0, value_fn()), at_grid(r1, i1, value_fn())
+            mx0 = N.new('ShaderNodeMix'); mx0.data_type = 'VECTOR'; L.new(fa, mx0.inputs[0]); L.new(p00, mx0.inputs[4]); L.new(p01, mx0.inputs[5])
+            mx1 = N.new('ShaderNodeMix'); mx1.data_type = 'VECTOR'; L.new(fa, mx1.inputs[0]); L.new(p10, mx1.inputs[4]); L.new(p11, mx1.inputs[5])
+            mx = N.new('ShaderNodeMix'); mx.data_type = 'VECTOR'; L.new(fb, mx.inputs[0]); L.new(mx0.outputs[1], mx.inputs[4]); L.new(mx1.outputs[1], mx.inputs[5])
+            return mx.outputs[1]
+
+        p = bilerp(lambda: N.new('GeometryNodeInputPosition').outputs[0])
+        if lift is None:
+            return p
+        nrm = vmath('NORMALIZE', bilerp(lambda: N.new('GeometryNodeInputNormal').outputs[0]))
+        nrm = vmath('SCALE', nrm, scale=math_('SUBTRACT', 1.0, math_('MULTIPLY', G["Flip"], 2.0)))
+        return vmath('ADD', p, vmath('SCALE', nrm, scale=lift))
+
+    centre = surface(Um, Vm)
+    keep = N.new('FunctionNodeBooleanMath'); keep.operation = 'NOT'; L.new(cut_at(centre), keep.inputs[0])
+    inside = math_('MULTIPLY', math_('LESS_THAN', Um, perim), math_('LESS_THAN', Vm, math_('ADD', length, math_('MULTIPLY', at, 0.5))))
+    ok = N.new('FunctionNodeBooleanMath'); ok.operation = 'AND'; L.new(keep.outputs[0], ok.inputs[0]); L.new(inside, ok.inputs[1])
+    gpts = N.new('GeometryNodeStoreNamedAttribute'); gpts.data_type = 'BOOLEAN'; gpts.inputs['Name'].default_value = "keep"
+    L.new(pts.outputs[0], gpts.inputs['Geometry']); L.new(ok.outputs[0], gpts.inputs['Value'])
+    spp = N.new('GeometryNodeSetPosition'); L.new(gpts.outputs[0], spp.inputs['Geometry'])
+    cxyz = N.new('ShaderNodeCombineXYZ'); L.new(Um, cxyz.inputs[0]); L.new(Vm, cxyz.inputs[1]); L.new(cxyz.outputs[0], spp.inputs['Position'])
+    kn = N.new('GeometryNodeInputNamedAttribute'); kn.data_type = 'BOOLEAN'; kn.inputs['Name'].default_value = "keep"
+    nk = N.new('FunctionNodeBooleanMath'); nk.operation = 'NOT'; L.new(kn.outputs[0], nk.inputs[0])
+    dk = N.new('GeometryNodeDeleteGeometry'); dk.domain = 'POINT'; L.new(spp.outputs[0], dk.inputs['Geometry']); L.new(nk.outputs[0], dk.inputs['Selection'])
+    # one tile: a hexagon with the heat shield tiles' attributes (tile_top, tile_edge, tile_local), subdivided once
+    cyl = N.new('GeometryNodeMeshCylinder'); cyl.fill_type = 'TRIANGLE_FAN'
+    cyl.inputs['Vertices'].default_value = 6
+    if 'Fill Segments' in cyl.inputs:
+        cyl.inputs['Fill Segments'].default_value = 2
+    L.new(at, cyl.inputs['Radius']); cyl.inputs['Depth'].default_value = 1.0
+    cp = N.new('ShaderNodeSeparateXYZ'); L.new(N.new('GeometryNodeInputPosition').outputs[0], cp.inputs[0])
+
+    def store(geo, name, value, dtype='FLOAT', domain='POINT'):
+        n = N.new('GeometryNodeStoreNamedAttribute'); n.data_type = dtype; n.domain = domain
+        n.inputs['Name'].default_value = name; L.new(geo, n.inputs['Geometry']); link(value, n.inputs['Value'])
+        return n.outputs[0]
+
+    c30 = math.cos(math.radians(30))
+    d1 = math_('ABSOLUTE', math_('ADD', math_('MULTIPLY', cp.outputs[0], c30), math_('MULTIPLY', cp.outputs[1], 0.5)))
+    d2 = math_('ABSOLUTE', cp.outputs[1])
+    d3 = math_('ABSOLUTE', math_('SUBTRACT', math_('MULTIPLY', cp.outputs[1], 0.5), math_('MULTIPLY', cp.outputs[0], c30)))
+    edge = math_('DIVIDE', math_('MAXIMUM', math_('MAXIMUM', d1, d2), d3), math_('MULTIPLY', at, c30))
+    tile = store(cyl.outputs['Mesh'], "tile_top", math_('GREATER_THAN', cp.outputs[2], 0.0))
+    tile = store(tile, "tile_edge", edge)
+    lc = N.new('ShaderNodeCombineXYZ'); L.new(math_('DIVIDE', cp.outputs[0], at), lc.inputs[0]); L.new(math_('DIVIDE', cp.outputs[1], at), lc.inputs[1])
+    tile = store(tile, "tile_local", lc.outputs[0], 'FLOAT_VECTOR')
+    sub = N.new('GeometryNodeSubdivideMesh'); L.new(tile, sub.inputs['Mesh']); sub.inputs['Level'].default_value = 1
+    tri = N.new('GeometryNodeTriangulate'); L.new(sub.outputs[0], tri.inputs['Mesh'])
+    inst = N.new('GeometryNodeInstanceOnPoints'); L.new(dk.outputs[0], inst.inputs['Points']); L.new(tri.outputs[0], inst.inputs['Instance'])
+    shrink = math_('SUBTRACT', 1.0, math_('DIVIDE', G["Tile Gap"], w))
+    sc = N.new('ShaderNodeCombineXYZ'); L.new(shrink, sc.inputs[0]); L.new(shrink, sc.inputs[1]); sc.inputs[2].default_value = 1.0
+    L.new(sc.outputs[0], inst.inputs['Scale'])
+    rnd = N.new('FunctionNodeRandomValue'); rnd.data_type = 'FLOAT'; rnd.inputs['Seed'].default_value = 31
+    ti = store(inst.outputs[0], "tile_random", rnd.outputs[0], domain="INSTANCE")
+    real_t = N.new('GeometryNodeRealizeInstances'); L.new(ti, real_t.inputs[0])
+    tiles = store(real_t.outputs[0], "tile_a", at)
+    tiles = store(tiles, "joint", 1.0)                 # glued round a tight curve: mortar in the joints
+    tiles = store(tiles, "smear", 0.5)
+    vp = N.new('ShaderNodeSeparateXYZ'); L.new(N.new('GeometryNodeInputPosition').outputs[0], vp.inputs[0])
+    tnamed = N.new('GeometryNodeInputNamedAttribute'); tnamed.data_type = 'FLOAT'; tnamed.inputs['Name'].default_value = "tile_top"
+    lift = math_('MULTIPLY_ADD', tnamed.outputs[0], G["Tile Thickness"], G["Coating"])
+    tsp = N.new('GeometryNodeSetPosition'); L.new(tiles, tsp.inputs['Geometry'])
+    L.new(surface(vp.outputs[0], vp.outputs[1], lift), tsp.inputs['Position'])
+    tfl = N.new('GeometryNodeFlipFaces'); L.new(tsp.outputs[0], tfl.inputs['Mesh'])
+    nf = N.new('FunctionNodeBooleanMath'); nf.operation = 'NOT'; L.new(G["Flip"], nf.inputs[0]); L.new(nf.outputs[0], tfl.inputs['Selection'])
+    tsm = N.new('GeometryNodeSetMaterial'); L.new(tfl.outputs[0], tsm.inputs['Geometry']); L.new(G["Tile Material"], tsm.inputs['Material'])
+    out_sw = N.new('GeometryNodeSwitch'); out_sw.input_type = 'GEOMETRY'
+    L.new(G["Tiles"], out_sw.inputs['Switch']); L.new(shell.outputs[0], out_sw.inputs['False']); L.new(tsm.outputs[0], out_sw.inputs['True'])
+    L.new(out_sw.outputs[0], go.inputs[0])
     for n_, node in enumerate(N):
         node.location = ((n_ % 10) * 200, -(n_ // 10) * 220)
     return ng
@@ -267,7 +400,9 @@ def setup_shrouds(keep_profiles=True):
         mod = next((m for m in o.modifiers if m.type == 'NODES' and m.node_group is ng), None) or o.modifiers.new("KSA Loft", 'NODES')
         mod.node_group = ng
         vals = {"Profiles": coll, "Material": bpy.data.materials[cfg["material"]], "U Start": cfg["u0"],
-                "U Width": cfg["width"], "Loft Length": length, "V Length": cfg["v_length"]}
+                "U Width": cfg["width"], "Loft Length": length, "V Length": cfg["v_length"],
+                "Cut": True, "Cut Object": flap, "Cut Radius": 0.08, "Lee Offset": 0.0,
+                "Tile Material": bpy.data.materials.get("KSAStarship_HeatTile")}
         for it in ng.interface.items_tree:
             if getattr(it, 'in_out', '') == 'INPUT' and it.socket_type != 'NodeSocketGeometry':
                 target = getattr(mod.properties.inputs, it.identifier)
@@ -277,4 +412,29 @@ def setup_shrouds(keep_profiles=True):
         mir.offset_u = cfg["pitch"]
         o.modifiers.move(o.modifiers.find(mir.name), len(o.modifiers) - 1)
         out.append(o.name)
+        # its tiles: the same loft in tile mode, on an object of its own outside the exported parts
+        tname = cfg["name"] + " tiles"
+        t = bpy.data.objects.get(tname)
+        if t is None:
+            t = bpy.data.objects.new(tname, bpy.data.meshes.new(tname))
+            hs = bpy.data.collections.get("Heat shield (not exported)") or bpy.data.collections.new("Heat shield (not exported)")
+            if hs.name not in bpy.context.scene.collection.children:
+                bpy.context.scene.collection.children.link(hs)
+            hs.objects.link(t)
+        t.parent = root_obj
+        t.matrix_parent_inverse.identity(); t.matrix_basis.identity()
+        tm = next((m for m in t.modifiers if m.type == 'NODES' and m.node_group is ng), None) or t.modifiers.new("KSA Loft", 'NODES')
+        tm.node_group = ng
+        tvals = dict(vals, Tiles=True)
+        for it in ng.interface.items_tree:
+            if getattr(it, 'in_out', '') == 'INPUT' and it.socket_type != 'NodeSocketGeometry':
+                target = getattr(tm.properties.inputs, it.identifier)
+                if it.name in tvals:
+                    target.value = tvals[it.name]
+                elif hasattr(it, "default_value"):
+                    target.value = it.default_value
+        tmir = next((m for m in t.modifiers if m.type == 'MIRROR'), None) or t.modifiers.new("Mirror (starboard)", 'MIRROR')
+        tmir.use_axis = (False, False, True); tmir.mirror_object = body; tmir.use_mirror_merge = False
+        t.modifiers.move(t.modifiers.find(tmir.name), len(t.modifiers) - 1)
+        out.append(t.name)
     return out
