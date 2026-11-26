@@ -114,7 +114,7 @@ def compile_layout():
     # carries them.
     joins = {}
     for o in scene.objects:
-        if o.get("ksa_join"):
+        if o.get("ksa_join") and not o.get("ksa_bake_only"):    # (bake-only: the greebles' colour swatches)
             joins.setdefault(o["ksa_join"], []).append(o)
 
     def bake_joined(obj, mesh=None):

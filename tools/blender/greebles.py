@@ -1,5 +1,6 @@
-"""Real geometry for the hull's raised greebles: doubler plates, port covers, spacer strips and the ridged
-ring, laid out exactly where the Body steel (starship_steel.py) draws their marks.
+"""Real geometry for every greeble on the hull, laid out exactly where the Body steel (starship_steel.py)
+used to draw them; the hull itself now draws none (the Body's Greebles On Hull is 0). Ports are placed
+by hand instead (port.py).
 
 Run inside Blender with the ship open:
     ns = {}; exec(open(r"C:/Users/Oliver/Code/KSAStarship/tools/blender/greebles.py").read(), ns)
@@ -11,8 +12,10 @@ inputs give the same picks, offsets and sizes. The dense rings and spacers use t
 shader no longer uses the object's random number). The layout values (Stringers, Ring Height, chances,
 sizes...) are copied from the Body material's steel node by setup(): change them there and re-run.
 
-  * Doubler plates (Doubler Chance), port cover discs (Port Chance): in plain rings (not dense, not
-    ridged), at the shader's offsets and sizes.
+  * Doubler plates (Doubler Chance) in plain rings (not dense, not ridged), at the shader's offsets and
+    sizes, with their bolt borders; dash ladders, bay-group and ring-row dashes and dots; the dense rings'
+    dot fields, dashed verticals, tick rows and tall ticks; spacer fasteners. (Port Chance still takes
+    its share of the panel picks, so the others land where they always did.)
   * Spacer strips: every other ring, Spacers per Ring round it, at the shader's phase.
   * The ridged ring (the third from the base): a raised band with Ridges per Bay close ribs on it
     (cuboids), and below it Wide Ridges per Bay rounded bars.
@@ -22,11 +25,13 @@ sizes...) are copied from the Body material's steel node by setup(): change them
     Embed below the skin so no gap shows anywhere.
   * Anything under the heat shield's baked shell, the aft flap shrouds or the trunking is left out, and
     anything straddling the hull's UV seam (port side, under the aft shroud).
-  * UVs: the Body shell's own UVs at the point beneath each vertex, so each greeble wears the hull's
-    baked steel there, its marks (port gaskets, bolt rows, spacer fasteners) and all. No new texture.
+  * Colour: each mark carries ksa_mark (and ksa_rust, picked like the shader's 12 cm rust cells), which
+    the steel's Mark Paint / Mark Rust turn into Mark Color or Mark Brown, matte and flat. In the game
+    their UVs point at small swatches (SWATCHES) in the Body set's free strip, baked from SWATCH_OBJ
+    (bake only, never exported); plates, strips and the ridged ring wear the hull's own UVs (steel).
   * ksa_join = "Body shell": export_glb.py joins it into the body's mesh; ksa_no_bake: the steel bake
     leaves it out (it shares the hull's texels).
-  * The Body material's Greeble Relief is 0, so the shader stops faking these reliefs.
+  * The Body material's Greebles On Hull is 0: the hull's steel is plain, the greebles are all here.
 """
 import math
 
@@ -38,13 +43,19 @@ ROOT = "Body"
 HULL = "Body shell"
 MATERIAL = "KSAStarship_Body"
 COVERS = ("Heat shield bake (Body)", "Flap shroud aft", "Trunking")
+# Greeble colours for the game: small swatches in the Body texture's free strip (U 0.845-0.879, left
+# by the old shroud strips), painted by the bake from SWATCH_OBJ; every mark's faces point their UVs at
+# one. (u, v) centres, SWATCH half size.
+SWATCHES = {"dark": (0.852, 0.008), "rust": (0.868, 0.008), "port": (0.852, 0.024)}
+SWATCH = 0.006
+SWATCH_OBJ = "Greeble swatches"
 RIDGED_RING = 2                 # starship_steel.RIDGED_RING: the ridged ring is the third from the base
 FROM_MATERIAL = ("Stringers", "Ring Height", "Base", "Length", "Tile Bays", "Doubler Chance", "Port Chance",
                  "Seed", "Dense Ring Chance", "Dense Ring Offset Max", "Dense Bottom Rings", "Ridged Ring",
                  "Ridges per Bay", "Ridge Height", "Wide Ridges per Bay", "Wide Ridge Height", "Plate Thickness",
                  "Spacers per Ring", "Spacer Width", "Spacer Length", "Spacer Thickness", "Ladder Chance",
                  "Bay Group Chance", "Dash Row Chance", "Group Skip", "Fastener Radius", "Dense Panel Bays",
-                 "Dense Smooth Panels", "Dense Odd Panels")
+                 "Dense Smooth Panels", "Dense Odd Panels", "Rust Frequency")
 FLOATS = [  # name, default
     ("Stringers", 72.0), ("Ring Height", 1.83), ("Base", -16.5), ("Length", 33.0), ("Tile Bays", 6.0),
     ("Doubler Chance", 0.03), ("Port Chance", 0.015), ("Seed", 0.0), ("Dense Ring Chance", 1.0),
@@ -55,7 +66,7 @@ FLOATS = [  # name, default
     ("Height Scale", 2.0), ("Hull Radius", 4.495), ("Embed", 0.002), ("Cover Reach", 0.8),
     ("Ladder Chance", 0.08), ("Bay Group Chance", 0.1), ("Dash Row Chance", 0.25), ("Group Skip", 0.25),
     ("Fastener Radius", 0.015), ("Dense Panel Bays", 2.0), ("Dense Smooth Panels", 0.15), ("Dense Odd Panels", 0.15),
-    ("Mark Height", 0.0015), ("Gasket Height", 0.0015),
+    ("Mark Height", 0.0015), ("Gasket Height", 0.0015), ("Rust Frequency", 0.65),
 ]
 
 
@@ -204,13 +215,6 @@ def build_group():
     sD = xyz(mul(madd(a[0], 0.35, 0.25), 2.0), mul(madd(a[1], 0.3, 0.25), 2.0), hD)
     nCells = mul(NR, NT)
     parts.append(instance(points(nCells, pD), isD, cube(12), sD))
-    # port: centre offset (rand_pm(a2) 0.25, rand_pm(b0) 0.08), cover disc radius R1 - 0.11
-    tO = mul(G["Port Cover Thickness"], hs)
-    zcO, hO = raised(tO)
-    pO = xyz(add(u_tile, mul(rand_pm(a[2]), 0.25)), add(ring_mid(iR), mul(rand_pm(b[0]), 0.08)), zcO)
-    rO = sub(madd(a[0], 0.06, 0.44), 0.11)
-    parts.append(instance(points(nCells, pO), isO, cylinder(40, 'TRIANGLE_FAN'), xyz(rO, rO, hO)))
-
     # ---- spacer strips: every other ring (phase from the seed), Spacers per Ring round it ----
     spr = M('MAXIMUM', M('ROUND', G["Spacers per Ring"]), 1.0)
     iRs = floor(div(idx, spr)); k = M('FLOORED_MODULO', idx, spr)
@@ -258,11 +262,20 @@ def build_group():
     def stud():
         return cylinder(6)
 
+    cutR = sub(1.0, G["Rust Frequency"])
+
     def mark_set(count_sock, u, v, base_h, sel, size_xy, shape, rot=None):
         top = add(base_h, tM)
         zc, ht = raised(top)
+        pts = points(count_sock, xyz(u, v, zc))
+        # its colour: a mark (ksa_mark); rust-coloured or dark, picked like the shader (12 cm cells)
+        pickR, _ = white(xyz(floor(div(u, 0.12)), floor(div(v, 0.12)), 83.0))
+        for nm, val in (("ksa_mark", 1.0), ("ksa_rust", gt(pickR, cutR))):
+            st_ = N.new('GeometryNodeStoreNamedAttribute'); st_.data_type = 'FLOAT'; st_.domain = 'POINT'
+            st_.inputs['Name'].default_value = nm; L.new(pts, st_.inputs['Geometry']); link(val, st_.inputs['Value'])
+            pts = st_.outputs[0]
         n = N.new('GeometryNodeInstanceOnPoints')
-        L.new(points(count_sock, xyz(u, v, zc)), n.inputs['Points']); link(sel, n.inputs['Selection'])
+        L.new(pts, n.inputs['Points']); link(sel, n.inputs['Selection'])
         L.new(shape, n.inputs['Instance']); link(xyz(size_xy[0], size_xy[1], ht), n.inputs['Scale'])
         if rot is not None:
             link(rot, n.inputs['Rotation'])
@@ -298,51 +311,6 @@ def build_group():
     u = add(add(f["u"], mul(rand_pm(f["a"][2]), 0.3)), add(mul(hx2, -1.0), mul(i, div(mul(hx2, 2.0), sub(nx, 1.0)))))
     v = add(add(f["v"], mul(rand_pm(f["b"][0]), 0.2)), add(mul(hy2, -1.0), mul(j, div(mul(hy2, 2.0), sub(ny, 1.0)))))
     mark_set(mul(nCells, K), u, v, tD, sel, (rF, rF), stud())
-
-    # -- ports: 20 bolts round the cover, a hexagon of bolt pairs outside, the gasket ring --
-    def port_centre(f):
-        R1_ = madd(f["a"][0], 0.06, 0.44)
-        return R1_, add(f["u"], mul(rand_pm(f["a"][2]), 0.25)), add(f["v"], mul(rand_pm(f["b"][0]), 0.08))
-
-    K = 20.0
-    cell, sb = sub_index(K)
-    f = cell_fields(cell)
-    R1, cu, cv = port_centre(f)
-    ph = mul(sb, 2 * math.pi / 20)
-    rb = sub(R1, 0.16)
-    mark_set(mul(nCells, K), madd(rb, M('COSINE', ph), cu), madd(rb, M('SINE', ph), cv), tO, f["isO"],
-             (0.024, 0.024), cube(2), rot=xyz(0.0, 0.0, ph))
-    K = 240.0                       # 6 edges x 20 along x 2 rows
-    cell, sb = sub_index(K)
-    f = cell_fields(cell)
-    R1, cu, cv = port_centre(f)
-    e = floor(div(sb, 40.0)); rest = M('FLOORED_MODULO', sb, 40.0)
-    m = sub(floor(div(rest, 2.0)), 10.0); row = madd(M('FLOORED_MODULO', rest, 2.0), 0.056, -0.028)
-    phe = madd(e, math.pi / 3, math.pi / 6)
-    apo = add(R1, 0.3)
-    t = mul(add(m, 0.5), 0.09)      # the shader's pairs sit half a pitch off the edge's middle
-    sel = AND(f["isO"], lt(M('ABSOLUTE', t), sub(mul(apo, math.tan(math.pi / 6)), 0.03)))
-    rr = add(apo, row)
-    u = add(cu, sub(mul(rr, M('COSINE', phe)), mul(t, M('SINE', phe))))
-    v = add(cv, add(mul(rr, M('SINE', phe)), mul(t, M('COSINE', phe))))
-    mark_set(mul(nCells, K), u, v, 0.0, sel, (0.013, 0.013), stud())
-    # the gasket: a ring 11 cm wide just outside the cover, on the hull
-    f = cell_fields(idx)
-    R1, cu, cv = port_centre(f)
-    gtop = mul(G["Gasket Height"], hs)
-    gzc, ght = raised(gtop)
-    circ = N.new('GeometryNodeCurvePrimitiveCircle'); circ.inputs['Resolution'].default_value = 48
-    circ.inputs['Radius'].default_value = 1.0
-    gin = N.new('GeometryNodeInstanceOnPoints')
-    L.new(points(nCells, xyz(cu, cv, gzc)), gin.inputs['Points']); link(f["isO"], gin.inputs['Selection'])
-    L.new(circ.outputs['Curve'], gin.inputs['Instance'])
-    link(xyz(sub(R1, 0.055), sub(R1, 0.055), 1.0), gin.inputs['Scale'])
-    greal = N.new('GeometryNodeRealizeInstances'); L.new(gin.outputs[0], greal.inputs[0])
-    prof = N.new('GeometryNodeCurvePrimitiveQuadrilateral'); prof.mode = 'RECTANGLE'
-    prof.inputs['Width'].default_value = 0.11; L.new(ght, prof.inputs['Height'])
-    c2m = N.new('GeometryNodeCurveToMesh'); L.new(greal.outputs[0], c2m.inputs['Curve'])
-    L.new(prof.outputs[0], c2m.inputs['Profile Curve'])
-    parts.append(c2m.outputs[0])
 
     # -- dash ladders: 1-2 columns of rungs beside an interior stringer of the panel --
     K = 32.0
@@ -528,8 +496,18 @@ def build_group():
     snu2 = N.new('GeometryNodeSampleNearestSurface'); snu2.data_type = 'FLOAT_VECTOR'
     L.new(hull.outputs['Geometry'], snu2.inputs['Mesh']); L.new(named("UVMap"), snu2.inputs['Value'])
     L.new(named("ksa_base"), snu2.inputs['Sample Position'])
+    uv_hull = snu2.outputs['Value']
+    sw = N.new('GeometryNodeSwitch'); sw.input_type = 'VECTOR'
+    L.new(gt(named("ksa_rust", 'FLOAT'), 0.5), sw.inputs['Switch'])
+    sw.inputs['False'].default_value = SWATCHES["dark"] + (0.0,); sw.inputs['True'].default_value = SWATCHES["rust"] + (0.0,)
+    swp = N.new('GeometryNodeSwitch'); swp.input_type = 'VECTOR'
+    L.new(gt(named("ksa_port", 'FLOAT'), 0.5), swp.inputs['Switch']); L.new(sw.outputs[0], swp.inputs['False'])
+    swp.inputs['True'].default_value = SWATCHES["port"] + (0.0,)
+    swm = N.new('GeometryNodeSwitch'); swm.input_type = 'VECTOR'
+    L.new(M('MAXIMUM', gt(named("ksa_mark", 'FLOAT'), 0.5), gt(named("ksa_port", 'FLOAT'), 0.5)), swm.inputs['Switch'])
+    L.new(uv_hull, swm.inputs['False']); L.new(swp.outputs[0], swm.inputs['True'])
     stuv = N.new('GeometryNodeStoreNamedAttribute'); stuv.data_type = 'FLOAT2'; stuv.domain = 'CORNER'
-    stuv.inputs['Name'].default_value = "UVMap"; L.new(geo, stuv.inputs['Geometry']); L.new(snu2.outputs['Value'], stuv.inputs['Value'])
+    stuv.inputs['Name'].default_value = "UVMap"; L.new(geo, stuv.inputs['Geometry']); L.new(swm.outputs[0], stuv.inputs['Value'])
     geo = stuv.outputs[0]
     for nm in ("ksa_base", "ksa_out", "ksa_h"):
         rm = N.new('GeometryNodeRemoveAttribute'); L.new(geo, rm.inputs['Geometry']); rm.inputs['Name'].default_value = nm
@@ -548,6 +526,38 @@ def build_group():
     return ng
 
 
+def swatches():
+    """SWATCH_OBJ: one small quad per swatch, its UVs covering that swatch, carrying the colour
+    attributes, tucked inside the hull. Baked with the Body set (ksa_join), never exported (ksa_bake_only)."""
+    import bmesh
+    me = bpy.data.meshes.get(SWATCH_OBJ) or bpy.data.meshes.new(SWATCH_OBJ)
+    bm = bmesh.new()
+    uvl = bm.loops.layers.uv.new("UVMap")
+    att = {nm: bm.verts.layers.float.new(nm) for nm in ("ksa_mark", "ksa_rust", "ksa_port")}
+    for k, (key, (cu, cv)) in enumerate(SWATCHES.items()):
+        x0 = k * 0.2                                    # inside the hull, near its axis
+        vs = [bm.verts.new((x0 + dx * 0.1, 1.0, dz * 0.1)) for dx, dz in ((0, 0), (1, 0), (1, 1), (0, 1))]
+        f = bm.faces.new(vs)
+        for lp, (du, dv) in zip(f.loops, ((-1, -1), (1, -1), (1, 1), (-1, 1))):
+            lp[uvl].uv = (cu + du * SWATCH, cv + dv * SWATCH)
+        for v_ in vs:
+            v_[att["ksa_mark"]] = 1.0 if key != "port" else 0.0
+            v_[att["ksa_rust"]] = 1.0 if key == "rust" else 0.0
+            v_[att["ksa_port"]] = 1.0 if key == "port" else 0.0
+    bm.to_mesh(me); bm.free()
+    o = bpy.data.objects.get(SWATCH_OBJ)
+    if o is None:
+        o = bpy.data.objects.new(SWATCH_OBJ, me)
+        bpy.data.objects[ROOT].users_collection[0].objects.link(o)
+    o.data = me
+    o.parent = bpy.data.objects[ROOT]; o.matrix_parent_inverse.identity(); o.matrix_basis.identity()
+    o.data.materials.clear(); o.data.materials.append(bpy.data.materials[MATERIAL])
+    o["ksa_join"] = HULL
+    o["ksa_bake_only"] = True
+    o.hide_set(True)
+    return o
+
+
 def setup():
     ng = build_group()
     root = bpy.data.objects[ROOT]
@@ -559,6 +569,7 @@ def setup():
     o["ksa_join"] = HULL
     o["ksa_no_bake"] = True
     o.data.materials.clear(); o.data.materials.append(bpy.data.materials[MATERIAL])
+    swatches()
     mod = next((m for m in o.modifiers if m.type == 'NODES' and m.node_group is ng), None) or o.modifiers.new(GROUP, 'NODES')
     mod.node_group = ng
     steel = bpy.data.materials[MATERIAL].node_tree.nodes["SS Starship Steel"]
