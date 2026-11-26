@@ -29,12 +29,14 @@ STEEL_SETS = ("Body", "Nose", "FlapAftPort", "FlapAftStarboard", "FlapForwardPor
 SIZES = {"Body": 4096, "Nose": 4096}          # raised from 2048 so the greebles survive
 GAME_PBR = {"Roughness": 0.42, "Roughness Streaks": 0.08}
 RELIEF_GAIN = 3.0
+OIL_CAN_GAIN = 0.6                # oil-canning (Pillow, Nose Panel Pillow) in the game's normal maps
 GAME_BASE_SCALE = 0.6
 GAME_CAVITY_AO = 0.4             # ambient occlusion at the bottom of a groove: 1 - this
 RELIEF = {"Ring Groove Depth": RELIEF_GAIN, "Stringer Groove Depth": RELIEF_GAIN, "Weld Depth": RELIEF_GAIN,
           "Mark Relief": RELIEF_GAIN, "Plate Thickness": RELIEF_GAIN, "Spacer Thickness": RELIEF_GAIN,
-          "Ridge Height": RELIEF_GAIN, "Wide Ridge Height": RELIEF_GAIN, "Unevenness": 1.5, "Pillow": 2.0,
-          "Nose Panel Pillow": 2.0}
+          "Ridge Height": RELIEF_GAIN, "Wide Ridge Height": RELIEF_GAIN, "Unevenness": 1.5,
+          # oil-canning: in KSA x2 read far too strong; 30 % of that
+          "Pillow": OIL_CAN_GAIN, "Nose Panel Pillow": OIL_CAN_GAIN}
 SOURCES = {"Body": "Body shell", "Nose": "Nose shell", "FlapAftPort": "Flap aft", "FlapAftStarboard": "Flap aft",
            "FlapForwardPort": "Flap forward", "FlapForwardStarboard": "Flap forward"}
 
