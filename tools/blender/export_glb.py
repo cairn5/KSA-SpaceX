@@ -90,7 +90,12 @@ def compile_layout():
             me.name = me.name + "~modelled"
 
     def bake(obj, without=()):
-        mods = [m for m in obj.modifiers if m.type in without]
+        # without its Mirror, a flap also goes without the step that gives the mirrored half the
+        # starboard material in the .blend (starship_steel.starboard_material): it would leave that
+        # material on the port mesh, unused
+        mods = [m for m in obj.modifiers if m.type in without
+                or ('MIRROR' in without and m.type == 'NODES' and m.node_group is not None
+                    and m.node_group.name == "KSA Starboard Material")]
         for m in mods:
             m.show_viewport = False
         dg = bpy.context.evaluated_depsgraph_get()

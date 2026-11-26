@@ -47,6 +47,7 @@ Layers
 import math
 
 import bpy
+from mathutils import Matrix
 
 GROUP = "KSA Starship Steel"
 MATERIAL = "Starship Steel"
@@ -917,5 +918,68 @@ def install_ship(ref_name="Body", base=-16.5, length=33.0):
         flap = bpy.data.objects[obj]
         xs = [v.co.x for v in flap.data.vertices]
         for side in ("Port", "Starboard"):
-            install_on_material(bpy.data.materials[f"KSAStarship_Flap{kind}{side}"], flap, 'X',
+            frame = flap if side == "Port" else mirror_frame(flap)
+            install_on_material(bpy.data.materials[f"KSAStarship_Flap{kind}{side}"], frame, 'X',
                                 min(xs), max(xs) - min(xs), FLAP_OVERRIDES)
+        starboard_material(flap, bpy.data.materials[f"KSAStarship_Flap{kind}Starboard"])
+
+
+FRAMES = "Steel frames (not exported)"
+
+
+def mirror_frame(flap, ref_name="Body"):
+    """The starboard flap is the port one mirrored across the ship's centre plane (its Mirror modifier,
+    about the Body root's XY plane), but a flap's frame is turned (the forward ones are swept too), so
+    reading the starboard copy in the port flap's frame turns its grid. This empty is the port frame's
+    mirror image: the starboard copy reads in it exactly what its port twin reads in the flap's own,
+    so its panels are the mirror of the port's. Re-made from the flap's pose by install_ship()."""
+    name = f"{flap.name} (starboard steel frame)"
+    coll = bpy.data.collections.get(FRAMES) or bpy.data.collections.new(FRAMES)
+    if coll.name not in bpy.context.scene.collection.children:
+        bpy.context.scene.collection.children.link(coll)
+    e = bpy.data.objects.get(name)
+    if e is None:
+        e = bpy.data.objects.new(name, None)
+        coll.objects.link(e)
+    ref = bpy.data.objects[ref_name].matrix_world
+    mirror = ref @ Matrix.Scale(-1.0, 4, (0.0, 0.0, 1.0)) @ ref.inverted()      # across the ref's XY plane
+    e.matrix_world = mirror @ flap.matrix_world
+    e.hide_viewport = e.hide_render = True
+    return e
+
+
+def starboard_material(flap, mat):
+    """In the .blend the starboard flap is the port one's Mirror modifier copy, faces and material
+    alike, so it drew with the port material. A last geometry-nodes step gives the mirrored half (the
+    faces across the ship's centre plane, world Z > 0) the starboard material. The export bakes the
+    flap without its Mirror and builds the starboard part itself, so this only changes what Blender
+    shows."""
+    name = "KSA Starboard Material"
+    ng = bpy.data.node_groups.get(name)
+    if ng is None:
+        ng = bpy.data.node_groups.new(name, 'GeometryNodeTree')
+        ng.interface.new_socket("Geometry", in_out='INPUT', socket_type='NodeSocketGeometry')
+        ng.interface.new_socket("Material", in_out='INPUT', socket_type='NodeSocketMaterial')
+        ng.interface.new_socket("Geometry", in_out='OUTPUT', socket_type='NodeSocketGeometry')
+        N, L = ng.nodes, ng.links
+        gi, go = N.new('NodeGroupInput'), N.new('NodeGroupOutput')
+        selfo = N.new('GeometryNodeSelfObject')
+        oi = N.new('GeometryNodeObjectInfo'); oi.transform_space = 'ORIGINAL'
+        L.new(selfo.outputs[0], oi.inputs['Object'])
+        tp = N.new('FunctionNodeTransformPoint')
+        L.new(N.new('GeometryNodeInputPosition').outputs[0], tp.inputs['Vector']); L.new(oi.outputs['Transform'], tp.inputs['Transform'])
+        sep = N.new('ShaderNodeSeparateXYZ'); L.new(tp.outputs[0], sep.inputs[0])
+        cmp = N.new('FunctionNodeCompare'); cmp.data_type = 'FLOAT'; cmp.operation = 'GREATER_THAN'
+        L.new(sep.outputs[2], cmp.inputs['A']); cmp.inputs['B'].default_value = 0.0
+        sm = N.new('GeometryNodeSetMaterial')
+        L.new(gi.outputs['Geometry'], sm.inputs['Geometry']); L.new(cmp.outputs[0], sm.inputs['Selection'])
+        L.new(gi.outputs['Material'], sm.inputs['Material'])
+        L.new(sm.outputs[0], go.inputs[0])
+    mod = next((m for m in flap.modifiers if m.type == 'NODES' and m.node_group is ng), None)
+    if mod is None:
+        mod = flap.modifiers.new("Starboard material", 'NODES'); mod.node_group = ng
+    for it in ng.interface.items_tree:
+        if getattr(it, 'in_out', '') == 'INPUT' and it.name == "Material":
+            getattr(mod.properties.inputs, it.identifier).value = mat
+    flap.modifiers.move(flap.modifiers.find(mod.name), len(flap.modifiers) - 1)     # after the Mirror
+    return mod

@@ -156,6 +156,11 @@ def bake(sets=STEEL_SETS, samples=8):
             g = nt.nodes["SS Starship Steel"]
             sw = nt.nodes["SS switch"]; sw_was = sw.outputs[0].default_value
             sw.outputs[0].default_value = 1.0                       # bake the procedural, not the old set
+            # a starboard flap set is baked onto the port flap (same UVs): read it in the port flap's own
+            # frame, which is what the starboard copy reads in its mirrored frame
+            tc = nt.nodes.get("SS coords"); tc_was = tc.object if tc else None
+            if tc is not None and set_name.endswith("Starboard"):
+                tc.object = bpy.data.objects[SOURCES[set_name]]
             obj = _copy(bpy.data.objects[SOURCES[set_name]], mat)
             try:
                 for kind, cs, how, sock in (("Diffuse", 'sRGB', 'EMIT', g.outputs['Base Color']),
@@ -185,6 +190,8 @@ def bake(sets=STEEL_SETS, samples=8):
                 me = obj.data
                 bpy.data.objects.remove(obj); bpy.data.meshes.remove(me)
                 sw.outputs[0].default_value = sw_was
+                if tc is not None:
+                    tc.object = tc_was
     finally:
         sc.render.engine, sc.cycles.samples, sc.cycles.device, sc.cycles.use_denoising = keep
     return done
