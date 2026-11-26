@@ -29,6 +29,9 @@ AO_DISTANCE = 0.015               # ambient occlusion reach: just the tile gaps 
 # CHAMFER_DEPTH deep. The tile material in the .blend is left as it is.
 CHAMFER = 0.06                    # ~0.7 cm (was 0.13, 4 mm deep: the cracks read too deep and dark)
 CHAMFER_DEPTH = 0.0015
+# Off: rounded rims read as deep dark cracks. The tiles' own slight unevenness (heat_shield.py's tile
+# jitter: each tile tilted and raised a touch) gives the texture its life instead.
+RIM_ROUNDING = False
 TILE_MATERIAL = "KSAStarship_HeatTile"
 PARTS = {   # part: (coating object, tiles object, texture size, flap object or None)
     "Body": ("Heat shield coating", "Heat shield tiles", 4096, None),
@@ -278,7 +281,7 @@ def bake(part, samples=4, ao_samples=32):
             img.colorspace_settings.name = cs
             if kind == 'AO':
                 sc.cycles.samples = max(samples, ao_samples)
-            if kind == 'NORMAL':
+            if kind == 'NORMAL' and RIM_ROUNDING:
                 with _Chamfer():
                     _bake_pass(low, highs, img, kind, channel)
             else:
