@@ -81,6 +81,7 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Grid", "Pillow", F, 0.003, 0, 0.1, "Oil-canning: each panel bulges out or dishes in, and leans a little, by up to this (m)"),
     ("Grid", "Oil-can Rows", F, 1, 1, 10, "Oil-canning cells per ring (whole number): tall rings bulge as several sheets"),
     ("Grid", "Nose Panel Pillow", F, 0.012, 0, 0.1, "Nose: the tall ring's and the top's panels are each one oil-canning sheet, bulging by up to this (m)"),
+    ("Grid", "Tall Ring Ripples", F, 1, 1, 10, "Nose: oil-canning cells up each tall-ring panel (whole number)"),
     ("Spot Welds", "Weld Pitch", F, 0.05, 0.005, 1, "Spacing of spot welds down a stringer (m)"),
     ("Spot Welds", "Weld Radius", F, 0.006, 0.001, 0.05, "(m)"),
     ("Spot Welds", "Weld Depth", F, 0.00015, 0, 0.005, "Dimple depth (m); keep faint"),
@@ -95,7 +96,7 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Segments", "Bay Group Chance", F, 0.1, 0, 1, "Tiles with a dash/dot group in every bay at one height"),
     ("Segments", "Dash Row Chance", F, 0.25, 0, 1, "Rings with a dash/dot group in every bay round the ring"),
     ("Segments", "Group Skip", F, 0.25, 0, 1, "Fraction of bays missing their group"),
-    ("Segments", "Fleck Density", F, 0.15, 0, 1, "Loose dark flecks: chance per 30 cm cell"),
+    ("Segments", "Fleck Density", F, 0.0, 0, 1, "Loose dark flecks: chance per 30 cm cell"),
     ("Segments", "Fastener Radius", F, 0.015, 0.001, 0.05, "Bolt head radius (m)"),
     ("Segments", "Mark Relief", F, 0.0002, 0, 0.01, "How far marks stand proud (m); more and their"
      " edges catch the sky as a pale outline"),
@@ -123,6 +124,10 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Ring Grime", "Grime Width Above", F, 0.05, 0, 1, "Band width above the weld (m)"),
     ("Ring Grime", "Grime Width Below", F, 0.15, 0, 2, "Band width below the weld (m)"),
     ("Ring Grime", "Oxidation Color", C, (0.16, 0.11, 0.07, 1), None, None, "Heat tint / oxidation"),
+    ("Ring Grime", "Grime Patch Chance", F, 0.4, 0, 1, "Weld grime comes in patches: the share of each weld's stretches that have one"),
+    ("Ring Grime", "Grime Patch Length", F, 0.8, 0.05, 10, "The stretches a weld is cut into, each with at most one patch (m)"),
+    ("Ring Grime", "Weld Grime Color", C, (0.50, 0.46, 0.39, 1), None, None, "Weld residue: off-white with a brown tinge"),
+    ("Ring Grime", "Seam Grime", F, 0.0, 0, 3, "Nose: weld grime on the vertical seams between the tall ring's and top section's panels too (x Ring Grime)"),
     ("Dirt", "Groove Dirt", F, 0.1, 0, 1, "Grime along the stringer seams"),
     ("Dirt", "Plain", F, 0.0, 0, 1, "1 = no greebles (doublers, ports, ladders, dash groups, flecks, spacers, dense and ridged rings). The materials feed it the mesh attribute ksa_plain (the trunking)"),
     ("Dirt", "AO Dirt", F, 0.0, 0, 1, "Grime where the surface is tucked in, 0..1: the materials feed it the mesh attribute ksa_ao_dirt (the trunking works it out from how close it is to the hull)"),
@@ -367,8 +372,9 @@ def build_group():
     # and along, its own way, so neighbouring panels catch the light differently. All of it fades to
     # nothing at the grid lines (sin and sin^2 shapes), so it never creases there.
     rows = M('ROUND', mx(G("Oil-can Rows"), 1.0))
-    big = add(in2, in3)                                     # the nose's tall ring and top panels:
-    rows = add(rows, mul(big, sub(1.0, rows)))              # each panel one sheet
+    big = add(in2, in3)                                     # the nose's tall ring and top panels: a few
+    tallR = M('ROUND', mx(G("Tall Ring Ripples"), 1.0))     # sheets up each tall panel, one per top panel
+    rows = add(rows, add(mul(in2, sub(tallR, rows)), mul(in3, sub(1.0, rows))))
     rr = mul(r, rows)                                       # oil-canning cells: Oil-can Rows per ring
     iC = M('FLOOR', rr)
     panC = white(xyz(iS, iC, 4.0), "oil-can cell random").outputs['Value']
@@ -611,16 +617,37 @@ def build_group():
         return M('POWER', white(xyz(line_id, 2.0, 77.0), label).outputs['Value'], G("Ring Grime Bias"))
 
     sec["cur"] = "Ring weld grime"
-    wRing = lbl(mul(ring_weight(lineR, "ring grime random"), G("Ring Grime")), "weld grime weight")
-    rc = rgb(white(xyz(lineR, 3.0, 79.0), "ring grime shape").outputs['Color'])
-    dvR = mul(er, G("Ring Height"))  # + above the nearest weld, - below
-    wa = mul(G("Grime Width Above"), madd(rc[0], 0.8, 0.6))
-    wb = mul(G("Grime Width Below"), madd(rc[1], 1.2, 0.4))
-    width = madd(lt(dvR, 0.0), sub(wb, wa), wa)
-    prof = gauss(dvR, width)
+    # residue from welding, in patches here and there along each weld, spreading both ways off it
+    # (like the heat shield's mortar smears): each weld cut into Grime Patch Length stretches, a share
+    # of them (Grime Patch Chance) with a patch: its own place and length in the stretch, its own reach
+    # above and below, its own strength (heavy ones rarer: Ring Grime Bias)
     blot = smooth(noise(P, 1.5, 3.0, 0.6, "grime blotches"), 0.3, 0.7, 0.45, 1.0)
-    runs = smooth(noise(vmul(P, (30.0, 30.0, 1.0)), 1.0, 3.0, 0.5, "grime runs"), 0.3, 0.7, 0.7, 1.0)
-    grime = lbl(mn(mul(mul(prof, wRing), mul(blot, runs)), 1.0), "RING GRIME")
+    speck = smooth(noise(P, 40.0, 2.0, 0.6, "weld spatter"), 0.35, 0.75, 0.55, 1.0)
+
+    def patches(a, d, line_id, seed, tag):
+        """Grime along a weld: a = metres along it, d = metres off it (+ one side, - the other)."""
+        pl = mx(G("Grime Patch Length"), 0.05)
+        ca = div(a, pl)
+        ic = M('FLOOR', ca)
+        f = M('FRACT', ca)
+        w = white(xyz(line_id, ic, seed), tag + " patch random")
+        c = rgb(w.outputs['Color'])
+        c2 = rgb(white(xyz(line_id, ic, seed + 1.0), tag + " patch random B").outputs['Color'])
+        here = lt(w.outputs['Value'], G("Grime Patch Chance"))
+        mid = madd(c[0], 0.5, 0.25)                                    # centre 0.25..0.75 of the stretch
+        half = mn(madd(c[1], 0.3, 0.12), mn(mid, sub(1.0, mid)))       # half length, inside the stretch
+        along = smooth(absv(sub(f, mid)), half, mul(half, 0.4))        # soft ends
+        wa = mul(G("Grime Width Above"), madd(c2[0], 1.4, 0.3))
+        wb = mul(G("Grime Width Below"), madd(c2[1], 1.4, 0.3))
+        prof = gauss(d, madd(lt(d, 0.0), sub(wb, wa), wa))
+        strength = mul(madd(M('POWER', c[2], G("Ring Grime Bias")), 0.65, 0.35), G("Ring Grime"))
+        return mul(mul(mul(along, prof), mul(strength, here)), mul(blot, speck))
+
+    dvR = mul(er, G("Ring Height"))  # + above the nearest weld, - below
+    gRing = patches(fu, dvR, lineR, 79.0, "ring")
+    # the nose's big panels: their vertical seams too (Seam Grime), metres along = height
+    gSeam = mul(patches(z, mul(es, bayW), add(lineS, mul(in3, 500.0)), 83.0, "seam"), mul(big, G("Seam Grime")))
+    grime = lbl(mn(mx(gRing, gSeam), 1.0), "RING GRIME")
     weldLine = lbl(mul(mul(gauss(dR, G("Weld Line Width")), G("Weld Line")), madd(blot, 0.5, 0.5)), "WELD LINE")
 
     # ---------------- streaks ----------------
@@ -715,7 +742,7 @@ def build_group():
     tinted = new('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY', label="heat tinted steel")
     L.new(heat, tinted.inputs[0]); L.new(steel.outputs[0], tinted.inputs[6]); L.new(ramp.outputs['Color'], tinted.inputs[7])
     col = mixc(streaks, tinted.outputs[2], G("Streak Color"), "streak stain")
-    col = mixc(grime, col, G("Oxidation Color"), "ring grime")
+    col = mixc(grime, col, G("Weld Grime Color"), "weld grime")
     col = mixc(weldLine, col, G("Oxidation Color"), "weld line")
     col = mixc(dirt, col, G("Dirt Color"), "dirt")
     # rust or darker, picked per 12 cm cell so each mark mostly gets one colour
@@ -932,7 +959,9 @@ NOSE_OVERRIDES = {  # the nose: its three sections, a touch rougher, greebles of
     "Middle Panel Bays": 4, "Top Panel Bays": 4, "Top Panel Height": 1.3, "Top Panel Offset": 0.25,
     "Roughness": 0.33, "Groove Dirt": 0.35, "Weld Line": 0.5,     # seams read as dark lines, as in the photo
     # the barrel's oil-canning (BODY_OVERRIDES) on the nose too; above the rings one sheet per panel
-    "Nose Panel Pillow": 0.024, "Oil-can Rows": 3, "Pillow": 0.006, "Unevenness": 0.025, "Unevenness Scale": 0.45, "Panel Roughness Random": 0.04,
+    "Nose Panel Pillow": 0.03, "Tall Ring Ripples": 3, "Oil-can Rows": 3, "Pillow": 0.006,
+    # weld grime in patches on the ring welds and the big panels' vertical seams, as strong as the body's
+    "Seam Grime": 1.0, "Ring Grime": 1.35, "Ring Grime Bias": 6.8, "Grime Width Below": 0.38, "Unevenness": 0.025, "Unevenness Scale": 0.45, "Panel Roughness Random": 0.04,
     "Doubler Chance": 0, "Port Chance": 0, "Ladder Chance": 0, "Bay Group Chance": 0, "Dash Row Chance": 0,
     "Fleck Density": 0, "Spacers per Ring": 0, "Dense Ring Chance": 0, "Dense Bottom Rings": 0, "Ridged Ring": 0,
 }
