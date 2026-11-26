@@ -32,6 +32,11 @@ CHAMFER_DEPTH = 0.0015
 # Off: rounded rims read as deep dark cracks. The tiles' own slight unevenness (heat_shield.py's tile
 # jitter: each tile tilted and raised a touch) gives the texture its life instead.
 RIM_ROUNDING = False
+# Instead, in the colour pass only, a thin dark border round each tile (BORDER of the way in from the rim,
+# in "tile_edge" units: ~5 mm on a 0.27 m tile, less on the small ones), so the tile pattern reads
+# without the deep look of rounded rims. The tile material in the .blend is left as it is.
+BORDER = 0.045
+BORDER_COLOR = (0.004, 0.004, 0.0045, 1.0)
 TILE_MATERIAL = "KSAStarship_HeatTile"
 PARTS = {   # part: (coating object, tiles object, texture size, flap object or None)
     "Body": ("Heat shield coating", "Heat shield tiles", 4096, None),
@@ -183,6 +188,42 @@ class _Chamfer:
             nt.links.new(self.was, self.bs.inputs['Normal'])
 
 
+class _Border:
+    """While open, the tile material's base colour goes near-black in a thin band at each tile's rim."""
+    def __enter__(self):
+        self.m = bpy.data.materials.get(TILE_MATERIAL)
+        self.nodes = []
+        if self.m is None:
+            return self
+        nt = self.m.node_tree
+        bs = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+        src = bs.inputs['Base Color']
+        self.was = src.links[0].from_socket if src.is_linked else None
+        at = nt.nodes.new('ShaderNodeAttribute'); at.attribute_type = 'GEOMETRY'; at.attribute_name = "tile_edge"
+        mr = nt.nodes.new('ShaderNodeMapRange'); mr.interpolation_type = 'SMOOTHSTEP'
+        nt.links.new(at.outputs['Fac'], mr.inputs[0])
+        mr.inputs[1].default_value = 1.0 - BORDER; mr.inputs[2].default_value = 1.0 - BORDER * 0.4   # 1 at the rim
+        mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'
+        nt.links.new(mr.outputs[0], mix.inputs[0])
+        if self.was is not None:
+            nt.links.new(self.was, mix.inputs[6])
+        else:
+            mix.inputs[6].default_value = src.default_value
+        mix.inputs[7].default_value = BORDER_COLOR
+        nt.links.new(mix.outputs[2], src)
+        self.bs, self.nodes, self.default = bs, [at, mr, mix], tuple(src.default_value)
+        return self
+
+    def __exit__(self, *exc):
+        if not self.nodes:
+            return
+        nt = self.m.node_tree
+        for n in self.nodes:
+            nt.nodes.remove(n)
+        if self.was is not None:
+            nt.links.new(self.was, self.bs.inputs['Base Color'])
+
+
 def _bake_pass(low, highs, img, kind, channel):
     """kind 'EMIT' with each high material's `channel` routed to emission, 'NORMAL', or 'AO'."""
     sc = bpy.context.scene
@@ -283,6 +324,9 @@ def bake(part, samples=4, ao_samples=32):
                 sc.cycles.samples = max(samples, ao_samples)
             if kind == 'NORMAL' and RIM_ROUNDING:
                 with _Chamfer():
+                    _bake_pass(low, highs, img, kind, channel)
+            elif kind_name == "Diffuse" and BORDER > 0:
+                with _Border():
                     _bake_pass(low, highs, img, kind, channel)
             else:
                 _bake_pass(low, highs, img, kind, channel)
