@@ -880,10 +880,10 @@ NOSE_OVERRIDES = {  # the nose: its three sections, a touch rougher, greebles of
     # bottom: the constant-radius part, the body's rings carried on (3 rings, ending where the taper
     # starts); then the rest up to the heat shield's hoop (x 29.84) split 2 : 1 along the surface:
     # the tall ring, then a short band of square panels disappearing under the shield
-    # (from the photo: the tall ring's seams about two bays apart; the top a couple of rows of big
+    # (from the photo: the tall ring's seams four bays apart; the top a couple of rows of big
     # square panels, four bays wide, their seams a quarter panel off the tall ring's)
     "Nose Sections": 1, "Section 1 End": 21.93, "Section 2 End": 27.25,
-    "Middle Panel Bays": 2, "Top Panel Bays": 4, "Top Panel Height": 1.3, "Top Panel Offset": 0.25,
+    "Middle Panel Bays": 4, "Top Panel Bays": 4, "Top Panel Height": 1.3, "Top Panel Offset": 0.25,
     "Roughness": 0.33, "Groove Dirt": 0.35, "Weld Line": 0.5,     # seams read as dark lines, as in the photo
     "Doubler Chance": 0, "Port Chance": 0, "Ladder Chance": 0, "Bay Group Chance": 0, "Dash Row Chance": 0,
     "Fleck Density": 0, "Spacers per Ring": 0, "Dense Ring Chance": 0, "Dense Bottom Rings": 0, "Ridged Ring": 0,
