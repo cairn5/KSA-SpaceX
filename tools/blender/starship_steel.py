@@ -65,8 +65,10 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Layout", "Nose Sections", F, 0.0, 0, 1, "1 = the nose: rings up to Section 1 End, one tall ring to Section 2 End, square panels above"),
     ("Layout", "Section 1 End", F, 21.08, None, None, "Hull-frame Z where the ringed bottom section ends (m)"),
     ("Layout", "Section 2 End", F, 24.6, None, None, "Hull-frame Z where the tall ring ends and the square panels start (m)"),
-    ("Layout", "Top Panel Height", F, 0.32, 0.05, 5, "Height of the top section's panels (m): about a bay, so they're square"),
-    ("Layout", "Top Panel Offset", F, 0.25, 0, 1, "Top panels' sideways offset from the stringers below, in bays"),
+    ("Layout", "Middle Panel Bays", F, 1, 1, 50, "Nose: stringer bays per panel in the tall ring (its seams every this many bays)"),
+    ("Layout", "Top Panel Bays", F, 4, 1, 50, "Nose: stringer bays per square panel in the top section"),
+    ("Layout", "Top Panel Height", F, 1.3, 0.05, 5, "Height of the top section's panels (m): about their width, so they're square"),
+    ("Layout", "Top Panel Offset", F, 0.25, 0, 1, "Top panels' sideways offset from the tall ring's seams, as a fraction of a top panel"),
     ("Grid", "Ring Height", F, 1.83, 0.05, 100, "Height of each welded barrel ring (m); planar: row height"),
     ("Grid", "Stringers", F, 72, 1, 2000, "Internal stringers around the circumference (whole number)"),
     ("Grid", "Ring Groove Width", F, 0.09, 0, 1, "Soft width of the ring weld indentation (m)"),
@@ -304,7 +306,13 @@ def build_group():
     r_2 = add(1000.0, div(sub(z, S1), H2))
     r_3 = add(2000.0, div(sub(z, S2), H3))
     r0 = add(r_b, add(mul(in2, sub(r_2, r_b)), mul(in3, sub(r_3, r_b))))
-    s0 = add(s0, mul(in3, G("Top Panel Offset")))
+    # the tall ring's seams every Middle Panel Bays; the top's square panels Top Panel Bays wide, offset
+    # a fraction of a panel from the seams below. "Stringer" lines are then these seams, a panel apart.
+    MB, TB = G("Middle Panel Bays"), G("Top Panel Bays")
+    s_mid = div(s0, MB)
+    s_top = add(div(s0, TB), G("Top Panel Offset"))
+    s0 = add(s0, add(mul(in2, sub(s_mid, s0)), mul(in3, sub(s_top, s0))))
+    bayW = lbl(mul(bayW, add(1.0, add(mul(in2, sub(MB, 1.0)), mul(in3, sub(TB, 1.0))))), "panel width m")
     # grid lines wander a little (Grid Warp m): a smooth offset of both coordinates
     ws = rand_pm(noise(vadd(P, (11.0, 3.0, 0.0)), G("Grid Warp Scale"), 1.0, 0.5, "warp across"))
     wr = rand_pm(noise(vadd(P, (0.0, 17.0, 5.0)), G("Grid Warp Scale"), 1.0, 0.5, "warp along"))
@@ -872,8 +880,11 @@ NOSE_OVERRIDES = {  # the nose: its three sections, a touch rougher, greebles of
     # bottom: the constant-radius part, the body's rings carried on (3 rings, ending where the taper
     # starts); then the rest up to the heat shield's hoop (x 29.84) split 2 : 1 along the surface:
     # the tall ring, then a short band of square panels disappearing under the shield
-    "Nose Sections": 1, "Section 1 End": 21.93, "Section 2 End": 27.25, "Top Panel Height": 0.29,
-    "Top Panel Offset": 0.25, "Roughness": 0.33,
+    # (from the photo: the tall ring's seams about two bays apart; the top a couple of rows of big
+    # square panels, four bays wide, their seams a quarter panel off the tall ring's)
+    "Nose Sections": 1, "Section 1 End": 21.93, "Section 2 End": 27.25,
+    "Middle Panel Bays": 2, "Top Panel Bays": 4, "Top Panel Height": 1.3, "Top Panel Offset": 0.25,
+    "Roughness": 0.33, "Groove Dirt": 0.35, "Weld Line": 0.5,     # seams read as dark lines, as in the photo
     "Doubler Chance": 0, "Port Chance": 0, "Ladder Chance": 0, "Bay Group Chance": 0, "Dash Row Chance": 0,
     "Fleck Density": 0, "Spacers per Ring": 0, "Dense Ring Chance": 0, "Dense Bottom Rings": 0, "Ridged Ring": 0,
 }
