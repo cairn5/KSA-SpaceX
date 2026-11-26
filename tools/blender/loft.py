@@ -63,10 +63,14 @@ def build_group():
                                # the lee test's rays start no further inboard than this (the fin's local Y at
                                # its root), so the strip between the root and the hull counts as over the fin
                                ("Root Y", 'NodeSocketFloat', -1000.0),
+                               # nothing more than Body Depth inside the Body Object (the hull it sits on)
+                               ("Body Object", 'NodeSocketObject', None), ("Body Depth", 'NodeSocketFloat', 0.005),
                                # tiles instead of the surface: small hex tiles laid over it
                                ("Tiles", 'NodeSocketBool', False), ("Tile Material", 'NodeSocketMaterial', None),
                                ("Tile Radius", 'NodeSocketFloat', 0.05), ("Tile Thickness", 'NodeSocketFloat', 0.035),
-                               ("Tile Gap", 'NodeSocketFloat', 0.002), ("Coating", 'NodeSocketFloat', 0.004)):
+                               ("Tile Gap", 'NodeSocketFloat', 0.002), ("Coating", 'NodeSocketFloat', 0.004),
+                               # the black under-seal the tiles sit on (with the tiles only)
+                               ("Coating Material", 'NodeSocketMaterial', None)):
         s = I.new_socket(name, in_out='INPUT', socket_type=typ)
         if default is not None:
             s.default_value = default
@@ -196,12 +200,62 @@ def build_group():
         a = N.new('FunctionNodeBooleanMath'); a.operation = 'AND'; L.new(G["Cut"], a.inputs[0]); L.new(o.outputs[0], a.inputs[1])
         return a.outputs[0]
 
-    # tested at the corners, and a face goes if any corner is cut: no face reaches over the fin (a face
-    # tested at its centre could stick out up to half its size)
+    bo = N.new('GeometryNodeObjectInfo'); bo.transform_space = 'RELATIVE'; L.new(G["Body Object"], bo.inputs['Object'])
+
+    def nearest_body(p):
+        """The body's nearest surface to p: (inside more than Body Depth?, that point, its normal).
+        No Body Object: never inside."""
+        sn = N.new('GeometryNodeSampleNearestSurface'); sn.data_type = 'FLOAT_VECTOR'
+        L.new(bo.outputs['Geometry'], sn.inputs['Mesh']); L.new(p, sn.inputs['Sample Position'])
+        L.new(N.new('GeometryNodeInputPosition').outputs[0], sn.inputs['Value'])
+        sn2 = N.new('GeometryNodeSampleNearestSurface'); sn2.data_type = 'FLOAT_VECTOR'
+        L.new(bo.outputs['Geometry'], sn2.inputs['Mesh']); L.new(p, sn2.inputs['Sample Position'])
+        L.new(N.new('GeometryNodeInputNormal').outputs[0], sn2.inputs['Value'])
+        d = N.new('ShaderNodeVectorMath'); d.operation = 'DOT_PRODUCT'
+        L.new(vmath('SUBTRACT', sn.outputs['Value'], p), d.inputs[0]); L.new(sn2.outputs['Value'], d.inputs[1])
+        return math_('GREATER_THAN', d.outputs['Value'], G["Body Depth"]), sn.outputs['Value'], sn2.outputs['Value']
+
+    # the body's ends (along X): nothing past them either (the aft shroud would run past the skirt)
+    bst = N.new('GeometryNodeAttributeStatistic'); bst.data_type = 'FLOAT'; bst.domain = 'POINT'
+    bsep = N.new('ShaderNodeSeparateXYZ'); L.new(N.new('GeometryNodeInputPosition').outputs[0], bsep.inputs[0])
+    L.new(bo.outputs['Geometry'], bst.inputs['Geometry']); L.new(bsep.outputs[0], bst.inputs['Attribute'])
+
+    def past_ends(p):
+        """Whether p is more than Body Depth beyond the body's ends along X (no body: never)."""
+        sx = N.new('ShaderNodeSeparateXYZ'); L.new(p, sx.inputs[0])
+        lo = math_('LESS_THAN', sx.outputs[0], math_('SUBTRACT', bst.outputs['Min'], G["Body Depth"]))
+        hi = math_('GREATER_THAN', sx.outputs[0], math_('ADD', bst.outputs['Max'], G["Body Depth"]))
+        some = math_('GREATER_THAN', bst.outputs['Range'], 0.0)
+        return math_('MULTIPLY', math_('MAXIMUM', lo, hi), some)
+
+    def inside_body(p):
+        return math_('MAXIMUM', nearest_body(p)[0], past_ends(p))
+
+    # tested at the corners: a face goes if any corner is over the fin (a face tested at its centre could
+    # stick out up to half its size), or if all its corners are inside the body (the edge that meets the
+    # hull stays, so there's no gap at the join)
+    pos = N.new('GeometryNodeInputPosition').outputs[0]
     fod = N.new('GeometryNodeFieldOnDomain'); fod.data_type = 'FLOAT'; fod.domain = 'POINT'
-    L.new(cut_at(N.new('GeometryNodeInputPosition').outputs[0]), fod.inputs[0])
-    shell = N.new('GeometryNodeDeleteGeometry'); shell.domain = 'FACE'
-    L.new(st.outputs[0], shell.inputs['Geometry']); L.new(math_('GREATER_THAN', fod.outputs[0], 0.001), shell.inputs['Selection'])
+    L.new(cut_at(pos), fod.inputs[0])
+    fin = N.new('GeometryNodeFieldOnDomain'); fin.data_type = 'FLOAT'; fin.domain = 'POINT'
+    # (inside the hull only: what's past the body's ends is flattened onto them below, the end cap with it)
+    L.new(math_('MULTIPLY', nearest_body(pos)[0], math_('SUBTRACT', 1.0, past_ends(pos))), fin.inputs[0])
+    gone = math_('MAXIMUM', math_('GREATER_THAN', fod.outputs[0], 0.001), math_('GREATER_THAN', fin.outputs[0], 0.999))
+    dshell = N.new('GeometryNodeDeleteGeometry'); dshell.domain = 'FACE'
+    L.new(st.outputs[0], dshell.inputs['Geometry']); L.new(math_('GREATER_THAN', gone, 0.5), dshell.inputs['Selection'])
+    # what's left still inside (the faces that cross the hull, the end caps): onto the hull, 1 mm out
+    ins, near_p, near_n = nearest_body(N.new('GeometryNodeInputPosition').outputs[0])
+    shell = N.new('GeometryNodeSetPosition'); L.new(dshell.outputs[0], shell.inputs['Geometry'])
+    L.new(math_('MULTIPLY', ins, math_('SUBTRACT', 1.0, past_ends(N.new('GeometryNodeInputPosition').outputs[0]))), shell.inputs['Selection'])
+    L.new(vmath('ADD', near_p, vmath('SCALE', vmath('NORMALIZE', near_n), scale=0.001)), shell.inputs['Position'])
+    # ... and past the body's ends: onto the end plane (a flat end, flush with the body's)
+    epos = N.new('ShaderNodeSeparateXYZ'); L.new(N.new('GeometryNodeInputPosition').outputs[0], epos.inputs[0])
+    ex = math_('MINIMUM', math_('MAXIMUM', epos.outputs[0], bst.outputs['Min']), bst.outputs['Max'])
+    ec = N.new('ShaderNodeCombineXYZ'); L.new(ex, ec.inputs[0]); L.new(epos.outputs[1], ec.inputs[1]); L.new(epos.outputs[2], ec.inputs[2])
+    shell_e = N.new('GeometryNodeSetPosition'); L.new(shell.outputs[0], shell_e.inputs['Geometry'])
+    L.new(past_ends(N.new('GeometryNodeInputPosition').outputs[0]), shell_e.inputs['Selection'])
+    L.new(ec.outputs[0], shell_e.inputs['Position'])
+    shell = shell_e
 
     # ---- tiles: a hex lattice laid out over the surface (metres round and along), every tile corner
     # carried onto it through the loft's own grid, lifted along its normal ----
@@ -254,11 +308,23 @@ def build_group():
 
     centre = surface(Um, Vm)
     # a tile goes if its centre or any corner is cut (like the shell's faces): none hangs over the fin
-    cut_any = cut_at(centre)
+    # ... or sinks more than Body Depth into the body anywhere
+    def cut_or_in(q):
+        o_ = N.new('FunctionNodeBooleanMath'); o_.operation = 'OR'
+        L.new(cut_at(q), o_.inputs[0]); L.new(inside_body(q), o_.inputs[1])
+        return o_.outputs[0]
+
+    cut_any = cut_or_in(centre)
     for k in range(6):
         ang = math.radians(90 + 60 * k)                 # the lattice's hexes: corners along V
-        cu = cut_at(surface(math_('MULTIPLY_ADD', at, math.cos(ang), Um), math_('MULTIPLY_ADD', at, math.sin(ang), Vm)))
+        cu = cut_or_in(surface(math_('MULTIPLY_ADD', at, math.cos(ang), Um), math_('MULTIPLY_ADD', at, math.sin(ang), Vm)))
         orb = N.new('FunctionNodeBooleanMath'); orb.operation = 'OR'; L.new(cut_any, orb.inputs[0]); L.new(cu, orb.inputs[1])
+        cut_any = orb.outputs[0]
+    # ... or would reach past the body's ends (its corners are clamped to the loft, so test a radius out)
+    for sx_ in (-1.0, 1.0):
+        off = N.new('ShaderNodeCombineXYZ'); L.new(math_('MULTIPLY', at, sx_), off.inputs[0])
+        orb = N.new('FunctionNodeBooleanMath'); orb.operation = 'OR'; L.new(cut_any, orb.inputs[0])
+        L.new(past_ends(vmath('ADD', centre, off.outputs[0])), orb.inputs[1])
         cut_any = orb.outputs[0]
     keep = N.new('FunctionNodeBooleanMath'); keep.operation = 'NOT'; L.new(cut_any, keep.inputs[0])
     inside = math_('MULTIPLY', math_('LESS_THAN', Um, perim), math_('LESS_THAN', Vm, math_('ADD', length, math_('MULTIPLY', at, 0.5))))
@@ -312,8 +378,13 @@ def build_group():
     tfl = N.new('GeometryNodeFlipFaces'); L.new(tsp.outputs[0], tfl.inputs['Mesh'])
     nf = N.new('FunctionNodeBooleanMath'); nf.operation = 'NOT'; L.new(G["Flip"], nf.inputs[0]); L.new(nf.outputs[0], tfl.inputs['Selection'])
     tsm = N.new('GeometryNodeSetMaterial'); L.new(tfl.outputs[0], tsm.inputs['Geometry']); L.new(G["Tile Material"], tsm.inputs['Material'])
+    # the under-seal: the (cut) surface, lifted by Coating, matte black: everywhere there are tiles
+    csp = N.new('GeometryNodeSetPosition'); L.new(shell.outputs[0], csp.inputs['Geometry'])
+    L.new(vmath('SCALE', N.new('GeometryNodeInputNormal').outputs[0], scale=G["Coating"]), csp.inputs['Offset'])
+    csm = N.new('GeometryNodeSetMaterial'); L.new(csp.outputs[0], csm.inputs['Geometry']); L.new(G["Coating Material"], csm.inputs['Material'])
+    tj = N.new('GeometryNodeJoinGeometry'); L.new(tsm.outputs[0], tj.inputs[0]); L.new(csm.outputs[0], tj.inputs[0])
     out_sw = N.new('GeometryNodeSwitch'); out_sw.input_type = 'GEOMETRY'
-    L.new(G["Tiles"], out_sw.inputs['Switch']); L.new(shell.outputs[0], out_sw.inputs['False']); L.new(tsm.outputs[0], out_sw.inputs['True'])
+    L.new(G["Tiles"], out_sw.inputs['Switch']); L.new(shell.outputs[0], out_sw.inputs['False']); L.new(tj.outputs[0], out_sw.inputs['True'])
     L.new(out_sw.outputs[0], go.inputs[0])
     for n_, node in enumerate(N):
         node.location = ((n_ % 10) * 200, -(n_ // 10) * 220)
@@ -492,6 +563,8 @@ def setup_shrouds(keep_profiles=True):
                 "U Width": cfg["width"], "Loft Length": length, "V Length": cfg["v_length"],
                 "Cut": True, "Cut Object": flap, "Cut Radius": 0.08, "Lee Offset": 0.0,
                 "Cut Start": cut_start, "Cut End": cut_end, "Root Y": root_y,
+                "Body Object": bpy.data.objects[cfg["join"]], "Body Depth": 0.005,
+                "Coating Material": bpy.data.materials.get("KSAStarship_TileCoating"),
                 "Tile Material": bpy.data.materials.get("KSAStarship_HeatTile")}
         for it in ng.interface.items_tree:
             if getattr(it, 'in_out', '') == 'INPUT' and it.socket_type != 'NodeSocketGeometry':
