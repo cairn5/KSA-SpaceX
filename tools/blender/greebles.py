@@ -42,7 +42,9 @@ RIDGED_RING = 2                 # starship_steel.RIDGED_RING: the ridged ring is
 FROM_MATERIAL = ("Stringers", "Ring Height", "Base", "Length", "Tile Bays", "Doubler Chance", "Port Chance",
                  "Seed", "Dense Ring Chance", "Dense Ring Offset Max", "Dense Bottom Rings", "Ridged Ring",
                  "Ridges per Bay", "Ridge Height", "Wide Ridges per Bay", "Wide Ridge Height", "Plate Thickness",
-                 "Spacers per Ring", "Spacer Width", "Spacer Length", "Spacer Thickness")
+                 "Spacers per Ring", "Spacer Width", "Spacer Length", "Spacer Thickness", "Ladder Chance",
+                 "Bay Group Chance", "Dash Row Chance", "Group Skip", "Fastener Radius", "Dense Panel Bays",
+                 "Dense Smooth Panels", "Dense Odd Panels")
 FLOATS = [  # name, default
     ("Stringers", 72.0), ("Ring Height", 1.83), ("Base", -16.5), ("Length", 33.0), ("Tile Bays", 6.0),
     ("Doubler Chance", 0.03), ("Port Chance", 0.015), ("Seed", 0.0), ("Dense Ring Chance", 1.0),
@@ -51,6 +53,9 @@ FLOATS = [  # name, default
     ("Plate Thickness", 0.0012), ("Port Cover Thickness", 0.0008), ("Spacers per Ring", 4.0),
     ("Spacer Width", 0.1), ("Spacer Length", 0.7), ("Spacer Thickness", 0.001), ("Band Thickness", 0.0015),
     ("Height Scale", 2.0), ("Hull Radius", 4.495), ("Embed", 0.002), ("Cover Reach", 0.8),
+    ("Ladder Chance", 0.08), ("Bay Group Chance", 0.1), ("Dash Row Chance", 0.25), ("Group Skip", 0.25),
+    ("Fastener Radius", 0.015), ("Dense Panel Bays", 2.0), ("Dense Smooth Panels", 0.15), ("Dense Odd Panels", 0.15),
+    ("Mark Height", 0.0015), ("Gasket Height", 0.0015),
 ]
 
 
@@ -244,6 +249,215 @@ def build_group():
     parts.append(instance(points(nW, xyz(mul(sW, bayW), vW, 0.0)), on, cylinder(8),
                           xyz(0.035, hW, sub(yW1, yW0)), rot=(math.pi / 2, 0.0, 0.0)))
 
+
+    # ================= the marks: every fastener, clip and dash the shader draws =================
+    # Each pattern: candidate points over its grid (cells x sub-positions), selected where the shader
+    # draws that mark, instanced as a small stud (hexagon: round marks) or block (rectangular ones).
+    tM = mul(G["Mark Height"], hs)
+
+    def stud():
+        return cylinder(6)
+
+    def mark_set(count_sock, u, v, base_h, sel, size_xy, shape, rot=None):
+        top = add(base_h, tM)
+        zc, ht = raised(top)
+        n = N.new('GeometryNodeInstanceOnPoints')
+        L.new(points(count_sock, xyz(u, v, zc)), n.inputs['Points']); link(sel, n.inputs['Selection'])
+        L.new(shape, n.inputs['Instance']); link(xyz(size_xy[0], size_xy[1], ht), n.inputs['Scale'])
+        if rot is not None:
+            link(rot, n.inputs['Rotation'])
+        parts.append(n.outputs[0])
+
+    c3 = add(c2, G["Ladder Chance"]); c4 = add(c3, G["Bay Group Chance"])
+
+    def cell_fields(cell):
+        """The shader's per-panel picks for panel `cell` (ring x tile)."""
+        iRc = floor(div(cell, NT)); tl = M('FLOORED_MODULO', cell, NT)
+        pk, _ = white(xyz(tl, iRc, 41.0))
+        _, aa = white(xyz(tl, iRc, 43.0))
+        _, bb = white(xyz(tl, iRc, 47.0))
+        pl = plain_ring(iRc)
+        return dict(iR=iRc, tile=tl, a=aa, b=bb, pl=pl,
+                    isD=AND(lt(pk, c1), pl), isO=AND(sub(lt(pk, c2), lt(pk, c1)), pl),
+                    isL=AND(sub(lt(pk, c3), lt(pk, c2)), pl), isB=AND(sub(lt(pk, c4), lt(pk, c3)), pl),
+                    u=mul(mul(add(tl, 0.5), G["Tile Bays"]), bayW), v=ring_mid(iRc))
+
+    def sub_index(K):
+        return floor(div(idx, K)), M('FLOORED_MODULO', idx, K)
+
+    rF = G["Fastener Radius"]
+    # -- doubler bolt borders: a grid round the plate's edge, 4 cm in, ~10 cm apart --
+    K = 144.0
+    cell, sb = sub_index(K)
+    f = cell_fields(cell)
+    i = floor(div(sb, 12.0)); j = M('FLOORED_MODULO', sb, 12.0)
+    hx2 = sub(madd(f["a"][0], 0.35, 0.25), 0.04); hy2 = sub(madd(f["a"][1], 0.3, 0.25), 0.04)
+    nx = add(M('ROUND', div(mul(hx2, 2.0), 0.1)), 1.0); ny = add(M('ROUND', div(mul(hy2, 2.0), 0.1)), 1.0)
+    edge = M('MAXIMUM', M('MAXIMUM', lt(i, 0.5), gt(i, sub(nx, 1.5))), M('MAXIMUM', lt(j, 0.5), gt(j, sub(ny, 1.5))))
+    sel = AND(f["isD"], lt(i, nx), lt(j, ny), edge)
+    u = add(add(f["u"], mul(rand_pm(f["a"][2]), 0.3)), add(mul(hx2, -1.0), mul(i, div(mul(hx2, 2.0), sub(nx, 1.0)))))
+    v = add(add(f["v"], mul(rand_pm(f["b"][0]), 0.2)), add(mul(hy2, -1.0), mul(j, div(mul(hy2, 2.0), sub(ny, 1.0)))))
+    mark_set(mul(nCells, K), u, v, tD, sel, (rF, rF), stud())
+
+    # -- ports: 20 bolts round the cover, a hexagon of bolt pairs outside, the gasket ring --
+    def port_centre(f):
+        R1_ = madd(f["a"][0], 0.06, 0.44)
+        return R1_, add(f["u"], mul(rand_pm(f["a"][2]), 0.25)), add(f["v"], mul(rand_pm(f["b"][0]), 0.08))
+
+    K = 20.0
+    cell, sb = sub_index(K)
+    f = cell_fields(cell)
+    R1, cu, cv = port_centre(f)
+    ph = mul(sb, 2 * math.pi / 20)
+    rb = sub(R1, 0.16)
+    mark_set(mul(nCells, K), madd(rb, M('COSINE', ph), cu), madd(rb, M('SINE', ph), cv), tO, f["isO"],
+             (0.024, 0.024), cube(2), rot=xyz(0.0, 0.0, ph))
+    K = 240.0                       # 6 edges x 20 along x 2 rows
+    cell, sb = sub_index(K)
+    f = cell_fields(cell)
+    R1, cu, cv = port_centre(f)
+    e = floor(div(sb, 40.0)); rest = M('FLOORED_MODULO', sb, 40.0)
+    m = sub(floor(div(rest, 2.0)), 10.0); row = madd(M('FLOORED_MODULO', rest, 2.0), 0.056, -0.028)
+    phe = madd(e, math.pi / 3, math.pi / 6)
+    apo = add(R1, 0.3)
+    t = mul(add(m, 0.5), 0.09)      # the shader's pairs sit half a pitch off the edge's middle
+    sel = AND(f["isO"], lt(M('ABSOLUTE', t), sub(mul(apo, math.tan(math.pi / 6)), 0.03)))
+    rr = add(apo, row)
+    u = add(cu, sub(mul(rr, M('COSINE', phe)), mul(t, M('SINE', phe))))
+    v = add(cv, add(mul(rr, M('SINE', phe)), mul(t, M('COSINE', phe))))
+    mark_set(mul(nCells, K), u, v, 0.0, sel, (0.013, 0.013), stud())
+    # the gasket: a ring 11 cm wide just outside the cover, on the hull
+    f = cell_fields(idx)
+    R1, cu, cv = port_centre(f)
+    gtop = mul(G["Gasket Height"], hs)
+    gzc, ght = raised(gtop)
+    circ = N.new('GeometryNodeCurvePrimitiveCircle'); circ.inputs['Resolution'].default_value = 48
+    circ.inputs['Radius'].default_value = 1.0
+    gin = N.new('GeometryNodeInstanceOnPoints')
+    L.new(points(nCells, xyz(cu, cv, gzc)), gin.inputs['Points']); link(f["isO"], gin.inputs['Selection'])
+    L.new(circ.outputs['Curve'], gin.inputs['Instance'])
+    link(xyz(sub(R1, 0.055), sub(R1, 0.055), 1.0), gin.inputs['Scale'])
+    greal = N.new('GeometryNodeRealizeInstances'); L.new(gin.outputs[0], greal.inputs[0])
+    prof = N.new('GeometryNodeCurvePrimitiveQuadrilateral'); prof.mode = 'RECTANGLE'
+    prof.inputs['Width'].default_value = 0.11; L.new(ght, prof.inputs['Height'])
+    c2m = N.new('GeometryNodeCurveToMesh'); L.new(greal.outputs[0], c2m.inputs['Curve'])
+    L.new(prof.outputs[0], c2m.inputs['Profile Curve'])
+    parts.append(c2m.outputs[0])
+
+    # -- dash ladders: 1-2 columns of rungs beside an interior stringer of the panel --
+    K = 32.0
+    cell, sb = sub_index(K)
+    f = cell_fields(cell)
+    col = M('FLOORED_MODULO', sb, 2.0); kk = sub(floor(div(sb, 2.0)), 8.0)
+    cols = add(floor(mul(f["b"][2], 2.0)), 1.0)
+    rung = madd(f["a"][2], 0.03, 0.09); half = madd(f["b"][1], 0.4, 0.3)
+    ly = mul(add(kk, 0.5), rung)
+    ks = add(floor(mul(f["a"][0], sub(G["Tile Bays"], 1.0))), 1.0)
+    sel = AND(f["isL"], lt(col, cols), lt(M('ABSOLUTE', ly), half))
+    u = add(add(f["u"], mul(sub(ks, mul(G["Tile Bays"], 0.5)), bayW)),
+            add(mul(rand_pm(f["a"][1]), 0.08), mul(sub(col, mul(sub(cols, 1.0), 0.5)), 0.14)))
+    v = add(add(f["v"], mul(rand_pm(f["b"][0]), 0.2)), ly)
+    mark_set(mul(nCells, K), u, v, 0.0, sel, (0.11, 0.036), cube(2))
+
+    # -- dash/dot groups: in every bay of a panel (Bay Group Chance) or of a whole ring (Dash Row Chance) --
+    def groups(n_cells, bay_of, iR_of, on_of, gy_of, kind_of, count_of, seed):
+        """6 sub-positions per bay: 2-3 dashes (kind < 0.5) or a 2-3 x 1-2 block of dots."""
+        cellg, sbg = sub_index(6.0)
+        bay = bay_of(cellg); iRg = iR_of(cellg)
+        skipv, _ = white(xyz(bay, iRg, seed))
+        keep = AND(on_of(cellg), sub(1.0, lt(skipv, G["Group Skip"])))
+        gyv, kd, ct = gy_of(cellg), kind_of(cellg), count_of(cellg)
+        cu_ = add(mul(add(bay, 0.5), bayW), mul(rand_pm(ct), 0.03))
+        cv_ = add(ring_mid(iRg), gyv)
+        isDash = lt(kd, 0.5)
+        nd = add(floor(mul(ct, 2.0)), 2.0)
+        mark_set(mul(n_cells, 6.0), add(cu_, mul(sub(sbg, mul(sub(nd, 1.0), 0.5)), 0.145)), cv_, 0.0,
+                 AND(keep, isDash, lt(sbg, nd)), (0.12, 0.044), cube(2))
+        nxd = add(floor(mul(ct, 2.0)), 2.0); nyd = add(floor(mul(fract(mul(ct, 7.0)), 2.0)), 1.0)
+        ix = M('FLOORED_MODULO', sbg, 3.0); iy = floor(div(sbg, 3.0))
+        mark_set(mul(n_cells, 6.0), add(cu_, mul(sub(ix, mul(sub(nxd, 1.0), 0.5)), 0.065)),
+                 add(cv_, mul(sub(iy, mul(sub(nyd, 1.0), 0.5)), 0.065)), 0.0,
+                 AND(keep, sub(1.0, isDash), lt(ix, nxd), lt(iy, nyd)), (0.04, 0.04), cube(2))
+
+    TBs = G["Tile Bays"]
+
+    def pcell(c):
+        return floor(div(c, TBs))
+
+    # panel groups: cell = (ring x tile) x bay-in-tile
+    groups(mul(nCells, TBs),
+           lambda c: add(mul(M('FLOORED_MODULO', pcell(c), NT), TBs), M('FLOORED_MODULO', c, TBs)),
+           lambda c: floor(div(pcell(c), NT)),
+           lambda c: cell_fields(pcell(c))["isB"],
+           lambda c: mul(rand_pm(cell_fields(pcell(c))["b"][0]), 0.6),
+           lambda c: cell_fields(pcell(c))["a"][1],
+           lambda c: cell_fields(pcell(c))["a"][2], 61.0)
+    # ring rows: cell = ring x bay
+    nS = G["Stringers"]
+
+    def ringv(c, seed):
+        _, w = white(xyz(floor(div(c, nS)), 0.0, seed))
+        return w
+
+    groups(mul(NR, nS),
+           lambda c: M('FLOORED_MODULO', c, nS),
+           lambda c: floor(div(c, nS)),
+           lambda c: AND(lt(ringv(c, 53.0)[0], G["Dash Row Chance"]), plain_ring(floor(div(c, nS)))),
+           lambda c: mul(rand_pm(ringv(c, 53.0)[1]), 0.65),
+           lambda c: ringv(c, 53.0)[2],
+           lambda c: ringv(c, 59.0)[0], 67.0)
+
+    # -- dense rivet rings: their dot fields, dashed verticals, tick rows and tall-tick band --
+    def dense_sel(iRd, s_mark, wantA):
+        isTop = AND(lt(iRd, add(start, 0.5)), gt(iRd, sub(start, sub(count, 0.5))), present)
+        isBottom = AND(lt(iRd, sub(G["Dense Bottom Rings"], 0.5)), gt(iRd, -0.5))
+        ridged = AND(lt(M('ABSOLUTE', sub(iRd, float(RIDGED_RING))), 0.5), G["Ridged Ring"])
+        dense = mul(M('MAXIMUM', isTop, isBottom), sub(1.0, ridged))
+        sty, _ = white(xyz(iRd, G["Seed"], 95.0))
+        styleA = lt(sty, 0.5)
+        pv, _ = white(xyz(floor(div(s_mark, G["Dense Panel Bays"])), iRd, 97.0))
+        plainp = lt(pv, G["Dense Smooth Panels"])
+        odd = sub(lt(pv, add(G["Dense Smooth Panels"], G["Dense Odd Panels"])), plainp)
+        styleP = madd(odd, madd(styleA, -2.0, 1.0), styleA)
+        isA = styleP if wantA else sub(1.0, styleP)
+        return AND(dense, isA, sub(1.0, plainp))
+
+    lowerH = mul(H, 0.55)
+
+    def dense_field(cols_, rows_, s_of, yb_of, lo, hi, wantA, size, shape):
+        K_ = float(cols_ * rows_)
+        cellr, sbr = sub_index(K_)
+        rj = floor(div(sbr, float(cols_))); cc = M('FLOORED_MODULO', sbr, float(cols_))
+        s_m = s_of(cc, rj); yb = yb_of(rj)
+        sel_ = AND(dense_sel(cellr, s_m, wantA), gt(yb, lo), lt(yb, hi))
+        mark_set(mul(NR, K_), mul(s_m, bayW), add(add(G["Base"], mul(cellr, H)), yb), 0.0, sel_, size, shape)
+
+    # style A: staggered dots, 4 a bay, rows 10 cm apart, low in the ring
+    dense_field(288, 10, lambda c, r: div(sub(add(c, 0.5), mul(M('FLOORED_MODULO', r, 2.0), 0.5)), 4.0),
+                lambda r: mul(add(r, 0.5), 0.1), 0.08, sub(lowerH, 0.04), True, (0.024, 0.024), stud())
+    # style A: dashed verticals every half bay above them
+    dense_field(144, 16, lambda c, r: div(add(c, 0.5), 2.0), lambda r: mul(add(r, 0.5), 0.12),
+                lowerH, sub(H, 0.08), True, (0.022, 0.08), cube(2))
+    # style B: rows of ticks, 3 a bay, 24 cm apart
+    dense_field(216, 8, lambda c, r: div(add(c, 0.5), 3.0), lambda r: mul(add(r, 0.5), 0.24),
+                0.4, sub(H, 0.1), False, (0.024, 0.07), cube(2))
+    # style B: a band of tall ticks along the bottom, 6 a bay
+    dense_field(432, 1, lambda c, r: div(add(c, 0.5), 6.0), lambda r: add(mul(r, 0.0), 0.2),
+                0.1, 0.3, False, (0.022, 0.15), cube(2))
+
+    # -- spacer fasteners: a row 1.8 cm in from each long edge, 4 cm apart --
+    K = 80.0
+    cellsp, sb = sub_index(K)
+    iRp = floor(div(cellsp, spr)); kp = M('FLOORED_MODULO', cellsp, spr)
+    onp = M('FLOORED_MODULO', add(iRp, floor(mul(sd[2], 2.0))), 2.0)
+    selp = AND(lt(onp, 0.5), plain_ring(iRp), gt(G["Spacers per Ring"], 0.5))
+    side = madd(M('FLOORED_MODULO', sb, 2.0), 2.0, -1.0); jj = floor(div(sb, 2.0))
+    spy = mul(sub(jj, 19.5), 0.04)
+    shx = mul(G["Spacer Width"], 0.5); shy = mul(mul(H, G["Spacer Length"]), 0.5)
+    sel = AND(selp, lt(M('ABSOLUTE', spy), sub(shy, 0.02)))
+    u = add(mul(add(phase, mul(kp, per)), bayW), mul(side, sub(shx, 0.018)))
+    mark_set(mul(mul(NR, spr), K), u, add(ring_mid(iRp), spy), tS, sel, (0.009, 0.009), stud())
+
     join = N.new('GeometryNodeJoinGeometry')
     for p in reversed(parts):
         L.new(p, join.inputs[0])
@@ -303,6 +517,12 @@ def build_group():
     drop = N.new('GeometryNodeDeleteGeometry'); drop.domain = 'POINT'
     L.new(geo, drop.inputs['Geometry']); L.new(M('MAXIMUM', covered, seam), drop.inputs['Selection'])
     geo = drop.outputs[0]
+
+    # faces looking into the hull (the bottoms of blocks and studs, the bars' sunk half) are never seen
+    inward = lt(V('DOT_PRODUCT', N.new('GeometryNodeInputNormal').outputs[0], named("ksa_out")), -0.7)
+    dfi = N.new('GeometryNodeDeleteGeometry'); dfi.domain = 'FACE'; dfi.mode = 'ONLY_FACE'
+    L.new(geo, dfi.inputs['Geometry']); L.new(inward, dfi.inputs['Selection'])
+    geo = dfi.outputs[0]
 
     # ---- UVs: the hull's own, at the skin point beneath ----
     snu2 = N.new('GeometryNodeSampleNearestSurface'); snu2.data_type = 'FLOAT_VECTOR'

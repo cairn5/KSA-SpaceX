@@ -101,7 +101,7 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Segments", "Mark Relief", F, 0.0002, 0, 0.01, "How far marks stand proud (m); more and their"
      " edges catch the sky as a pale outline"),
     ("Segments", "Plate Thickness", F, 0.0012, 0, 0.02, "Doubler plate thickness (m)"),
-    ("Segments", "Greeble Relief", F, 1.0, 0, 1, "0 = doubler plates, port covers, spacer strips and the ridged ring are real geometry (greebles.py): the shader draws their marks but not their relief"),
+    ("Segments", "Greeble Relief", F, 1.0, 0, 1, "0 = the greebles are real geometry (greebles.py): the shader draws their marks' colour but none of their relief"),
     ("Segments", "Greeble Dirt", F, 0.5, 0, 1, "Grime round doubler edges (random per tile)"),
     ("Dense Rings", "Dense Ring Chance", F, 1.0, 0, 1, "Chance this object has its 1-2 densely riveted rings"),
     ("Dense Rings", "Dense Ring Offset Max", F, 4, 1, 50, "They start within this many rings of the top"),
@@ -134,6 +134,9 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Dirt", "Paint", F, 0.0, 0, 1, "1 = painted matte black like the heat shield's tiles (the catch pins). The materials feed it the mesh attribute ksa_paint"),
     ("Dirt", "Paint Color", C, (0.022, 0.022, 0.024, 1), None, None, "The heat shield tiles' colour"),
     ("Dirt", "Paint Roughness", F, 0.75, 0, 1, ""),
+    ("Dirt", "Decal", F, 0.0, 0, 1, "Painted decals (the logos): the materials feed it the decal images' alpha (DECALS)"),
+    ("Dirt", "Decal Color", C, (0.8, 0.8, 0.8, 1), None, None, "The decals' paint: white"),
+    ("Dirt", "Decal Roughness", F, 0.6, 0, 1, ""),
     ("Dirt", "AO Dirt", F, 0.0, 0, 1, "Grime where the surface is tucked in, 0..1: the materials feed it the mesh attribute ksa_ao_dirt (the trunking works it out from how close it is to the hull)"),
     ("Streaks", "Streak Chance", F, 0.1, 0, 1, "Chance a stretch of stringer leaks a streak"),
     ("Streaks", "Ring Streak Chance", F, 0.15, 0, 1, "Chance a spot on a ring weld leaks (x that weld's grime)"),
@@ -617,7 +620,7 @@ def build_group():
     marks = lbl(mn(mx(mx(mx(usual, spacerM), mul(denseM, sub(1.0, isRidged))), fleckM), 1.0), "MARKS")
     gRel = G("Greeble Relief")
     greebleH = lbl(add(add(mul(mul(add(mul(plate, G("Plate Thickness")), portH), plainRing), gRel),
-                           mul(marks, G("Mark Relief"))), mul(add(ridgedH, spacerH), gRel)),
+                           mul(mul(marks, G("Mark Relief")), gRel)), mul(add(ridgedH, spacerH), gRel)),
                    "greeble height")
     greebleDirt = lbl(mul(mul(gauss(rrect(qx, qy, hx, hy, 0.02), 0.012), isD), mul(G("Greeble Dirt"), sq(b[1]))),
                       "doubler edge dirt")
@@ -797,6 +800,11 @@ def build_group():
     col = mixc(paint, col, G("Paint Color"), "paint")
     roughF = madd(paint, sub(G("Paint Roughness"), roughF), roughF)
     metal = mul(metal, sub(1.0, paint))
+    # Decal: painted logos, white (or Decal Color)
+    decal = G("Decal")
+    col = mixc(decal, col, G("Decal Color"), "decal")
+    roughF = madd(decal, sub(G("Decal Roughness"), roughF), roughF)
+    metal = mul(metal, sub(1.0, decal))
 
     out = new('NodeGroupOutput')
     for name, sock in [("Base Color", col), ("Metallic", metal), ("Roughness", roughF), ("Specular", spec),
@@ -917,7 +925,55 @@ def setup_material(obj_name, material=MATERIAL):
     return m
 
 
-def install_on_material(mat, ref, axis='X', base=-16.5, length=33.0, overrides=None):
+# Painted decals (white, the steel's Decal input), placed by hull position so they bake into the texture
+# sets: the SpaceX logo on the lee side (+Y, angle 0), upright with the ship stood up (its width round
+# the hull, its height along the ship), once on the tail and once on the nose's straight section.
+# material: [(image, centre x along the ship, centre angle deg, width round the hull m)]; the height from
+# the image's aspect.
+LOGO = "//decals/logo-white-6000px.png"
+DECALS = {
+    "KSAStarship_Body": [(LOGO, -8.0, 0.0, 3.0)],
+    "KSAStarship_Nose": [(LOGO, 19.2, 0.0, 3.0)],
+}
+HULL_RADIUS = 4.495
+
+
+def _decals(nt, g, hull_pos, decals):
+    """Image alpha of each decal at this point (0 outside), maxed: what to paint. hull_pos: the hull-frame
+    position (x, y round; z along the ship), as fed to the steel group."""
+    N, L = nt.nodes, nt.links
+    sep = N.new('ShaderNodeSeparateXYZ'); sep.name = "SS decal split"; L.new(hull_pos, sep.inputs[0])
+    ang = N.new('ShaderNodeMath'); ang.name = "SS decal angle"; ang.operation = 'ARCTAN2'
+    L.new(sep.outputs[1], ang.inputs[0]); L.new(sep.outputs[0], ang.inputs[1])
+    out = None
+    for k, (path, xc, deg, width) in enumerate(decals):
+        img = bpy.data.images.load(bpy.path.abspath(path), check_existing=True)
+        aspect = img.size[0] / max(img.size[1], 1)
+        height = width / aspect                         # along the ship, metres
+        def math_(op, a, b, name):
+            n = N.new('ShaderNodeMath'); n.name = f"SS decal {k} {name}"; n.operation = op
+            for i, v in enumerate((a, b)):
+                if isinstance(v, (int, float)):
+                    n.inputs[i].default_value = v
+                else:
+                    L.new(v, n.inputs[i])
+            return n.outputs[0]
+        # upright, seen from outside with the ship stood up: u across = round the hull (+angle to the
+        # viewer's right), v up the image = forward along the ship
+        arc = math_('MULTIPLY', math_('SUBTRACT', ang.outputs[0], math.radians(deg), "dang"), HULL_RADIUS, "arc")
+        u = math_('ADD', 0.5, math_('MULTIPLY', arc, 1.0 / width, "uarc"), "u")
+        v = math_('ADD', 0.5, math_('MULTIPLY', math_('SUBTRACT', sep.outputs[2], xc, "dx"), 1.0 / height, "vx"), "v")
+        uv = N.new('ShaderNodeCombineXYZ'); uv.name = f"SS decal {k} uv"; L.new(u, uv.inputs[0]); L.new(v, uv.inputs[1])
+        tex = N.new('ShaderNodeTexImage'); tex.name = f"SS decal {k}"; tex.image = img; tex.extension = 'CLIP'
+        tex.interpolation = 'Cubic'
+        L.new(uv.outputs[0], tex.inputs['Vector'])
+        tex.location = (g.location.x - 600, g.location.y - 1100 - 300 * k)
+        a = tex.outputs['Alpha']
+        out = a if out is None else math_('MAXIMUM', out, a, "max")
+    return out
+
+
+def install_on_material(mat, ref, axis='X', base=-16.5, length=33.0, overrides=None, decals=()):
     """Put the procedural steel into an existing material, keeping its name, custom properties and
     texture-set nodes (the export and Bundle rely on those). A Mix Shader picks between the material's
     own surface (the game's texture set) and the procedural steel: the "SS switch" value node is
@@ -951,6 +1007,8 @@ def install_on_material(mat, ref, axis='X', base=-16.5, length=33.0, overrides=N
         at = nt.nodes.new('ShaderNodeAttribute'); at.name = f"SS {attr}"; at.attribute_type = 'GEOMETRY'
         at.attribute_name = attr; at.location = (g.location.x - 300, g.location.y - 600 - 160 * k)
         nt.links.new(at.outputs['Fac'], g.inputs[inp])
+    if decals:
+        nt.links.new(_decals(nt, g, g.inputs['Position'].links[0].from_socket, decals), g.inputs["Decal"])
     b = nt.nodes.new('ShaderNodeBsdfPrincipled'); b.name = "SS bsdf"; b.location = (-300, -400)
     for a, bb in [("Base Color", "Base Color"), ("Metallic", "Metallic"), ("Roughness", "Roughness"),
                   ("Specular", "Specular IOR Level")]:
@@ -1030,8 +1088,10 @@ def install_ship(ref_name="Body", base=-16.5, length=33.0):
     ship, Y out along the span). Re-run after build_group(): rebuilding the group resets the
     per-material overrides."""
     ref = bpy.data.objects[ref_name]
-    install_on_material(bpy.data.materials["KSAStarship_Body"], ref, 'X', base, length, BODY_OVERRIDES)
-    install_on_material(bpy.data.materials["KSAStarship_Nose"], ref, 'X', NOSE_BASE, length, NOSE_OVERRIDES)
+    install_on_material(bpy.data.materials["KSAStarship_Body"], ref, 'X', base, length, BODY_OVERRIDES,
+                        DECALS.get("KSAStarship_Body", ()))
+    install_on_material(bpy.data.materials["KSAStarship_Nose"], ref, 'X', NOSE_BASE, length, NOSE_OVERRIDES,
+                        DECALS.get("KSAStarship_Nose", ()))
     for kind, obj in (("Aft", "Flap aft"), ("Forward", "Flap forward")):
         flap = bpy.data.objects[obj]
         xs = [v.co.x for v in flap.data.vertices]
