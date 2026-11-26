@@ -3,6 +3,10 @@
 // each subpart draws with; the images are model/textures/KSAStarship_<set>_<Diffuse|Normal|PBR>.png
 // (tools/blender/init_textures.py makes any that are missing). The game gives every PartModel its own
 // material's textures (bindless), so subparts with different materials draw side by side.
+// A set may also have a _TFI map (thin film: R thickness, G heat gradient, B frost gradient;
+// tools/blender/frost_map.py makes the Body's): its material gets it as ThinFilm and its subparts are drawn
+// as PartModelDynamic, the model the game frosts when the part's tanks are full and cold (and heat-tints).
+// Sets without one stay plain PartModels: they never frost (the nose).
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
@@ -56,22 +60,26 @@ static class TextureSets
 
         XElement anchor = root.Elements("MeshAtlas").Last();
         var added = new List<XElement>();
+        var dynamicSets = sets.Where(set => File.Exists(Path.Combine(dir, $"{Stem}_{set}_TFI.png"))).ToHashSet();
         foreach (string set in sets)
         {
-            foreach (string kind in Kinds)
+            foreach (string kind in KindsOf(set, dynamicSets))
                 added.Add(new XElement("Texture", new XAttribute("Id", $"{Stem}_{set}_{kind}"),
                     new XAttribute("Path", $"Textures/{Stem}_{set}_{kind}{Ext}"), new XAttribute("Category", "Vessel")));
-            added.Add(new XElement("PbrMaterial", new XAttribute("Id", MaterialId(set)),
+            var material = new XElement("PbrMaterial", new XAttribute("Id", MaterialId(set)),
                 new XElement("Diffuse", new XAttribute("Ref", $"{Stem}_{set}_Diffuse")),
                 new XElement("Normal", new XAttribute("Ref", $"{Stem}_{set}_Normal")),
-                new XElement("AoRoughMetal", new XAttribute("Ref", $"{Stem}_{set}_PBR"))));
+                new XElement("AoRoughMetal", new XAttribute("Ref", $"{Stem}_{set}_PBR")));
+            if (dynamicSets.Contains(set))
+                material.Add(new XElement("ThinFilm", new XAttribute("Ref", $"{Stem}_{set}_TFI")));
+            added.Add(material);
         }
         anchor.AddAfterSelf(added);
 
         foreach (XElement subpart in root.Elements("SubPart"))
         {
             string id = (string)subpart.Attribute("Id")!;
-            foreach (XElement material in subpart.Descendants("PartModel").Elements("Material"))
+            foreach (XElement material in subpart.Descendants("PartModel").Elements("Material").ToList())
             {
                 if (!subparts.TryGetValue(id, out string? set))
                 {
@@ -80,6 +88,8 @@ static class TextureSets
                     continue;
                 }
                 material.SetAttributeValue("Ref", MaterialId(set));
+                if (dynamicSets.Contains(set))
+                    material.Parent!.Name = "PartModelDynamic";     // frosts and heat-tints in game
             }
         }
         if (!ok)
@@ -98,7 +108,7 @@ static class TextureSets
         var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int encoded = 0;
         foreach (string set in sets)
-            foreach (string kind in Kinds)
+            foreach (string kind in KindsOf(set, dynamicSets))
             {
                 string name = $"{Stem}_{set}_{kind}";
                 string png = Path.Combine(dir, name + ".png");
@@ -126,6 +136,11 @@ static class TextureSets
         foreach (string stale in Directory.GetFiles(textures, Stem + "_*").Where(f => !wanted.Contains(Path.GetFileName(f))))
             File.Delete(stale);
         Console.WriteLine($"  {sets.Count} texture sets as {Ext} ({encoded} images {(UseKtx2 ? "encoded" : "copied")}): {string.Join(", ", sets)}");
+        if (dynamicSets.Count > 0)
+            Console.WriteLine($"  with a thin-film map, drawn as PartModelDynamic (frost): {string.Join(", ", dynamicSets.OrderBy(s => s))}");
         return true;
     }
+
+    static IEnumerable<string> KindsOf(string set, HashSet<string> dynamicSets) =>
+        dynamicSets.Contains(set) ? Kinds.Append("TFI") : Kinds;
 }
