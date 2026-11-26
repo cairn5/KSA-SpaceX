@@ -70,7 +70,13 @@ def _uv_group():
     store = N.new('GeometryNodeStoreNamedAttribute'); store.data_type = 'FLOAT2'; store.domain = 'CORNER'
     store.inputs['Name'].default_value = "UVMap"
     L.new(gi.outputs["Geometry"], store.inputs['Geometry']); L.new(uv.outputs[0], store.inputs['Value'])
-    L.new(store.outputs[0], go.inputs[0])
+    # the Nose steel reads these (starship_steel.py): painted matte black like the heat shield, no greebles
+    geo = store.outputs[0]
+    for nm in ("ksa_paint", "ksa_plain"):
+        a = N.new('GeometryNodeStoreNamedAttribute'); a.data_type = 'FLOAT'; a.domain = 'POINT'
+        a.inputs['Name'].default_value = nm; a.inputs['Value'].default_value = 1.0
+        L.new(geo, a.inputs['Geometry']); geo = a.outputs[0]
+    L.new(geo, go.inputs[0])
     return ng
 
 
@@ -111,4 +117,52 @@ def setup():
     mir.offset_u = U_PITCH
     for want in (uvm.name, mir.name):
         o.modifiers.move(o.modifiers.find(want), len(o.modifiers) - 1)
+    colliders(o, root, coll)
     return [m.name for m in o.modifiers]
+
+
+def _hull_group():
+    """KSA Pin Hull: the convex hull of one side's pin (Side +1 starboard, -1 port: the sign of Z in the
+    Nose frame), from the pin object (mirror and all)."""
+    name = "KSA Pin Hull"
+    ng = bpy.data.node_groups.get(name) or bpy.data.node_groups.new(name, 'GeometryNodeTree')
+    ng.nodes.clear(); ng.interface.clear()
+    ng.interface.new_socket("Geometry", in_out='INPUT', socket_type='NodeSocketGeometry')
+    ng.interface.new_socket("Geometry", in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    ng.interface.new_socket("Pin", in_out='INPUT', socket_type='NodeSocketObject')
+    sd = ng.interface.new_socket("Side", in_out='INPUT', socket_type='NodeSocketFloat'); sd.default_value = -1.0
+    N, L = ng.nodes, ng.links
+    gi, go = N.new('NodeGroupInput'), N.new('NodeGroupOutput')
+    oi = N.new('GeometryNodeObjectInfo'); oi.transform_space = 'RELATIVE'; L.new(gi.outputs["Pin"], oi.inputs['Object'])
+    sep = N.new('ShaderNodeSeparateXYZ'); L.new(N.new('GeometryNodeInputPosition').outputs[0], sep.inputs[0])
+    m = N.new('ShaderNodeMath'); m.operation = 'MULTIPLY'; L.new(sep.outputs[2], m.inputs[0]); L.new(gi.outputs["Side"], m.inputs[1])
+    gt = N.new('ShaderNodeMath'); gt.operation = 'GREATER_THAN'; L.new(m.outputs[0], gt.inputs[0]); gt.inputs[1].default_value = 0.0
+    sg = N.new('GeometryNodeSeparateGeometry'); sg.domain = 'POINT'
+    L.new(oi.outputs['Geometry'], sg.inputs['Geometry']); L.new(gt.outputs[0], sg.inputs['Selection'])
+    hull = N.new('GeometryNodeConvexHull'); L.new(sg.outputs['Selection'], hull.inputs[0])
+    L.new(hull.outputs[0], go.inputs[0])
+    return ng
+
+
+def colliders(pin, root, coll):
+    """A convex-hull collider per pin (_ColPrim_Hull..., the converter's hull collider), in the nose part:
+    the catch needs them solid. Hidden in the viewport; they follow the pin's shape."""
+    ng = _hull_group()
+    out = []
+    for side, tag in ((-1.0, "Port"), (1.0, "Starboard")):
+        name = f"_ColPrim_HullCatchPin{tag}"
+        c = bpy.data.objects.get(name)
+        if c is None:
+            c = bpy.data.objects.new(name, bpy.data.meshes.new(name))
+            coll.objects.link(c)
+        c.parent = root; c.matrix_parent_inverse.identity(); c.matrix_basis.identity()
+        m = next((m for m in c.modifiers if m.type == 'NODES'), None) or c.modifiers.new("KSA Pin Hull", 'NODES')
+        m.node_group = ng
+        for it in ng.interface.items_tree:
+            if getattr(it, 'in_out', '') != 'INPUT' or it.socket_type == 'NodeSocketGeometry':
+                continue
+            getattr(m.properties.inputs, it.identifier).value = pin if it.name == "Pin" else side
+        c.display_type = 'WIRE'; c.hide_render = True
+        c.hide_viewport = True        # like the nose's own hull collider: export_glb.py shows it to evaluate it
+        out.append(name)
+    return out

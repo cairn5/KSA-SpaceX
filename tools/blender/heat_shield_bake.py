@@ -21,13 +21,14 @@ from mathutils.kdtree import KDTree
 
 COLL = "Heat shield (not exported)"
 TILE_TOP = 0.004 + 0.035          # coating + tile thickness
-AO_DISTANCE = 0.05                # ambient occlusion reach: the tile gaps and edges, not the hull's shape
+AO_DISTANCE = 0.015               # ambient occlusion reach: just the tile gaps (a wider reach darkened a band
+                                  # either side of every gap: the real shield's gaps are thin, low-contrast lines)
 # The tiles sit snug and flush, so their own geometry gives the normal map nothing to show at the
 # texture's resolution (body ~8 mm a texel). For the game the normal pass rounds each tile's rim down:
 # CHAMFER of the way in from the rim (in "tile_edge" units, 0 centre .. 1 rim: ~1.5 cm on a 0.27 m tile),
 # CHAMFER_DEPTH deep. The tile material in the .blend is left as it is.
-CHAMFER = 0.13
-CHAMFER_DEPTH = 0.004
+CHAMFER = 0.06                    # ~0.7 cm (was 0.13, 4 mm deep: the cracks read too deep and dark)
+CHAMFER_DEPTH = 0.0015
 TILE_MATERIAL = "KSAStarship_HeatTile"
 PARTS = {   # part: (coating object, tiles object, texture size, flap object or None)
     "Body": ("Heat shield coating", "Heat shield tiles", 4096, None),

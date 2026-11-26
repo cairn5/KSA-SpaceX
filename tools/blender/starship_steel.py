@@ -130,6 +130,9 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Ring Grime", "Seam Grime", F, 0.0, 0, 3, "Nose: weld grime on the vertical seams between the tall ring's and top section's panels too (x Ring Grime)"),
     ("Dirt", "Groove Dirt", F, 0.1, 0, 1, "Grime along the stringer seams"),
     ("Dirt", "Plain", F, 0.0, 0, 1, "1 = no greebles (doublers, ports, ladders, dash groups, flecks, spacers, dense and ridged rings). The materials feed it the mesh attribute ksa_plain (the trunking)"),
+    ("Dirt", "Paint", F, 0.0, 0, 1, "1 = painted matte black like the heat shield's tiles (the catch pins). The materials feed it the mesh attribute ksa_paint"),
+    ("Dirt", "Paint Color", C, (0.022, 0.022, 0.024, 1), None, None, "The heat shield tiles' colour"),
+    ("Dirt", "Paint Roughness", F, 0.75, 0, 1, ""),
     ("Dirt", "AO Dirt", F, 0.0, 0, 1, "Grime where the surface is tucked in, 0..1: the materials feed it the mesh attribute ksa_ao_dirt (the trunking works it out from how close it is to the hull)"),
     ("Streaks", "Streak Chance", F, 0.1, 0, 1, "Chance a stretch of stringer leaks a streak"),
     ("Streaks", "Ring Streak Chance", F, 0.15, 0, 1, "Chance a spot on a ring weld leaks (x that weld's grime)"),
@@ -786,6 +789,11 @@ def build_group():
                     sub(1.0, mul(grime, 0.6))), "METALLIC")
     # marks are near-black and nearly spec-free: any sky sheen on them makes them look hollow and grey
     spec = lbl(madd(marks, -0.42, madd(soil, -0.3, 0.5)), "SPECULAR")
+    # Paint: matte black like the heat shield (the catch pins)
+    paint = G("Paint")
+    col = mixc(paint, col, G("Paint Color"), "paint")
+    roughF = madd(paint, sub(G("Paint Roughness"), roughF), roughF)
+    metal = mul(metal, sub(1.0, paint))
 
     out = new('NodeGroupOutput')
     for name, sock in [("Base Color", col), ("Metallic", metal), ("Roughness", roughF), ("Specular", spec),
@@ -920,6 +928,9 @@ def install_on_material(mat, ref, axis='X', base=-16.5, length=33.0, overrides=N
             original = src.inputs[1].links[0].from_socket if src.inputs[1].is_linked else None
         else:
             original = out.inputs['Surface'].links[0].from_socket
+    if original is None:            # unhooked texture set (it happened to the nose): its own BSDF
+        bsdf = next((n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED' and not n.name.startswith("SS ")), None)
+        original = bsdf.outputs[0] if bsdf is not None else None
     if nt.animation_data:
         for fc in list(nt.animation_data.drivers):
             if fc.data_path.startswith('nodes["SS '):
@@ -933,7 +944,7 @@ def install_on_material(mat, ref, axis='X', base=-16.5, length=33.0, overrides=N
     g.inputs['Base'].default_value, g.inputs['Length'].default_value = base, length
     _feed(nt, g, ref, axis)
     # per-mesh switches: the trunking stores these (trunking.py); everything else has none (0)
-    for k, (attr, inp) in enumerate((("ksa_plain", "Plain"), ("ksa_ao_dirt", "AO Dirt"))):
+    for k, (attr, inp) in enumerate((("ksa_plain", "Plain"), ("ksa_ao_dirt", "AO Dirt"), ("ksa_paint", "Paint"))):
         at = nt.nodes.new('ShaderNodeAttribute'); at.name = f"SS {attr}"; at.attribute_type = 'GEOMETRY'
         at.attribute_name = attr; at.location = (g.location.x - 300, g.location.y - 600 - 160 * k)
         nt.links.new(at.outputs['Fac'], g.inputs[inp])
@@ -951,6 +962,14 @@ def install_on_material(mat, ref, axis='X', base=-16.5, length=33.0, overrides=N
         nt.links.new(original, mix.inputs[1])
     nt.links.new(b.outputs[0], mix.inputs[2])
     nt.links.new(mix.outputs[0], out.inputs['Surface'])
+    # EEVEE draws the baked texture set (what the game shows) and never compiles the procedural steel,
+    # which is far too big for its shader compiler; Cycles (and the bakes) use the procedural output
+    out.target = 'CYCLES'
+    if original is not None:
+        ev = nt.nodes.new('ShaderNodeOutputMaterial'); ev.name = "SS eevee out"; ev.label = "EEVEE: baked set"
+        ev.target = 'EEVEE'; ev.location = (out.location.x, out.location.y - 180)
+        nt.links.new(original, ev.inputs['Surface'])
+    out.is_active_output = True
     hm = nt.nodes.new('ShaderNodeMath'); hm.name = "SS height switch"; hm.operation = 'MULTIPLY'
     nt.links.new(g.outputs['Height'], hm.inputs[0]); nt.links.new(sw.outputs[0], hm.inputs[1])
     dsp = nt.nodes.new('ShaderNodeDisplacement'); dsp.name = "SS bump"; dsp.space = 'WORLD'
