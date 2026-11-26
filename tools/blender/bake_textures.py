@@ -49,6 +49,16 @@ def _copy(obj, mat):
     me.materials.clear(); me.materials.append(mat)
     for p in me.polygons:
         p.material_index = 0
+    # what export_glb.py joins into this object (ksa_join: the trunking), joined here too, so it's baked
+    # into the same texture set
+    for extra in [o for o in bpy.data.objects if o.get("ksa_join") == obj.name]:
+        em = bpy.data.meshes.new_from_object(extra.evaluated_get(dg))
+        em.transform(obj.matrix_world.inverted() @ extra.matrix_world)
+        for p in em.polygons:
+            p.material_index = 0
+        import bmesh
+        bm = bmesh.new(); bm.from_mesh(me); bm.from_mesh(em); bm.to_mesh(me); bm.free()
+        bpy.data.meshes.remove(em)
     me.uv_layers.active = me.uv_layers["UVMap"]
     copy = bpy.data.objects.new(obj.name + " (bake)", me)
     copy.matrix_world = obj.matrix_world.copy()

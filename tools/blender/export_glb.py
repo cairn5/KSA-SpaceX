@@ -26,6 +26,7 @@ import os
 import re
 import sys
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix
@@ -102,6 +103,37 @@ def compile_layout():
             uv_map.active_render = True
         return mesh
 
+    # Objects with ksa_join = "<object name>" (the trunking) aren't subparts of their own: they're
+    # joined into that object's mesh (same frame, materials matched by name), so the body's subpart
+    # carries them.
+    joins = {}
+    for o in scene.objects:
+        if o.get("ksa_join"):
+            joins.setdefault(o["ksa_join"], []).append(o)
+
+    def bake_joined(obj):
+        mesh = bake(obj)
+        for extra in joins.get(obj.name, []):
+            em = bake(extra)
+            em.transform(obj.matrix_world.inverted() @ extra.matrix_world)
+            remap = []
+            for m in em.materials:
+                idx = next((i for i, mm in enumerate(mesh.materials) if mm == m), None)
+                if idx is None:
+                    mesh.materials.append(m)
+                    idx = len(mesh.materials) - 1
+                remap.append(idx)
+            for poly in em.polygons:
+                poly.material_index = remap[poly.material_index] if remap else 0
+            bm = bmesh.new()
+            bm.from_mesh(mesh)
+            bm.from_mesh(em)
+            bm.to_mesh(mesh)
+            bm.free()
+            bpy.data.meshes.remove(em)
+            print(f"[export] {extra.name} joined into {obj.name}")
+        return mesh
+
     def subpart(sid, mesh_fn):
         if sid not in subparts:
             mesh = mesh_fn()
@@ -134,7 +166,7 @@ def compile_layout():
         to_part = unit(root.matrix_world).inverted()
         made = {}
         for o in root.users_collection[0].all_objects:
-            if o is root or o.get("ksa_copy") or o.type not in ('MESH', 'EMPTY') or "ksa_flap" in o:
+            if o is root or o.get("ksa_copy") or o.get("ksa_join") or o.type not in ('MESH', 'EMPTY') or "ksa_flap" in o:
                 continue
             world = to_part @ o.matrix_world
             if is_marker(o.name):
@@ -144,7 +176,7 @@ def compile_layout():
                                 o.empty_display_size if o.type == 'EMPTY' else None)
             elif o.type == 'MESH':
                 sid = sid_of.get(o.data, o.data.name)
-                made[o] = place(sid, subpart(sid, lambda: bake(o)).data, world, pc)
+                made[o] = place(sid, subpart(sid, lambda: bake_joined(o)).data, world, pc)
         for o, e in made.items():                                    # a _pivot rides its engine
             if o.parent in made:
                 w = e.matrix_world.copy()
