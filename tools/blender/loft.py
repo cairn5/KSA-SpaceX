@@ -60,6 +60,9 @@ def build_group():
                                ("Cut Radius", 'NodeSocketFloat', 0.08), ("Lee Offset", 'NodeSocketFloat', 0.0),
                                # only along this stretch of the fin (its local X): the shroud's ends stay closed
                                ("Cut Start", 'NodeSocketFloat', -1000.0), ("Cut End", 'NodeSocketFloat', 1000.0),
+                               # the lee test's rays start no further inboard than this (the fin's local Y at
+                               # its root), so the strip between the root and the hull counts as over the fin
+                               ("Root Y", 'NodeSocketFloat', -1000.0),
                                # tiles instead of the surface: small hex tiles laid over it
                                ("Tiles", 'NodeSocketBool', False), ("Tile Material", 'NodeSocketMaterial', None),
                                ("Tile Radius", 'NodeSocketFloat', 0.05), ("Tile Thickness", 'NodeSocketFloat', 0.035),
@@ -173,15 +176,32 @@ def build_group():
         lee = N.new('FunctionNodeCompare'); lee.data_type = 'FLOAT'; lee.operation = 'GREATER_THAN'
         L.new(sep.outputs[2], lee.inputs['A']); L.new(G["Lee Offset"], lee.inputs['B'])
         # the clearance round the fin only along its chord (the shroud's ends stay closed below the fin);
-        # the lee side everywhere: nothing at all above the fin's plane on its lee side
+        # the lee side only where the point sits over the fin: a ray from it down the fin's normal (its
+        # local -Z) hits the fin. Ahead of the leading edge (or past the tip or trailing edge) it misses,
+        # so the shroud wraps round the leading edge and only what's over the fin's lee face goes.
         span = math_('MULTIPLY', math_('GREATER_THAN', sep.outputs[0], G["Cut Start"]), math_('LESS_THAN', sep.outputs[0], G["Cut End"]))
         near_span = N.new('FunctionNodeBooleanMath'); near_span.operation = 'AND'; L.new(near.outputs[0], near_span.inputs[0]); L.new(span, near_span.inputs[1])
-        o = N.new('FunctionNodeBooleanMath'); o.operation = 'OR'; L.new(near_span.outputs[0], o.inputs[0]); L.new(lee.outputs[0], o.inputs[1])
+        down = N.new('FunctionNodeTransformDirection'); down.inputs['Direction'].default_value = (0.0, 0.0, -1.0)
+        L.new(oi.outputs['Transform'], down.inputs['Transform'])
+        # inboard of the root a ray would slip past the root edge: start it at the root (along the span),
+        # so only the chord position decides there; ahead of the leading edge it still misses
+        cl = N.new('ShaderNodeCombineXYZ'); L.new(sep.outputs[0], cl.inputs[0]); L.new(sep.outputs[2], cl.inputs[2])
+        L.new(math_('MAXIMUM', sep.outputs[1], G["Root Y"]), cl.inputs[1])
+        src = N.new('FunctionNodeTransformPoint'); L.new(cl.outputs[0], src.inputs['Vector']); L.new(oi.outputs['Transform'], src.inputs['Transform'])
+        ray = N.new('GeometryNodeRaycast'); L.new(oi.outputs['Geometry'], ray.inputs['Target Geometry'])
+        L.new(src.outputs[0], ray.inputs['Source Position']); L.new(down.outputs[0], ray.inputs['Ray Direction'])
+        ray.inputs['Ray Length'].default_value = 50.0
+        over = N.new('FunctionNodeBooleanMath'); over.operation = 'AND'; L.new(lee.outputs[0], over.inputs[0]); L.new(ray.outputs['Is Hit'], over.inputs[1])
+        o = N.new('FunctionNodeBooleanMath'); o.operation = 'OR'; L.new(near_span.outputs[0], o.inputs[0]); L.new(over.outputs[0], o.inputs[1])
         a = N.new('FunctionNodeBooleanMath'); a.operation = 'AND'; L.new(G["Cut"], a.inputs[0]); L.new(o.outputs[0], a.inputs[1])
         return a.outputs[0]
 
+    # tested at the corners, and a face goes if any corner is cut: no face reaches over the fin (a face
+    # tested at its centre could stick out up to half its size)
+    fod = N.new('GeometryNodeFieldOnDomain'); fod.data_type = 'FLOAT'; fod.domain = 'POINT'
+    L.new(cut_at(N.new('GeometryNodeInputPosition').outputs[0]), fod.inputs[0])
     shell = N.new('GeometryNodeDeleteGeometry'); shell.domain = 'FACE'
-    L.new(st.outputs[0], shell.inputs['Geometry']); L.new(cut_at(N.new('GeometryNodeInputPosition').outputs[0]), shell.inputs['Selection'])
+    L.new(st.outputs[0], shell.inputs['Geometry']); L.new(math_('GREATER_THAN', fod.outputs[0], 0.001), shell.inputs['Selection'])
 
     # ---- tiles: a hex lattice laid out over the surface (metres round and along), every tile corner
     # carried onto it through the loft's own grid, lifted along its normal ----
@@ -233,7 +253,14 @@ def build_group():
         return vmath('ADD', p, vmath('SCALE', nrm, scale=lift))
 
     centre = surface(Um, Vm)
-    keep = N.new('FunctionNodeBooleanMath'); keep.operation = 'NOT'; L.new(cut_at(centre), keep.inputs[0])
+    # a tile goes if its centre or any corner is cut (like the shell's faces): none hangs over the fin
+    cut_any = cut_at(centre)
+    for k in range(6):
+        ang = math.radians(90 + 60 * k)                 # the lattice's hexes: corners along V
+        cu = cut_at(surface(math_('MULTIPLY_ADD', at, math.cos(ang), Um), math_('MULTIPLY_ADD', at, math.sin(ang), Vm)))
+        orb = N.new('FunctionNodeBooleanMath'); orb.operation = 'OR'; L.new(cut_any, orb.inputs[0]); L.new(cu, orb.inputs[1])
+        cut_any = orb.outputs[0]
+    keep = N.new('FunctionNodeBooleanMath'); keep.operation = 'NOT'; L.new(cut_any, keep.inputs[0])
     inside = math_('MULTIPLY', math_('LESS_THAN', Um, perim), math_('LESS_THAN', Vm, math_('ADD', length, math_('MULTIPLY', at, 0.5))))
     ok = N.new('FunctionNodeBooleanMath'); ok.operation = 'AND'; L.new(keep.outputs[0], ok.inputs[0]); L.new(inside, ok.inputs[1])
     gpts = N.new('GeometryNodeStoreNamedAttribute'); gpts.data_type = 'BOOLEAN'; gpts.inputs['Name'].default_value = "keep"
@@ -450,6 +477,7 @@ def setup_shrouds(keep_profiles=True):
         co = np.array([v.co[:] for v in flap.data.vertices])
         root_x = co[np.abs(co[:, 1]) < 0.35][:, 0]
         cut_start, cut_end = float(root_x.min()) + CUT_INSET, float(root_x.max()) - CUT_INSET
+        root_y = float(co[:, 1].min()) + 0.02            # just inside the fin's root edge
         root_obj = bpy.data.objects[cfg["root"]]
         o = bpy.data.objects.get(cfg["name"])
         if o is None:
@@ -463,7 +491,7 @@ def setup_shrouds(keep_profiles=True):
         vals = {"Profiles": coll, "Material": bpy.data.materials[cfg["material"]], "U Start": cfg["u0"],
                 "U Width": cfg["width"], "Loft Length": length, "V Length": cfg["v_length"],
                 "Cut": True, "Cut Object": flap, "Cut Radius": 0.08, "Lee Offset": 0.0,
-                "Cut Start": cut_start, "Cut End": cut_end,
+                "Cut Start": cut_start, "Cut End": cut_end, "Root Y": root_y,
                 "Tile Material": bpy.data.materials.get("KSAStarship_HeatTile")}
         for it in ng.interface.items_tree:
             if getattr(it, 'in_out', '') == 'INPUT' and it.socket_type != 'NodeSocketGeometry':
