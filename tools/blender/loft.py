@@ -594,6 +594,33 @@ def _make_profiles(flap, cfg, coll, bvh, only_untouched=False):
     return made, x1 - x0
 
 
+EDITING_PROP = "Shroud editing"
+
+
+def editing_toggle(tiles_obj="Heat shield tiles"):
+    """A checkbox on the Scene (Properties > Scene > Custom Properties, "Shroud editing"): on while you edit the
+    shroud profiles. The hull's heat shield tiles reference the aft shroud (their mortar blend near it), so
+    every profile edit re-evaluated a million tiles (~0.8 s); with it on their modifier is off (they hide) and
+    an edit takes ~0.1 s. A plain driver: no script auto-run needed."""
+    sc = bpy.context.scene
+    if EDITING_PROP not in sc.keys():
+        sc[EDITING_PROP] = False
+    ui = sc.id_properties_ui(EDITING_PROP)
+    ui.update(description="On while editing the shroud profiles: hides the hull's heat shield tiles so edits don't lag")
+    o = bpy.data.objects.get(tiles_obj)
+    if o is None:
+        return None
+    m = next((m for m in o.modifiers if m.type == 'NODES'), None)
+    if m is None:
+        return None
+    m.driver_remove("show_viewport")
+    fc = m.driver_add("show_viewport")
+    d = fc.driver; d.type = 'SCRIPTED'; d.expression = "1 - e"      # a simple expression: no Python needed
+    v = d.variables.new(); v.name = "e"; v.type = 'SINGLE_PROP'
+    v.targets[0].id_type = 'SCENE'; v.targets[0].id = sc; v.targets[0].data_path = f'["{EDITING_PROP}"]'
+    return fc
+
+
 def setup_shrouds(keep_profiles=True):
     ng = build_group()
     bvh = _hull_bvh()

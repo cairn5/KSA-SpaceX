@@ -312,7 +312,7 @@ def build_group():
     v = add(add(f["v"], mul(rand_pm(f["b"][0]), 0.2)), add(mul(hy2, -1.0), mul(j, div(mul(hy2, 2.0), sub(ny, 1.0)))))
     mark_set(mul(nCells, K), u, v, tD, sel, (rF, rF), stud())
 
-    # -- dash ladders: 1-2 columns of rungs beside an interior stringer of the panel --
+    # -- dash ladders: 1-2 columns of rungs beside an interior stringer of the panel, straddling its top weld --
     K = 32.0
     cell, sb = sub_index(K)
     f = cell_fields(cell)
@@ -321,10 +321,12 @@ def build_group():
     rung = madd(f["a"][2], 0.03, 0.09); half = madd(f["b"][1], 0.4, 0.3)
     ly = mul(add(kk, 0.5), rung)
     ks = add(floor(mul(f["a"][0], sub(G["Tile Bays"], 1.0))), 1.0)
-    sel = AND(f["isL"], lt(col, cols), lt(M('ABSOLUTE', ly), half))
+    # across the weld at the top of its ring: half in this ring, half in the next (which must be plain too)
+    sel = AND(f["isL"], lt(col, cols), lt(M('ABSOLUTE', ly), half), plain_ring(add(f["iR"], 1.0)),
+              lt(add(f["iR"], 1.0), NR))
     u = add(add(f["u"], mul(sub(ks, mul(G["Tile Bays"], 0.5)), bayW)),
             add(mul(rand_pm(f["a"][1]), 0.08), mul(sub(col, mul(sub(cols, 1.0), 0.5)), 0.14)))
-    v = add(add(f["v"], mul(rand_pm(f["b"][0]), 0.2)), ly)
+    v = add(add(add(f["v"], mul(H, 0.5)), mul(rand_pm(f["b"][0]), 0.2)), ly)
     mark_set(mul(nCells, K), u, v, 0.0, sel, (0.11, 0.036), cube(2))
 
     # -- dash/dot groups: in every bay of a panel (Bay Group Chance) or of a whole ring (Dash Row Chance) --
