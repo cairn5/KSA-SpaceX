@@ -44,6 +44,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 COLL = "Heat shield (not exported)"
+MORTAR = 0.0             # the tiles' and coating's mortar (smears, joints, filled gaps): off for now (messy)
 HULL_OBJECTS = ("Body shell", "Nose shell")
 ZONE = "Heat shield paint zone"
 BELLY = math.pi          # belly direction round the X axis: atan2(z, y) of -Y
@@ -743,6 +744,10 @@ def _tile_material():
     cover = b.math('MULTIPLY', rim, b.math('MULTIPLY', b.math('MAXIMUM', wipe, b.math('MULTIPLY', blot, 0.7)), per_tile))
     cover = b.math('MULTIPLY', cover, b.math('MULTIPLY_ADD', dust, 0.6, 0.55))
     cover = b.math('MINIMUM', b.math('MULTIPLY', cover, b.math('MULTIPLY', smear, 1.6)), 0.9)
+    # "Mortar" switch (1 on, 0 off): smears, joint bands and the coating's mortar together
+    mortar_on = b.node('ShaderNodeValue'); mortar_on.name = mortar_on.label = "Mortar"
+    mortar_on.outputs[0].default_value = MORTAR
+    cover = b.math('MULTIPLY', cover, mortar_on.outputs[0])
     # mortar in the joints of glued tiles ("joint"): a thin, even, off-white band round the rim (both
     # neighbours' bands make the joint), its width wobbling only a little; drawn over the smears below
     ta, joint = attr("tile_a"), attr("joint")
@@ -750,6 +755,7 @@ def _tile_material():
     jw = b.math('MULTIPLY_ADD', noise(pos, 30.0, 2.0, 0.5, 0.2), 0.001, 0.0015)                    # ~2 mm
     band = b.math('SUBTRACT', 1.0, smooth(from_rim, b.math('MULTIPLY', jw, 0.6), jw))
     jamt = b.math('MULTIPLY', b.math('MULTIPLY', joint, band), b.math('MULTIPLY_ADD', dust, 0.15, 0.85))
+    jamt = b.math('MULTIPLY', jamt, mortar_on.outputs[0])
     mortar = b.node('ShaderNodeMix', data_type='RGBA')
     b.link(dust, mortar.inputs[0])
     mortar.inputs[6].default_value = (0.45, 0.39, 0.30, 1)      # mortar, browny off-white
@@ -797,7 +803,10 @@ def _coat_material(sheet_round=1.83, sheet_along=0.39, seam=0.004):
     col = b.xyz(tone, tone, b.math('MULTIPLY', tone, 1.05))
     at = b.node('ShaderNodeAttribute', attribute_type='GEOMETRY', attribute_name="mortar")
     mix = b.node('ShaderNodeMix', data_type='RGBA')
-    b.link(at.outputs['Fac'], mix.inputs[0]); b.link(col, mix.inputs[6])
+    # "Mortar" switch (1 on, 0 off): smears, joint bands and the coating's mortar together
+    mortar_on = b.node('ShaderNodeValue'); mortar_on.name = mortar_on.label = "Mortar"
+    mortar_on.outputs[0].default_value = MORTAR
+    b.link(b.math('MULTIPLY', at.outputs['Fac'], mortar_on.outputs[0]), mix.inputs[0]); b.link(col, mix.inputs[6])
     mix.inputs[7].default_value = (0.55, 0.48, 0.38, 1)                 # mortar filling the joints
     rough = b.math('MULTIPLY_ADD', sheet, 0.1, 0.82)
     rough = b.math('MULTIPLY_ADD', seam_m, 0.06, rough)

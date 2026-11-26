@@ -172,11 +172,13 @@ def build_group():
         L.new(prox.outputs['Distance'], near.inputs['A']); L.new(G["Cut Radius"], near.inputs['B'])
         lee = N.new('FunctionNodeCompare'); lee.data_type = 'FLOAT'; lee.operation = 'GREATER_THAN'
         L.new(sep.outputs[2], lee.inputs['A']); L.new(G["Lee Offset"], lee.inputs['B'])
-        o = N.new('FunctionNodeBooleanMath'); o.operation = 'OR'; L.new(near.outputs[0], o.inputs[0]); L.new(lee.outputs[0], o.inputs[1])
-        a = N.new('FunctionNodeBooleanMath'); a.operation = 'AND'; L.new(G["Cut"], a.inputs[0]); L.new(o.outputs[0], a.inputs[1])
+        # the clearance round the fin only along its chord (the shroud's ends stay closed below the fin);
+        # the lee side everywhere: nothing at all above the fin's plane on its lee side
         span = math_('MULTIPLY', math_('GREATER_THAN', sep.outputs[0], G["Cut Start"]), math_('LESS_THAN', sep.outputs[0], G["Cut End"]))
-        a2 = N.new('FunctionNodeBooleanMath'); a2.operation = 'AND'; L.new(a.outputs[0], a2.inputs[0]); L.new(span, a2.inputs[1])
-        return a2.outputs[0]
+        near_span = N.new('FunctionNodeBooleanMath'); near_span.operation = 'AND'; L.new(near.outputs[0], near_span.inputs[0]); L.new(span, near_span.inputs[1])
+        o = N.new('FunctionNodeBooleanMath'); o.operation = 'OR'; L.new(near_span.outputs[0], o.inputs[0]); L.new(lee.outputs[0], o.inputs[1])
+        a = N.new('FunctionNodeBooleanMath'); a.operation = 'AND'; L.new(G["Cut"], a.inputs[0]); L.new(o.outputs[0], a.inputs[1])
+        return a.outputs[0]
 
     shell = N.new('GeometryNodeDeleteGeometry'); shell.domain = 'FACE'
     L.new(st.outputs[0], shell.inputs['Geometry']); L.new(cut_at(N.new('GeometryNodeInputPosition').outputs[0]), shell.inputs['Selection'])
