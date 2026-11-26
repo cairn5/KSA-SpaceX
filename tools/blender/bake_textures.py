@@ -23,12 +23,19 @@ scales it by GAME_BASE_SCALE. The material in the .blend (and Cycles renders) ke
 import os
 
 import bpy
+import numpy as np
 
 STEM = "KSAStarship"
 STEEL_SETS = ("Body", "Nose", "FlapAftPort", "FlapAftStarboard", "FlapForwardPort", "FlapForwardStarboard")
 SIZES = {"Body": 4096, "Nose": 4096}          # raised from 2048 so the greebles survive
-GAME_PBR = {"Roughness": 0.42, "Roughness Streaks": 0.08}
+GAME_PBR = {"Roughness": 0.42, "Roughness Streaks": 0.015}    # streaks read far stronger in KSA than in Cycles
 RELIEF_GAIN = 3.0
+# Ambient occlusion from the greeble geometry (greebles.py, port.py: ksa_no_bake objects joined into a set's
+# shell) baked into that set's skin: its PBR's AO channel, and the colour a little darker, so the skin
+# carries the contact shadows round each greeble (at their game height) but not the greebles themselves.
+GREEBLE_AO_DISTANCE = 0.12        # m
+GREEBLE_AO_SAMPLES = 64
+GREEBLE_AO_COLOUR = 0.5           # how much of the occlusion goes into the colour too
 OIL_CAN_GAIN = 0.6                # oil-canning (Pillow, Nose Panel Pillow) in the game's normal maps
 GAME_BASE_SCALE = 0.6
 GAME_CAVITY_AO = 0.4             # ambient occlusion at the bottom of a groove: 1 - this
@@ -138,6 +145,62 @@ def _pbr_socket(nt, g):
     return c
 
 
+class GameHeights:
+    """While open, every object with ksa_game_height has its geometry-nodes "Height Scale" input times that:
+    the greebles and ports stand taller in the game than in the .blend (export and bake use this)."""
+    def __enter__(self):
+        self.kept = []
+        for o in bpy.data.objects:
+            f = o.get("ksa_game_height")
+            if not f:
+                continue
+            for m in o.modifiers:
+                if m.type != 'NODES' or m.node_group is None:
+                    continue
+                for it in m.node_group.interface.items_tree:
+                    if getattr(it, 'in_out', '') == 'INPUT' and it.name == "Height Scale":
+                        sock = getattr(m.properties.inputs, it.identifier)
+                        self.kept.append((sock, sock.value))
+                        sock.value = sock.value * float(f)
+        bpy.context.view_layer.update()
+        return self
+
+    def __exit__(self, *exc):
+        for sock, v in self.kept:
+            sock.value = v
+        bpy.context.view_layer.update()
+
+
+def _greeble_ao(obj, size, occluders):
+    """Ambient occlusion on obj's UVs from itself and the occluders only (everything else hidden)."""
+    sc = bpy.context.scene
+    keep = {o: o.hide_render for o in bpy.data.objects}
+    for o in bpy.data.objects:
+        o.hide_render = not (o is obj or o in occluders)
+    kept_dist = sc.world.light_settings.distance
+    kept_samples = sc.cycles.samples
+    sc.world.light_settings.distance = GREEBLE_AO_DISTANCE
+    sc.cycles.samples = GREEBLE_AO_SAMPLES
+    img = _image("_greeble_ao", size, 'Non-Color')
+    mat = obj.data.materials[0]; nt = mat.node_tree
+    target = nt.nodes.new('ShaderNodeTexImage'); target.image = img
+    for n in nt.nodes:
+        n.select = False
+    target.select = True; nt.nodes.active = target
+    bpy.ops.object.select_all(action='DESELECT')
+    obj.select_set(True); bpy.context.view_layer.objects.active = obj
+    try:
+        bpy.ops.object.bake(type='AO')
+        px = np.empty(size * size * 4, np.float32); img.pixels.foreach_get(px)
+        return px.reshape(-1, 4)[:, 0].copy()
+    finally:
+        nt.nodes.remove(target); bpy.data.images.remove(img)
+        sc.world.light_settings.distance = kept_dist
+        sc.cycles.samples = kept_samples
+        for o, h in keep.items():
+            o.hide_render = h
+
+
 def bake(sets=STEEL_SETS, samples=8):
     sc = bpy.context.scene
     keep = (sc.render.engine, sc.cycles.samples, sc.cycles.device, sc.cycles.use_denoising)
@@ -166,6 +229,12 @@ def bake(sets=STEEL_SETS, samples=8):
             if tc is not None and set_name.endswith("Starboard"):
                 tc.object = bpy.data.objects[SOURCES[set_name]]
             obj = _copy(bpy.data.objects[SOURCES[set_name]], mat)
+            occluders = [o for o in bpy.data.objects
+                         if o.get("ksa_join") == SOURCES[set_name] and o.get("ksa_no_bake")]
+            ao = None
+            if occluders:
+                with GameHeights():
+                    ao = _greeble_ao(obj, size, occluders)
             try:
                 for kind, cs, how, sock in (("Diffuse", 'sRGB', 'EMIT', g.outputs['Base Color']),
                                             ("PBR", 'Non-Color', 'EMIT', None),
@@ -186,6 +255,14 @@ def bake(sets=STEEL_SETS, samples=8):
                         nt.nodes.remove(extra)
                         for n in [n for n in nt.nodes if n.name.startswith("_game_ao")]:
                             nt.nodes.remove(n)
+                    if ao is not None and kind in ("PBR", "Diffuse"):
+                        px = np.empty(size * size * 4, np.float32); img.pixels.foreach_get(px)
+                        px = px.reshape(-1, 4)
+                        if kind == "PBR":
+                            px[:, 0] *= ao
+                        else:
+                            px[:, :3] *= (1.0 - GREEBLE_AO_COLOUR * (1.0 - ao))[:, None]
+                        img.pixels.foreach_set(px.ravel())
                     path = os.path.join(textures, f"{STEM}_{set_name}_{kind}.png")
                     img.filepath_raw = path; img.file_format = 'PNG'; img.save()
                     bpy.data.images.remove(img)

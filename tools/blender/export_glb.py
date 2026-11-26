@@ -70,8 +70,39 @@ def unit(m):
     return Matrix.LocRotScale(loc, rot, None)
 
 
+class GameHeights:
+    """While open, every object with ksa_game_height has its geometry-nodes "Height Scale" input times that:
+    the greebles and ports stand taller in the game than in the .blend (export and bake use this)."""
+    def __enter__(self):
+        self.kept = []
+        for o in bpy.data.objects:
+            f = o.get("ksa_game_height")
+            if not f:
+                continue
+            for m in o.modifiers:
+                if m.type != 'NODES' or m.node_group is None:
+                    continue
+                for it in m.node_group.interface.items_tree:
+                    if getattr(it, 'in_out', '') == 'INPUT' and it.name == "Height Scale":
+                        sock = getattr(m.properties.inputs, it.identifier)
+                        self.kept.append((sock, sock.value))
+                        sock.value = sock.value * float(f)
+        bpy.context.view_layer.update()
+        return self
+
+    def __exit__(self, *exc):
+        for sock, v in self.kept:
+            sock.value = v
+        bpy.context.view_layer.update()
+
+
 def compile_layout():
     """The ship as assembled -> KSA's layout (see the top of this file). Returns the flaps' measurements."""
+    with GameHeights():
+        return _compile_layout()
+
+
+def _compile_layout():
     scene = bpy.context.scene
     for o in bpy.data.objects:                       # hidden objects' matrices aren't kept up to date
         o.hide_viewport = False

@@ -139,8 +139,8 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Dirt", "Paint Color", C, (0.022, 0.022, 0.024, 1), None, None, "The heat shield tiles' colour"),
     ("Dirt", "Paint Roughness", F, 0.75, 0, 1, ""),
     ("Dirt", "Decal", F, 0.0, 0, 1, "Painted decals (the logos): the materials feed it the decal images' alpha (DECALS)"),
-    ("Dirt", "Decal Color", C, (0.8, 0.8, 0.8, 1), None, None, "The decals' paint: white"),
-    ("Dirt", "Decal Roughness", F, 0.6, 0, 1, ""),
+    ("Dirt", "Decal Color", C, (0.022, 0.022, 0.024, 1), None, None, "The decals' paint: matte black"),
+    ("Dirt", "Decal Roughness", F, 0.7, 0, 1, ""),
     ("Dirt", "AO Dirt", F, 0.0, 0, 1, "Grime where the surface is tucked in, 0..1: the materials feed it the mesh attribute ksa_ao_dirt (the trunking works it out from how close it is to the hull)"),
     ("Streaks", "Streak Chance", F, 0.1, 0, 1, "Chance a stretch of stringer leaks a streak"),
     ("Streaks", "Ring Streak Chance", F, 0.15, 0, 1, "Chance a spot on a ring weld leaks (x that weld's grime)"),
@@ -816,6 +816,7 @@ def build_group():
     roughF = madd(gp, sub(G("Mark Roughness"), roughF), roughF)
     metal = mul(metal, sub(1.0, gp))
     height = mul(height, sub(1.0, gp))
+    cavity = mul(cavity, sub(1.0, gp))           # no groove occlusion on the greebles' colour either
     # Decal: painted logos, white (or Decal Color)
     decal = G("Decal")
     col = mixc(decal, col, G("Decal Color"), "decal")
@@ -941,15 +942,14 @@ def setup_material(obj_name, material=MATERIAL):
     return m
 
 
-# Painted decals (white, the steel's Decal input): each an image empty (DECAL_COLL, parented to the Body
+# Painted decals (matte black, the steel's Decal input): each an image empty (DECAL_COLL, parented to the Body
 # root) that shows its image in the viewport and projects it onto the hull along its local Z, so it bakes
 # into the texture sets. Move, turn and scale the empty to place it: the image is 1 empty unit wide.
 # material: [(empty name, image, default (x, y, z) in the Body frame, default width m)]. The SpaceX logo
-# on the lee side (+Y), upright with the ship stood up (image up = forward along the ship), centred.
+# on the nose's lee side (+Y), upright with the ship stood up (image up = forward along the ship), centred.
 LOGO = "//decals/logo-white-6000px.png"
 DECAL_COLL = "Decals"
 DECALS = {
-    "KSAStarship_Body": [("Logo tail", LOGO, (-8.0, 4.6, 0.0), 3.0)],
     "KSAStarship_Nose": [("Logo nose", LOGO, (19.2, 4.6, 0.0), 3.0)],
 }
 

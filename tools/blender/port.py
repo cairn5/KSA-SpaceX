@@ -233,6 +233,7 @@ def setup():
     for ob in set(ports) | {o}:
         ob["ksa_join"] = HULL
         ob["ksa_no_bake"] = True
+        ob["ksa_game_height"] = 2.0     # twice as tall in the game (export_glb / bake_textures GameHeights)
         ob.data.materials.clear(); ob.data.materials.append(bpy.data.materials[MATERIAL])
         mod = next((m for m in ob.modifiers if m.type == 'NODES' and m.node_group is ng), None) or ob.modifiers.new(GROUP, 'NODES')
         mod.node_group = ng

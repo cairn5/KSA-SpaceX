@@ -535,8 +535,8 @@ def swatches():
     uvl = bm.loops.layers.uv.new("UVMap")
     att = {nm: bm.verts.layers.float.new(nm) for nm in ("ksa_mark", "ksa_rust", "ksa_port")}
     for k, (key, (cu, cv)) in enumerate(SWATCHES.items()):
-        x0 = k * 0.2                                    # inside the hull, near its axis
-        vs = [bm.verts.new((x0 + dx * 0.1, 1.0, dz * 0.1)) for dx, dz in ((0, 0), (1, 0), (1, 1), (0, 1))]
+        x0 = k * 2.0                                    # inside the hull, well apart (no occlusion
+        vs = [bm.verts.new((x0 + dx * 0.1, 0.0, dz * 0.1)) for dx, dz in ((0, 0), (1, 0), (1, 1), (0, 1))]   # in the AO bake)
         f = bm.faces.new(vs)
         for lp, (du, dv) in zip(f.loops, ((-1, -1), (1, -1), (1, 1), (-1, 1))):
             lp[uvl].uv = (cu + du * SWATCH, cv + dv * SWATCH)
@@ -568,6 +568,7 @@ def setup():
     o.parent = root; o.matrix_parent_inverse.identity(); o.matrix_basis.identity()
     o["ksa_join"] = HULL
     o["ksa_no_bake"] = True
+    o["ksa_game_height"] = 2.0     # twice as tall in the game (export_glb / bake_textures GameHeights)
     o.data.materials.clear(); o.data.materials.append(bpy.data.materials[MATERIAL])
     swatches()
     mod = next((m for m in o.modifiers if m.type == 'NODES' and m.node_group is ng), None) or o.modifiers.new(GROUP, 'NODES')
