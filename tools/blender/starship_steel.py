@@ -81,7 +81,7 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Grid", "Pillow", F, 0.003, 0, 0.1, "Oil-canning: each panel bulges out or dishes in, and leans a little, by up to this (m)"),
     ("Grid", "Oil-can Rows", F, 1, 1, 10, "Oil-canning cells per ring (whole number): tall rings bulge as several sheets"),
     ("Grid", "Nose Panel Pillow", F, 0.012, 0, 0.1, "Nose: the tall ring's and the top's panels are each one oil-canning sheet, bulging by up to this (m)"),
-    ("Grid", "Tall Ring Ripples", F, 1, 1, 10, "Nose: oil-canning cells up each tall-ring panel (whole number)"),
+    ("Grid", "Tall Ring Ripples", F, 1, 0, 10, "Nose: waves up each tall-ring panel, within its one sheet (no cell edges)"),
     ("Spot Welds", "Weld Pitch", F, 0.05, 0.005, 1, "Spacing of spot welds down a stringer (m)"),
     ("Spot Welds", "Weld Radius", F, 0.006, 0.001, 0.05, "(m)"),
     ("Spot Welds", "Weld Depth", F, 0.00015, 0, 0.005, "Dimple depth (m); keep faint"),
@@ -372,9 +372,8 @@ def build_group():
     # and along, its own way, so neighbouring panels catch the light differently. All of it fades to
     # nothing at the grid lines (sin and sin^2 shapes), so it never creases there.
     rows = M('ROUND', mx(G("Oil-can Rows"), 1.0))
-    big = add(in2, in3)                                     # the nose's tall ring and top panels: a few
-    tallR = M('ROUND', mx(G("Tall Ring Ripples"), 1.0))     # sheets up each tall panel, one per top panel
-    rows = add(rows, add(mul(in2, sub(tallR, rows)), mul(in3, sub(1.0, rows))))
+    big = add(in2, in3)                                     # the nose's tall ring and top panels:
+    rows = add(rows, mul(big, sub(1.0, rows)))              # each panel one sheet
     rr = mul(r, rows)                                       # oil-canning cells: Oil-can Rows per ring
     iC = M('FLOOR', rr)
     panC = white(xyz(iS, iC, 4.0), "oil-can cell random").outputs['Value']
@@ -385,6 +384,11 @@ def build_group():
     tiltS = mul(mul(M('SINE', mul(fs, 2 * math.pi)), sq(M('SINE', mul(fr, math.pi)))), rand_pm(pan2))
     tiltR = mul(mul(sq(M('SINE', mul(fs, math.pi))), M('SINE', mul(fr, 2 * math.pi))), rand_pm(pan3))
     oil = add(mul(pil, rand_pm(panC)), add(mul(tiltS, 0.6), mul(tiltR, 0.4)))
+    # the tall ring's sheets also wave up their height (Tall Ring Ripples), still one sheet: the waves
+    # run smoothly into each other and only the panel's own edges hold flat
+    pan4 = white(xyz(iS, iC, 7.0), "panel wave phase").outputs['Value']
+    wave = M('SINE', madd(fr, mul(G("Tall Ring Ripples"), math.pi), mul(pan4, 2 * math.pi)))
+    oil = add(oil, mul(mul(in2, mul(pil, wave)), 0.8))
     amp = add(G("Pillow"), mul(big, sub(G("Nose Panel Pillow"), G("Pillow"))))   # big sheets bulge more
     pillow = lbl(mul(oil, amp), "oil-canning")
 
@@ -959,7 +963,7 @@ NOSE_OVERRIDES = {  # the nose: its three sections, a touch rougher, greebles of
     "Middle Panel Bays": 4, "Top Panel Bays": 4, "Top Panel Height": 1.3, "Top Panel Offset": 0.25,
     "Roughness": 0.33, "Groove Dirt": 0.35, "Weld Line": 0.5,     # seams read as dark lines, as in the photo
     # the barrel's oil-canning (BODY_OVERRIDES) on the nose too; above the rings one sheet per panel
-    "Nose Panel Pillow": 0.03, "Tall Ring Ripples": 3, "Oil-can Rows": 3, "Pillow": 0.006,
+    "Nose Panel Pillow": 0.04, "Tall Ring Ripples": 3, "Oil-can Rows": 3, "Pillow": 0.006,
     # weld grime in patches on the ring welds and the big panels' vertical seams, as strong as the body's
     "Seam Grime": 1.0, "Ring Grime": 1.35, "Ring Grime Bias": 6.8, "Grime Width Below": 0.38, "Unevenness": 0.025, "Unevenness Scale": 0.45, "Panel Roughness Random": 0.04,
     "Doubler Chance": 0, "Port Chance": 0, "Ladder Chance": 0, "Bay Group Chance": 0, "Dash Row Chance": 0,
