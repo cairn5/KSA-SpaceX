@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <!--
   KSAStarship game data, by hand: what each part is, beyond the shapes KSAStarshipAssets.xml (written
   by tools/Bundle from model/source) gives it. Patches those parts, the way stock *GameData.xml files
@@ -234,7 +234,8 @@
 
        The plume: KSA draws a vacuum plume out to FxExitRadius x (exit pressure / 1e-4 Pa)^(1/2
        gamma), so a high exit pressure or a large drawn exit makes a huge cloud. At 15 kPa and a
-       0.03 m drawn exit it is ~41 m, as a stock RD-4's (~31 m), in the stock RCS flame. -->
+       0.03 m drawn exit it was ~41 m, as a stock RD-4's (~31 m), but read small on a 9 m hull: now
+       0.06 m, twice the plume. -->
   <SubPart Id="KSAStarship_Subpart_RcsThruster" Modify="Patch">
     <RocketThrusterControllers Modify="Extend">
       <RocketThrusterController Key="StarshipRcs">
@@ -269,7 +270,7 @@
       <DeLavalNozzle Key="Nozzle">
         <ExitDiameter M="0.35" />
         <!-- Drawn from a small exit, as stock RCS blocks draw theirs (the RD-4: 0.071 m from 0.4 m). -->
-        <FxExitDiameter M="0.03" />
+        <FxExitDiameter M="0.06" />
         <AreaRatio Value="6" />
         <FlowEfficiency Value="1" />
         <ExpansionEfficiency Value="0.9" />
