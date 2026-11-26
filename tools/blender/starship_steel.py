@@ -125,8 +125,8 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Ring Grime", "Grime Width Below", F, 0.15, 0, 2, "Band width below the weld (m)"),
     ("Ring Grime", "Oxidation Color", C, (0.16, 0.11, 0.07, 1), None, None, "Heat tint / oxidation"),
     ("Ring Grime", "Grime Patch Chance", F, 0.4, 0, 1, "Weld grime comes in patches: the share of each weld's stretches that have one"),
-    ("Ring Grime", "Grime Patch Length", F, 0.8, 0.05, 10, "The stretches a weld is cut into, each with at most one patch (m)"),
-    ("Ring Grime", "Weld Grime Color", C, (0.50, 0.46, 0.39, 1), None, None, "Weld residue: off-white with a brown tinge"),
+    ("Ring Grime", "Grime Patch Length", F, 1.5, 0.05, 10, "The stretches a weld is cut into, each with at most one patch (m)"),
+    ("Ring Grime", "Weld Grime Color", C, (0.40, 0.37, 0.31, 1), None, None, "Weld residue: off-white with a brown tinge"),
     ("Ring Grime", "Seam Grime", F, 0.0, 0, 3, "Nose: weld grime on the vertical seams between the tall ring's and top section's panels too (x Ring Grime)"),
     ("Dirt", "Groove Dirt", F, 0.1, 0, 1, "Grime along the stringer seams"),
     ("Dirt", "Plain", F, 0.0, 0, 1, "1 = no greebles (doublers, ports, ladders, dash groups, flecks, spacers, dense and ridged rings). The materials feed it the mesh attribute ksa_plain (the trunking)"),
@@ -626,10 +626,12 @@ def build_group():
     # of them (Grime Patch Chance) with a patch: its own place and length in the stretch, its own reach
     # above and below, its own strength (heavy ones rarer: Ring Grime Bias)
     blot = smooth(noise(P, 1.5, 3.0, 0.6, "grime blotches"), 0.3, 0.7, 0.45, 1.0)
-    speck = smooth(noise(P, 40.0, 2.0, 0.6, "weld spatter"), 0.35, 0.75, 0.55, 1.0)
 
-    def patches(a, d, line_id, seed, tag):
-        """Grime along a weld: a = metres along it, d = metres off it (+ one side, - the other)."""
+    def patches(a, d, line_id, seed, tag, aniso):
+        """Grime along a weld: a = metres along it, d = metres off it (+ one side, - the other); aniso
+        stretches the texture along the weld. Each patch is a lens: widest mid-way, tapering to soft
+        points, its edge ragged, reaching each side by its own amount; inside, soft mottling and fine
+        smears along the weld, never quite covering the steel."""
         pl = mx(G("Grime Patch Length"), 0.05)
         ca = div(a, pl)
         ic = M('FLOOR', ca)
@@ -639,18 +641,33 @@ def build_group():
         c2 = rgb(white(xyz(line_id, ic, seed + 1.0), tag + " patch random B").outputs['Color'])
         here = lt(w.outputs['Value'], G("Grime Patch Chance"))
         mid = madd(c[0], 0.5, 0.25)                                    # centre 0.25..0.75 of the stretch
-        half = mn(madd(c[1], 0.3, 0.12), mn(mid, sub(1.0, mid)))       # half length, inside the stretch
-        along = smooth(absv(sub(f, mid)), half, mul(half, 0.4))        # soft ends
-        wa = mul(G("Grime Width Above"), madd(c2[0], 1.4, 0.3))
-        wb = mul(G("Grime Width Below"), madd(c2[1], 1.4, 0.3))
-        prof = gauss(d, madd(lt(d, 0.0), sub(wb, wa), wa))
-        strength = mul(madd(M('POWER', c[2], G("Ring Grime Bias")), 0.65, 0.35), G("Ring Grime"))
-        return mul(mul(mul(along, prof), mul(strength, here)), mul(blot, speck))
+        mid = madd(c[0], 0.2, 0.4)                                     # centre 0.4..0.6: long patches
+        half = mn(madd(c[1], 0.22, 0.25), mn(mid, sub(1.0, mid)))      # half length, inside the stretch
+        t = div(sub(f, mid), mx(half, 1e-3))
+        lens = M('SQRT', mx(sub(1.0, sq(t)), 0.0))                     # 1 mid-way, 0 at the ends
+        Pa = vmul(P, aniso)
+        ragged = noise(vadd(Pa, (seed, 0.0, 0.0)), 5.0, 3.0, 0.6, tag + " grime edge")
+        wobble = noise(vadd(Pa, (0.0, seed, 0.0)), 9.0, 2.0, 0.5, tag + " grime wobble")
+        # both ways off the weld: each side a random share of the wider of the two reaches
+        wmax = mx(G("Grime Width Above"), G("Grime Width Below"))
+        wa = mul(wmax, madd(c2[0], 0.7, 0.3))
+        wb = mul(wmax, madd(c2[1], 0.7, 0.3))
+        side = mx(mul(mul(madd(lt(d, 0.0), sub(wb, wa), wa), lens), madd(ragged, 0.9, 0.55)), 1e-4)
+        dd = add(d, mul(sub(wobble, 0.5), mul(side, 0.5)))
+        # densest on the weld, thinning out away from it
+        prof = mul(gauss(dd, mul(side, 0.4)), smooth(lens, 0.0, 0.2))
+        strength = mul(madd(M('POWER', c[2], G("Ring Grime Bias")), 0.6, 0.4), G("Ring Grime"))
+        # broken up: gaps where the steel shows through, mottled, faint smears along the weld
+        cover = smooth(noise(Pa, 9.0, 5.0, 0.6, tag + " grime cover"), 0.42, 0.62, 0.0, 1.0)
+        mott = smooth(noise(Pa, 4.0, 3.0, 0.55, tag + " grime mottle"), 0.3, 0.7, 0.5, 1.0)
+        smear = smooth(noise(Pa, 30.0, 2.0, 0.5, tag + " grime smears"), 0.3, 0.7, 0.75, 1.0)
+        return mn(mul(mul(mul(prof, strength), here), mul(mul(cover, mott), mul(smear, blot))), 0.4)
 
     dvR = mul(er, G("Ring Height"))  # + above the nearest weld, - below
-    gRing = patches(fu, dvR, lineR, 79.0, "ring")
+    gRing = patches(fu, dvR, lineR, 79.0, "ring", (1.0, 1.0, 6.0))     # round the ring: long around, short up
     # the nose's big panels: their vertical seams too (Seam Grime), metres along = height
-    gSeam = mul(patches(z, mul(es, bayW), add(lineS, mul(in3, 500.0)), 83.0, "seam"), mul(big, G("Seam Grime")))
+    gSeam = mul(patches(z, mul(es, bayW), add(lineS, mul(in3, 500.0)), 83.0, "seam", (6.0, 6.0, 1.0)),
+                mul(big, G("Seam Grime")))
     grime = lbl(mn(mx(gRing, gSeam), 1.0), "RING GRIME")
     weldLine = lbl(mul(mul(gauss(dR, G("Weld Line Width")), G("Weld Line")), madd(blot, 0.5, 0.5)), "WELD LINE")
 
@@ -746,7 +763,10 @@ def build_group():
     tinted = new('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY', label="heat tinted steel")
     L.new(heat, tinted.inputs[0]); L.new(steel.outputs[0], tinted.inputs[6]); L.new(ramp.outputs['Color'], tinted.inputs[7])
     col = mixc(streaks, tinted.outputs[2], G("Streak Color"), "streak stain")
-    col = mixc(grime, col, G("Weld Grime Color"), "weld grime")
+    # the residue: off-white, here and there a little browner
+    gtint = smooth(noise(P, 3.0, 3.0, 0.6, "weld grime tint"), 0.35, 0.75, 0.0, 0.45)
+    gcol = mixc(gtint, G("Weld Grime Color"), G("Oxidation Color"), "weld grime colour")
+    col = mixc(grime, col, gcol, "weld grime")
     col = mixc(weldLine, col, G("Oxidation Color"), "weld line")
     col = mixc(dirt, col, G("Dirt Color"), "dirt")
     # rust or darker, picked per 12 cm cell so each mark mostly gets one colour
@@ -757,11 +777,13 @@ def build_group():
     col = mixc(marks, col, markCol, "marks")
     col = lbl(mixc(mul(portM, plainRing), col, G("Port Color"), "port black"), "BASE COLOR")
     roughF = madd(thick, sub(G("Dirt Roughness"), rough), rough)
+    roughF = mn(madd(grime, 0.35, roughF), 1.0)                  # weld residue is matte
     # Anything part-dark and part-diffuse lights up pale in sun (pale rims round marks and dirt), so
     # metallic/roughness only switch where a mark is fully on; streaks stay metallic throughout.
     markCore = M('POWER', marks, 4.0, label="mark core")
     roughF = lbl(madd(markCore, sub(G("Mark Roughness"), roughF), roughF), "ROUGHNESS")
-    metal = lbl(mul(sub(1.0, thick), mul(sub(1.0, markCore), sub(1.0, mul(weldLine, 0.5)))), "METALLIC")
+    metal = lbl(mul(mul(sub(1.0, thick), mul(sub(1.0, markCore), sub(1.0, mul(weldLine, 0.5)))),
+                    sub(1.0, mul(grime, 0.6))), "METALLIC")
     # marks are near-black and nearly spec-free: any sky sheen on them makes them look hollow and grey
     spec = lbl(madd(marks, -0.42, madd(soil, -0.3, 0.5)), "SPECULAR")
 
