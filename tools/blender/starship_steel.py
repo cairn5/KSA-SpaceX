@@ -58,7 +58,16 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     (None, "Base", F, -16.5, None, None, "Hull-frame Z of the hull's base (m): rings count up from here"),
     (None, "Length", F, 33.0, 0, 1000, "Hull length (m): the top dense rings sit near Base + Length"),
     (None, "Seed", F, 0.0, None, None, "Reshuffles the per-object randomness (dense rings)"),
-    ("Grid", "Ring Height", F, 1.83, 0.05, 100, "Height of each welded barrel ring (m)"),
+    ("Layout", "Planar", F, 0.0, 0, 1, "1 = a flat grid in the frame's X (across) and Z (along): flaps. 0 = round the hull"),
+    ("Layout", "Bay Width", F, 0.3, 0.01, 10, "Planar: column width across (m)"),
+    ("Layout", "Grid Warp", F, 0.0, 0, 1, "Grid lines wander off straight by up to this (m)"),
+    ("Layout", "Grid Warp Scale", F, 0.5, 0, 20, "Wander frequency per metre"),
+    ("Layout", "Nose Sections", F, 0.0, 0, 1, "1 = the nose: rings up to Section 1 End, one tall ring to Section 2 End, square panels above"),
+    ("Layout", "Section 1 End", F, 21.08, None, None, "Hull-frame Z where the ringed bottom section ends (m)"),
+    ("Layout", "Section 2 End", F, 24.6, None, None, "Hull-frame Z where the tall ring ends and the square panels start (m)"),
+    ("Layout", "Top Panel Height", F, 0.32, 0.05, 5, "Height of the top section's panels (m): about a bay, so they're square"),
+    ("Layout", "Top Panel Offset", F, 0.25, 0, 1, "Top panels' sideways offset from the stringers below, in bays"),
+    ("Grid", "Ring Height", F, 1.83, 0.05, 100, "Height of each welded barrel ring (m); planar: row height"),
     ("Grid", "Stringers", F, 72, 1, 2000, "Internal stringers around the circumference (whole number)"),
     ("Grid", "Ring Groove Width", F, 0.09, 0, 1, "Soft width of the ring weld indentation (m)"),
     ("Grid", "Ring Groove Depth", F, 0.0015, 0, 0.1, "Deepest ring weld indentation (m)"),
@@ -169,7 +178,11 @@ def build_group():
         secmap[n.name] = sec["cur"]
         return n
 
-    def G(name):
+    local = {}   # values the layout computes in place of an input ("Ring Height": the local ring height)
+
+    def G(name, raw=False):
+        if not raw and name in local:
+            return local[name]
         if sec["cur"] not in gins:
             gins[sec["cur"]] = new('NodeGroupInput')
         return gins[sec["cur"]].outputs[name]
@@ -272,9 +285,32 @@ def build_group():
     x, y, z = sp.outputs
     R = M('SQRT', add(sq(x), sq(y)), label="radius")
     ang = M('ARCTAN2', y, x, label="angle")
-    s = lbl(mul(add(ang, math.pi), div(G("Stringers"), 2 * math.pi)), "s: stringer coord")
-    bayW = lbl(div(mul(R, 2 * math.pi), G("Stringers")), "bay width m")
-    r = lbl(div(sub(z, G("Base")), G("Ring Height")), "r: ring coord from base")  # rings count up from the base
+    # round the hull: stringers by angle; planar (flaps): columns Bay Width apart across X
+    planar = G("Planar")
+    s_cyl = mul(add(ang, math.pi), div(G("Stringers"), 2 * math.pi))
+    bw_cyl = div(mul(R, 2 * math.pi), G("Stringers"))
+    s0 = madd(planar, sub(div(x, G("Bay Width")), s_cyl), s_cyl)
+    bayW = lbl(madd(planar, sub(G("Bay Width"), bw_cyl), bw_cyl), "bay width m")
+    # the nose's sections: rings to Section 1 End, then one tall ring to Section 2 End, then square
+    # panels (a Top Panel Height tall, a bay wide) offset a fraction of a bay from the stringers below
+    RH0 = G("Ring Height", raw=True)
+    nose = G("Nose Sections")
+    S1, S2 = G("Section 1 End"), G("Section 2 End")
+    in2 = mul(nose, mul(M('GREATER_THAN', z, S1), lt(z, S2)))
+    in3 = mul(nose, M('GREATER_THAN', z, S2))
+    H2, H3 = mx(sub(S2, S1), 0.01), G("Top Panel Height")
+    RH = lbl(add(RH0, add(mul(in2, sub(H2, RH0)), mul(in3, sub(H3, RH0)))), "ring height here m")
+    r_b = div(sub(z, G("Base")), RH0)                          # rings count up from the base
+    r_2 = add(1000.0, div(sub(z, S1), H2))
+    r_3 = add(2000.0, div(sub(z, S2), H3))
+    r0 = add(r_b, add(mul(in2, sub(r_2, r_b)), mul(in3, sub(r_3, r_b))))
+    s0 = add(s0, mul(in3, G("Top Panel Offset")))
+    # grid lines wander a little (Grid Warp m): a smooth offset of both coordinates
+    ws = rand_pm(noise(vadd(P, (11.0, 3.0, 0.0)), G("Grid Warp Scale"), 1.0, 0.5, "warp across"))
+    wr = rand_pm(noise(vadd(P, (0.0, 17.0, 5.0)), G("Grid Warp Scale"), 1.0, 0.5, "warp along"))
+    s = lbl(add(s0, mul(ws, div(G("Grid Warp"), bayW))), "s: stringer coord")
+    r = lbl(add(r0, mul(wr, div(G("Grid Warp"), RH))), "r: ring coord")
+    local["Ring Height"] = RH
     es, er = signed_off(s), signed_off(r)
     iR = M('FLOOR', r, label="ring index")
 
@@ -820,28 +856,40 @@ def install_on_material(mat, ref, axis='X', base=-16.5, length=33.0, overrides=N
     return g
 
 
-FLAP_OVERRIDES = {  # flaps aren't hull barrels: no rings, welds, stringers, dense/ridged rings or spacers
+FLAP_OVERRIDES = {  # flaps: a flat grid in the flap's own plane, smaller cells taller (along the ship)
+    # than wide, wandering grid lines and noticeably wavy sheets; no barrel features or greebles
+    "Planar": 1, "Bay Width": 0.25, "Ring Height": 0.55, "Grid Warp": 0.03, "Grid Warp Scale": 0.8,
+    "Ring Groove Width": 0.05, "Stringer Groove Width": 0.04,
+    "Unevenness": 0.03, "Unevenness Scale": 0.6, "Pillow": 0.0015,
     "Ridged Ring": 0, "Dense Bottom Rings": 0, "Dense Ring Chance": 0, "Spacers per Ring": 0,
-    "Ring Groove Depth": 0, "Weld Line": 0, "Ring Grime": 0, "Stringer Groove Depth": 0, "Weld Depth": 0,
-    "Groove Dirt": 0, "Ring Streak Chance": 0, "Streak Chance": 0.03, "Dash Row Chance": 0,
-    "Weld Heat Tint": 0,
+    "Weld Line": 0.15, "Ring Grime": 0.15, "Groove Dirt": 0.05, "Ring Streak Chance": 0.05, "Streak Chance": 0.03,
+    "Dash Row Chance": 0, "Weld Heat Tint": 0,
+    "Doubler Chance": 0, "Port Chance": 0, "Ladder Chance": 0, "Bay Group Chance": 0, "Fleck Density": 0.05,
 }
 
 
-NOSE_OVERRIDES = {  # the nose's own settings: greebles off for now (steel, rings, welds, grime, tint stay)
+NOSE_OVERRIDES = {  # the nose: its three sections, a touch rougher, greebles off for now
+    "Nose Sections": 1, "Section 1 End": 21.08, "Section 2 End": 24.6, "Top Panel Height": 0.32,
+    "Top Panel Offset": 0.25, "Roughness": 0.33,
     "Doubler Chance": 0, "Port Chance": 0, "Ladder Chance": 0, "Bay Group Chance": 0, "Dash Row Chance": 0,
     "Fleck Density": 0, "Spacers per Ring": 0, "Dense Ring Chance": 0, "Dense Bottom Rings": 0, "Ridged Ring": 0,
 }
+# The nose's bottom section is 2.5 rings: counted down from Section 1 End, so a weld closes it there
+# and the half ring sits at the joint with the body.
+NOSE_BASE = NOSE_OVERRIDES["Section 1 End"] - 3 * 1.83
 
 
 def install_ship(ref_name="Body", base=-16.5, length=33.0):
-    """KSAStarship.blend: the steel on the body, nose and flap texture-set materials, one hull frame
-    (the Body root, hull axis X, base at the aft end). Re-run after build_group(): rebuilding the
-    group resets the per-material overrides."""
+    """KSAStarship.blend: the steel on the body, nose and flap texture-set materials. The body and nose
+    in one hull frame (the Body root, hull axis X); each flap in its own (planar grid: X along the
+    ship, Y out along the span). Re-run after build_group(): rebuilding the group resets the
+    per-material overrides."""
     ref = bpy.data.objects[ref_name]
     install_on_material(bpy.data.materials["KSAStarship_Body"], ref, 'X', base, length)
-    install_on_material(bpy.data.materials["KSAStarship_Nose"], ref, 'X', base, length, NOSE_OVERRIDES)
-    for kind in ("Aft", "Forward"):
+    install_on_material(bpy.data.materials["KSAStarship_Nose"], ref, 'X', NOSE_BASE, length, NOSE_OVERRIDES)
+    for kind, obj in (("Aft", "Flap aft"), ("Forward", "Flap forward")):
+        flap = bpy.data.objects[obj]
+        xs = [v.co.x for v in flap.data.vertices]
         for side in ("Port", "Starboard"):
-            install_on_material(bpy.data.materials[f"KSAStarship_Flap{kind}{side}"], ref, 'X', base, length,
-                                FLAP_OVERRIDES)
+            install_on_material(bpy.data.materials[f"KSAStarship_Flap{kind}{side}"], flap, 'X',
+                                min(xs), max(xs) - min(xs), FLAP_OVERRIDES)
