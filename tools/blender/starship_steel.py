@@ -79,6 +79,7 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Grid", "Groove Variation", F, 0.7, 0, 1, "How much grid lines differ from each other (0 = all equal)"),
     ("Grid", "Groove Along Variation", F, 0.6, 0, 1, "How much a line fades in and out along its length"),
     ("Grid", "Pillow", F, 0.003, 0, 0.1, "Oil-canning: each panel bulges out or dishes in, and leans a little, by up to this (m)"),
+    ("Grid", "Oil-can Rows", F, 1, 1, 10, "Oil-canning cells per ring (whole number): tall rings bulge as several sheets"),
     ("Spot Welds", "Weld Pitch", F, 0.05, 0.005, 1, "Spacing of spot welds down a stringer (m)"),
     ("Spot Welds", "Weld Radius", F, 0.006, 0.001, 0.05, "(m)"),
     ("Spot Welds", "Weld Depth", F, 0.00015, 0, 0.005, "Dimple depth (m); keep faint"),
@@ -136,6 +137,7 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Surface", "Ring Tint Random", F, 0.025, 0, 0.5, "Brightness variation between rings / sheets"),
     ("Surface", "Roughness", F, 0.28, 0, 1, "Clean steel roughness"),
     ("Surface", "Roughness Streaks", F, 0.03, 0, 0.5, "Vertical roll streaks"),
+    ("Surface", "Panel Roughness Random", F, 0.0, 0, 0.3, "Each oil-canning cell a little rougher or smoother (+-), so neighbouring sheets reflect differently"),
     ("Surface", "Dirt Color", C, (0.10, 0.08, 0.06, 1), None, None, "Grime"),
     ("Surface", "Dirt Roughness", F, 0.9, 0, 1, "Roughness where dirt is thick"),
     ("Surface", "Mark Color", C, (0.06, 0.036, 0.024, 1), None, None, "Darker marks: manufacturing quirks (weld/fixture spots), brown-grey, not black"),
@@ -351,12 +353,17 @@ def build_group():
     # oil-canning: every sheet between the grid lines bulges out or dishes in, and leans a little across
     # and along, its own way, so neighbouring panels catch the light differently. All of it fades to
     # nothing at the grid lines (sin and sin^2 shapes), so it never creases there.
-    pan2 = white(xyz(iS, iR, 5.0), "panel random 2").outputs['Value']
-    pan3 = white(xyz(iS, iR, 6.0), "panel random 3").outputs['Value']
-    fs, fr = M('FRACT', s), M('FRACT', r)
+    rows = M('ROUND', mx(G("Oil-can Rows"), 1.0))
+    rr = mul(r, rows)                                       # oil-canning cells: Oil-can Rows per ring
+    iC = M('FLOOR', rr)
+    panC = white(xyz(iS, iC, 4.0), "oil-can cell random").outputs['Value']
+    pan2 = white(xyz(iS, iC, 5.0), "panel random 2").outputs['Value']
+    pan3 = white(xyz(iS, iC, 6.0), "panel random 3").outputs['Value']
+    fs, fr = M('FRACT', s), M('FRACT', rr)
+    pil = mul(sq(M('SINE', mul(fs, math.pi))), sq(M('SINE', mul(fr, math.pi))))
     tiltS = mul(mul(M('SINE', mul(fs, 2 * math.pi)), sq(M('SINE', mul(fr, math.pi)))), rand_pm(pan2))
     tiltR = mul(mul(sq(M('SINE', mul(fs, math.pi))), M('SINE', mul(fr, 2 * math.pi))), rand_pm(pan3))
-    oil = add(mul(pil, rand_pm(pan)), add(mul(tiltS, 0.6), mul(tiltR, 0.4)))
+    oil = add(mul(pil, rand_pm(panC)), add(mul(tiltS, 0.6), mul(tiltR, 0.4)))
     pillow = lbl(mul(oil, G("Pillow")), "oil-canning")
 
     # ---------------- spot welds ----------------
@@ -659,6 +666,7 @@ def build_group():
     L.new(G("Steel Color"), steel.inputs[0]); L.new(tint, steel.inputs['Scale'])
     roll = noise(vmul(P, (25.0, 25.0, 0.6)), 1.0, 6.0, 0.6, "roll streaks")
     rough = add(G("Roughness"), add(mul(rand_pm(roll), G("Roughness Streaks")), mul(rand_pm(ringRand), 0.03)))
+    rough = add(rough, mul(rand_pm(panC), G("Panel Roughness Random")))
     # a stain tints and dims the reflection; much roughness and it catches the sky and goes white
     rough = lbl(madd(streaks, 0.04, rough), "steel roughness")
 
@@ -906,13 +914,19 @@ NOSE_OVERRIDES = {  # the nose: its three sections, a touch rougher, greebles of
 NOSE_BASE = NOSE_OVERRIDES["Section 1 End"] - 3 * 1.83
 
 
+BODY_OVERRIDES = {  # the fins' character on the barrel: smaller oil-canning cells, livelier waviness,
+    # each sheet its own sheen
+    "Oil-can Rows": 3, "Pillow": 0.004, "Unevenness": 0.025, "Unevenness Scale": 0.45, "Panel Roughness Random": 0.04,
+}
+
+
 def install_ship(ref_name="Body", base=-16.5, length=33.0):
     """KSAStarship.blend: the steel on the body, nose and flap texture-set materials. The body and nose
     in one hull frame (the Body root, hull axis X); each flap in its own (planar grid: X along the
     ship, Y out along the span). Re-run after build_group(): rebuilding the group resets the
     per-material overrides."""
     ref = bpy.data.objects[ref_name]
-    install_on_material(bpy.data.materials["KSAStarship_Body"], ref, 'X', base, length)
+    install_on_material(bpy.data.materials["KSAStarship_Body"], ref, 'X', base, length, BODY_OVERRIDES)
     install_on_material(bpy.data.materials["KSAStarship_Nose"], ref, 'X', NOSE_BASE, length, NOSE_OVERRIDES)
     for kind, obj in (("Aft", "Flap aft"), ("Forward", "Flap forward")):
         flap = bpy.data.objects[obj]

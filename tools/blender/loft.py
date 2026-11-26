@@ -274,7 +274,7 @@ def build_group():
     real_t = N.new('GeometryNodeRealizeInstances'); L.new(ti, real_t.inputs[0])
     tiles = store(real_t.outputs[0], "tile_a", at)
     tiles = store(tiles, "joint", 1.0)                 # glued round a tight curve: mortar in the joints
-    tiles = store(tiles, "smear", 0.5)
+    tiles = store(tiles, "smear", 1.0)                 # glued: smears all over, randomised by the material
     vp = N.new('ShaderNodeSeparateXYZ'); L.new(N.new('GeometryNodeInputPosition').outputs[0], vp.inputs[0])
     tnamed = N.new('GeometryNodeInputNamedAttribute'); tnamed.data_type = 'FLOAT'; tnamed.inputs['Name'].default_value = "tile_top"
     lift = math_('MULTIPLY_ADD', tnamed.outputs[0], G["Tile Thickness"], G["Coating"])
@@ -321,7 +321,7 @@ def _inside_hull(bvh, p):
 TO_FLAP = Matrix(((0, 0, 1, 0), (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
 
 
-def _profile_points(flap, x, R, bvh, z_bottom):
+def _profile_points_v1(flap, x, R, bvh, z_bottom):
     """A rounded section on the flap's windward side (its local -Z) between the plate's underside and the
     hull, in the profile's plane: from the plate, out round the bulge, onto the hull, and back inside."""
     M = flap.matrix_world
@@ -340,7 +340,54 @@ def _profile_points(flap, x, R, bvh, z_bottom):
     return pts
 
 
-def _make_profiles(flap, cfg, coll, bvh):
+def _hull_point(bvh, flap, x, phi, R):
+    """Where the ray from the hinge at angle phi meets the hull, and the hull's tangent there, both in
+    the profile's plane (profile coordinates: X = the flap's Y, Y = its Z)."""
+    M = flap.matrix_world
+    Mi = M.inverted()
+    far = M @ Vector((x, 1.6 * R * math.cos(phi), 1.6 * R * math.sin(phi)))
+    loc, nrm, _, _ = bvh.find_nearest(far)
+    ql = Mi @ loc
+    nl = (Mi.to_3x3() @ nrm)
+    t = Vector((nl.z, -nl.y))                     # in the plane (profile X, Y = flap Y, Z), along the hull
+    t = Vector((t.x, t.y)).normalized() if t.length > 1e-9 else Vector((1.0, 0.0))
+    return Vector((ql.y, ql.z)), t
+
+
+def _profile_points(flap, x, R, bvh, z_bottom):
+    """The starter section, filleted: from the plate's underside, out round the bulge and down onto the
+    hull, meeting it tangentially (a point on the hull with its handles along the hull), then on inside.
+    Returns [(point, left handle or None, right handle or None)] in the profile's plane; None = AUTO."""
+    pts = _profile_points_v1(flap, x, R, bvh, z_bottom)
+    M = flap.matrix_world
+    phi_hull = -math.radians(150)
+    for k in range(5, 181):
+        a = -math.radians(k)
+        if _inside_hull(bvh, M @ Vector((x, R * math.cos(a), R * math.sin(a)))):
+            phi_hull = a
+            break
+    q, t = _hull_point(bvh, flap, x, phi_hull - 0.25, R)
+    b2 = Vector(pts[2])
+    if t.dot(q - b2) < 0:                               # run on from the bulge, not back to it
+        t = -t
+    h = 0.35 * R
+    inside = q + t * (0.5 * R) - (q.normalized() * 0.15 * R if q.length > 1e-9 else Vector((0, 0)))
+    out = [(Vector(pts[0]), None, None), (Vector(pts[1]), None, None), (b2, None, None),
+           (q, q - t * h, q + t * h), (inside, None, None), (Vector(pts[4]), None, None)]
+    return out
+
+
+def _untouched(obj, flap, x, R, bvh, z_bottom):
+    """Whether this profile is still the first starter shape (so it may be replaced)."""
+    sp = obj.data.splines[0] if obj.data.splines else None
+    ref = _profile_points_v1(flap, x, R, bvh, z_bottom)
+    if sp is None or len(sp.bezier_points) != len(ref):
+        return False
+    return all(abs(bp.co.x - px) < 1e-4 and abs(bp.co.y - py) < 1e-4 and bp.handle_left_type == 'AUTO'
+               for bp, (px, py) in zip(sp.bezier_points, ref))
+
+
+def _make_profiles(flap, cfg, coll, bvh, only_untouched=False):
     co = np.array([v.co[:] for v in flap.data.vertices])
     root = co[np.abs(co[:, 1]) < 0.35]
     x0, x1 = float(root[:, 0].min()), float(root[:, 0].max())
@@ -353,14 +400,22 @@ def _make_profiles(flap, cfg, coll, bvh):
         taper = math.sin(math.pi * s) ** 0.5                       # full in the middle, small at the ends
         R = cfg["radius"] * (cfg["end"] + (1 - cfg["end"]) * taper)
         name = f"{cfg['name']} profile {k + 1:02d}"
+        existing = bpy.data.objects.get(name)
+        if only_untouched and existing is not None and not _untouched(existing, flap, x, R, bvh, z_bottom):
+            made.append(existing)                        # yours: left as it is
+            continue
         cu = bpy.data.curves.get(name) or bpy.data.curves.new(name, 'CURVE')
         cu.splines.clear(); cu.dimensions = '3D'
         sp = cu.splines.new('BEZIER')
         pts = _profile_points(flap, x, R, bvh, z_bottom)
         sp.bezier_points.add(len(pts) - 1)
-        for bp, (px, py) in zip(sp.bezier_points, pts):
-            bp.co = (px, py, 0.0)
-            bp.handle_left_type = bp.handle_right_type = 'AUTO'
+        for bp, (p, hl, hr) in zip(sp.bezier_points, pts):
+            bp.co = (p.x, p.y, 0.0)
+            if hl is None:
+                bp.handle_left_type = bp.handle_right_type = 'AUTO'
+            else:
+                bp.handle_left_type = bp.handle_right_type = 'ALIGNED'
+                bp.handle_left = (hl.x, hl.y, 0.0); bp.handle_right = (hr.x, hr.y, 0.0)
         sp.use_cyclic_u = True
         o = bpy.data.objects.get(name)
         if o is None:
@@ -388,12 +443,8 @@ def setup_shrouds(keep_profiles=True):
         coll = bpy.data.collections.get(cname) or bpy.data.collections.new(cname)
         if coll.name not in top.children:
             top.children.link(coll)
-        if keep_profiles and len(coll.objects):
-            co = np.array([v.co[:] for v in flap.data.vertices])
-            root = co[np.abs(co[:, 1]) < 0.35]
-            length = float(root[:, 0].max() - root[:, 0].min())
-        else:
-            _, length = _make_profiles(flap, cfg, coll, bvh)
+        # keep_profiles: profiles you've edited stay; untouched starter ones get the current starter shape
+        _, length = _make_profiles(flap, cfg, coll, bvh, only_untouched=keep_profiles and len(coll.objects) > 0)
         co = np.array([v.co[:] for v in flap.data.vertices])
         root_x = co[np.abs(co[:, 1]) < 0.35][:, 0]
         cut_start, cut_end = float(root_x.min()) + CUT_INSET, float(root_x.max()) - CUT_INSET

@@ -248,7 +248,9 @@ def _tile_gaps(b, geo, smear_from, smear_to):
     gappy = b.node('ShaderNodeMapRange', interpolation_type='SMOOTHSTEP')
     b.link(b.named("tile_gap"), gappy.inputs[0]); b.link(0.002, gappy.inputs[1]); b.link(0.012, gappy.inputs[2])
     gappy.inputs[3].default_value = 0.6     # even snug tiles (2 mm) carry a good share
-    return b.store(g, "smear", b.math('MULTIPLY', curv.outputs[0], gappy.outputs[0]))
+    # glued tiles (their "joint", set by zone: the nose ahead of the joint ring, the flaps' edge bands)
+    # carry smears all over, their randomness from the tile material; elsewhere the curvature falloff
+    return b.store(g, "smear", b.math('MAXIMUM', b.named("joint"), b.math('MULTIPLY', curv.outputs[0], gappy.outputs[0])))
 
 
 JITTER_INPUTS = [
@@ -344,6 +346,9 @@ def build_tiles(tile_mat):
         ("Tile Radius", FLT, 0.135, "Hexagon corner radius on the barrel, m (flat to flat = 1.732 x this)"),
         ("Smallest Tile", FLT, 0.35, "Smallest tile, as a fraction of Tile Radius: up the nose tiles shrink with the hull radius to this, and the point is tiled at this size"),
         ("Tile Gap", FLT, 0.002, "Gap between neighbouring tiles, m"),
+        ("Blend 1", OBJ, None, "A shroud (loft.py): hull tiles near it are glued (mortared), so its tiles and the hull's meet in mortar"),
+        ("Blend 2", OBJ, None, "Another shroud"),
+        ("Blend Width", FLT, 0.2, "How far from a shroud hull tiles are glued, m"),
         ("Tile Thickness", FLT, 0.035, "m"),
         ("Coating Thickness", FLT, 0.004, "Tiles sit on the coating, m"),
         ("Missing Tiles", FLT, 0.0, "Fraction of tiles left off (the coating shows)"),
@@ -552,7 +557,17 @@ def build_tiles(tile_mat):
     g = b.store(g, "tile_normal", normal_3d(nxA, nrA, thA), data_type='FLOAT_VECTOR')
     g = b.store(g, "tile_R", RA)
     g = b.store(g, "tile_a", b.math('MULTIPLY', c, rA))                 # corner radius on the hull, m
-    g = b.store(g, "joint", 0.0)                                         # clipped on: no mortar in the joints
+    # clipped on (no mortar in the joints), except round the shrouds, where tiles blend into theirs
+    near_any = None
+    for key in ("Blend 1", "Blend 2"):
+        geo_b = b.object_geo(G[key])
+        prox = b.node('GeometryNodeProximity', target_element='FACES')
+        b.link(geo_b, prox.inputs['Target']); b.link(rck.outputs['Hit Position'], prox.inputs['Source Position'])
+        has = b.node('GeometryNodeAttributeDomainSize', component='MESH'); b.link(geo_b, has.inputs['Geometry'])
+        near = b.boolean('AND', b.cmp('LESS_THAN', prox.outputs['Distance'], G["Blend Width"]),
+                         b.cmp('GREATER_THAN', has.outputs['Face Count'], 0.5))
+        near_any = near if near_any is None else b.boolean('OR', near_any, near)
+    g = b.store(g, "joint", near_any)
     g = b.store(g, "tile_hoop", hoop)
     g = b.store(g, "tile_shrink", b.math('SUBTRACT', 1.0, b.math('DIVIDE', G["Tile Gap"],
                                                                     b.math('MULTIPLY', b.math('MULTIPLY', c, math.sqrt(3.0)), rA))))
@@ -929,7 +944,8 @@ def build():
     coll = _collection()
     zone = make_zone()
     hull = {"Body": bpy.data.objects[HULL_OBJECTS[0]], "Nose": bpy.data.objects[HULL_OBJECTS[1]], "Zone": zone}
-    tiles = _object("Heat shield tiles", build_tiles(_tile_material()), coll, hull)
+    blend = {"Blend 1": bpy.data.objects.get("Flap shroud aft"), "Blend 2": bpy.data.objects.get("Flap shroud forward")}
+    tiles = _object("Heat shield tiles", build_tiles(_tile_material()), coll, dict(hull, **blend))
     coat = _object("Heat shield coating", build_coating(_coat_material()), coll, dict(hull, Tiles=tiles))
     # the coating's hoop edge: where the tiles' Wrap Radius ring is
     tmod = next(m for m in tiles.modifiers if m.type == 'NODES')
