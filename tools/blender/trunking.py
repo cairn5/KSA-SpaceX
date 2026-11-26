@@ -19,7 +19,7 @@ import math
 import bpy
 
 NAME = "Trunking"
-UV_BODY_U = 0.84                 # the hull keeps U 0 .. this (0.845-0.879: the aft flap shrouds, flap_shrouds.py)
+UV_BODY_U = 0.84                 # the hull keeps U 0 .. this (0.845-0.879: the aft flap shrouds, loft.py)
 STRIP = 0.05                     # each trunk's width in U
 STRIP_START = 0.885              # the first trunk's strip; the mirror's is STRIP_PITCH further on
 STRIP_PITCH = 0.058
