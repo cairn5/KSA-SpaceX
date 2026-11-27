@@ -39,7 +39,7 @@ SHROUDS = {  # flap: settings of its shroud loft
 PROFILES = 5
 # The Solid shrouds' cut faces and inside: a dark swatch in each part's heat shield texture, in UV space its
 # shell leaves free (heat_shield_bake.py DARK_SWATCH paints the same squares): centre, half size
-DARK_SWATCH = {"Body": (0.52, 0.04), "Nose": (0.905, 0.04)}
+DARK_SWATCH = {"Body": (0.978, 0.5), "Nose": (0.978, 0.5)}
 DARK_SIZE = 0.015
 CUT_INSET = 0.5                   # the cut stops this far short of the fin root's ends: closed shroud ends
 HULL = ("Body shell", "Nose shell")
@@ -88,9 +88,9 @@ def build_group():
                                # the flap booleaned away: cut exactly (the hull, its ends, the flap, everything
                                # above Lee Offset) instead of whole faces deleted. Cut faces go dark (Dark UV).
                                ("Solid", 'NodeSocketBool', True),
-                               # Solid: the flap and its tiles (Flap Tiles, an object) booleaned away,
-                               # Flap Gap clear of them
-                               ("Flap Tiles", 'NodeSocketObject', None), ("Flap Gap", 'NodeSocketFloat', 0.005),
+                               # Solid: the space the flap and its tiles (Flap Tiles, an object) enclose (their
+                               # convex hull) booleaned away, Flap Gap clear of it
+                               ("Flap Tiles", 'NodeSocketObject', None), ("Flap Gap", 'NodeSocketFloat', 0.05),
                                # the shroud sinks this far into the hull (under its tile tops): no seam
                                ("Hull Embed", 'NodeSocketFloat', 0.003),
                                ("Hull Around", 'NodeSocketInt', 384), ("Hull Step", 'NodeSocketFloat', 0.04),

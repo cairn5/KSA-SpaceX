@@ -45,12 +45,43 @@ PARTS = {   # part: (coating object, tiles object, texture size, flap object or 
     "FlapForward": ("Heat shield coating (Flap forward)", "Heat shield tiles (Flap forward)", 2048, "Flap forward"),
 }
 BODY_TOP_X = 16.5
+# The lip: where the tiles end the shell is cut along their edge (its grid refined there to LIP_STEP, the cut
+# found to ~1 mm along each crossing edge) and steps down in a vertical wall, the tiles' own thickness,
+# instead of sloping across a grid cell
+LIP_STEP = 0.015                  # m: the grid near the tiles' edge is refined to about this
+# The texture keeps a strip free for the shrouds' dark swatch: every unwrap is squeezed into U < UV_U_MAX
+UV_U_MAX = 0.955
 # The solid flap shrouds' cut faces and inside (loft.py DARK_SWATCH, the same squares): a matte dark square
 # in UV space each part's shell leaves free, painted into its textures after the bake. part: (u, v) centre
-DARK_SWATCH = {"Body": (0.52, 0.04), "Nose": (0.905, 0.04)}
+DARK_SWATCH = {"Body": (0.978, 0.5), "Nose": (0.978, 0.5)}     # in the strip UV_U_MAX leaves free
 DARK_SIZE = 0.015                 # half size, UV
 DARK_COLOR = (0.012, 0.012, 0.013)   # linear: the under-seal's black
 DARK_PBR = (0.6, 0.85, 0.0)          # AO, roughness, metal
+
+
+class _TilesOn:
+    """While open, the tile and coating objects' modifiers show in the viewport, whatever loft.py's
+    "Shroud editing" checkbox says (it switches the hull tiles off; shells and bakes need them)."""
+    def __enter__(self):
+        self.kept = []
+        for o in bpy.data.objects:
+            if not o.name.startswith(("Heat shield tiles", "Heat shield coating")):
+                continue
+            for m in o.modifiers:
+                fc = o.animation_data.drivers.find(f'modifiers["{m.name}"].show_viewport') if o.animation_data else None
+                self.kept.append((m, m.show_viewport, fc, fc.mute if fc else None))
+                if fc:
+                    fc.mute = True
+                m.show_viewport = True
+        bpy.context.view_layer.update()
+        return self
+
+    def __exit__(self, *exc):
+        for m, shown, fc, muted in self.kept:
+            m.show_viewport = shown
+            if fc:
+                fc.mute = muted
+        bpy.context.view_layer.update()
 
 
 def _evaluated(obj, mirror=False):
@@ -112,12 +143,7 @@ def _shell(part):
     base = co - nrm * lifted[:, None]                                    # the hull surface under this point
     # (or, under one of the 2 mm gaps between tiles, a tile wall within 3 mm at mid-tile height)
     mid = 0.004 + 0.0175
-    tiled = np.array([bvh.ray_cast(Vector(b - n * 0.002), Vector(n), 0.06)[0] is not None
-                      or bvh.find_nearest(Vector(b + n * mid), 0.003)[0] is not None
-                      for b, n in zip(base, nrm)])
-    target = np.where(tiled, TILE_TOP, lifted)
-    co = co + nrm * (target - lifted)[:, None]
-    me.vertices.foreach_set("co", co.ravel())
+    lip_edges = _lip(me, lifted, bvh, mid, skip_x=BODY_TOP_X if flap is None else None)
     # one material, smooth, no stale attributes
     for nm in [a.name for a in me.attributes if not a.name.startswith(".") and a.name not in ("position",)
                and a.domain != 'CORNER']:
@@ -129,6 +155,10 @@ def _shell(part):
     for p in me.polygons:
         p.material_index = 0
     me.shade_smooth()
+    # the lip's top and bottom edges sharp: the wall shades flat, the surfaces either side stay smooth
+    sharp = me.attributes.get("sharp_edge") or me.attributes.new("sharp_edge", 'BOOLEAN', 'EDGE')
+    flags = np.zeros(len(me.edges), bool); flags[list(lip_edges)] = True
+    sharp.data.foreach_set("value", flags)
     for uv in list(me.uv_layers):
         me.uv_layers.remove(uv)
     me.uv_layers.new(name="UVMap")
@@ -150,6 +180,160 @@ def _shell(part):
     return o
 
 
+def _lip(me, lifted, bvh, mid, skip_x=None):
+    """me (the under-seal surface, normals out; lifted: each vertex's height off the hull) -> the shell, in
+    place: lifted to the tile tops where tiles lie under it, cut along the tiles' edge with a vertical wall
+    there, and a wall down to the steel from its open edges where they're raised (skip_x: not at that X, where
+    the body's and nose's shells meet). Returns the indices of the walls' top and bottom edges."""
+    import bmesh
+    from mathutils import Vector
+    bm = bmesh.new(); bm.from_mesh(me)
+    bm.verts.ensure_lookup_table()
+    lay = bm.verts.layers.float.new("_lift")
+    for v, h in zip(bm.verts, lifted):
+        v[lay] = float(h)
+    bm.normal_update()
+
+    def tiled_at(co, n, h):
+        b = co - n * h                                           # the hull under it
+        return (bvh.ray_cast(b - n * 0.002, n, 0.06)[0] is not None
+                or bvh.find_nearest(b + n * mid, 0.003)[0] is not None)
+
+    cls = {}
+
+    def classify(vs):
+        for v in vs:
+            cls[v] = tiled_at(v.co, v.normal, v[lay])
+
+    classify(bm.verts)
+    # refine the grid where it crosses the tiles' edge, down to LIP_STEP
+    for _ in range(6):
+        mixed = [e for e in bm.edges if cls[e.verts[0]] != cls[e.verts[1]] and e.calc_length() > LIP_STEP]
+        if not mixed:
+            break
+        edges = {e2 for e in mixed for f in e.link_faces for e2 in f.edges}
+        bmesh.ops.subdivide_edges(bm, edges=list(edges), cuts=1, use_grid_fill=True)
+        bm.normal_update()
+        classify([v for v in bm.verts if v not in cls])
+
+    # cut every crossing edge where the tiles end (bisection), and split the faces along the cuts
+    cut = set()
+    for e in [e for e in bm.edges if cls[e.verts[0]] != cls[e.verts[1]]]:
+        a, b = e.verts if cls[e.verts[0]] else (e.verts[1], e.verts[0])          # a tiled, b not
+        pa, pb, na, nb, ha, hb = a.co.copy(), b.co.copy(), a.normal.copy(), b.normal.copy(), a[lay], b[lay]
+        lo, hi = 0.0, 1.0
+        for _ in range(10):
+            t = (lo + hi) / 2
+            n = (na.lerp(nb, t)).normalized()
+            if tiled_at(pa.lerp(pb, t), n, ha + (hb - ha) * t):
+                lo = t
+            else:
+                hi = t
+        t = (lo + hi) / 2
+        _, v = bmesh.utils.edge_split(e, a, t)
+        v.co = pa.lerp(pb, t); v[lay] = ha + (hb - ha) * t
+        cls[v] = None; cut.add(v)
+    for f in list(bm.faces):
+        loop = [l.vert for l in f.loops]
+        cv = [v for v in loop if v in cut]
+        if len(cv) < 2:
+            continue
+        # cut vertices alternate tiled/untiled arcs round the face: join each to the next, keeping the
+        # untiled arcs as their own faces
+        idx = [i for i, v in enumerate(loop) if v in cut]
+        pairs = []
+        for k in range(len(idx)):
+            i, j = idx[k], idx[(k + 1) % len(idx)]
+            arc = [loop[(i + m) % len(loop)] for m in range(1, (j - i) % len(loop))]
+            if arc and not any(cls[v] for v in arc):
+                pairs.append((loop[i], loop[j]))
+        for va, vb in pairs:
+            if bm.edges.get((va, vb)) is None:
+                try:
+                    bmesh.ops.connect_verts(bm, verts=[va, vb])
+                except Exception:
+                    pass
+    bm.normal_update()
+    # each face's side: tiled or not (its vertices off the cut agree)
+    fcls = {}
+    for f in bm.faces:
+        sides = [cls[v] for v in f.verts if v not in cut]
+        fcls[f] = bool(sides) and sum(sides) * 2 >= len(sides)
+    # the cut's edges: between a tiled and an untiled face
+    cut_edges = [e for e in bm.edges if len(e.link_faces) == 2 and fcls[e.link_faces[0]] != fcls[e.link_faces[1]]]
+    key = lambda v: (round(v.co.x, 6), round(v.co.y, 6), round(v.co.z, 6))
+    pairs = [(key(e.verts[0]), key(e.verts[1])) for e in cut_edges]
+    normal_at = {key(v): v.normal.copy() for e in cut_edges for v in e.verts}
+    bmesh.ops.split_edges(bm, edges=cut_edges)
+    # lift: tiled side to the tile tops, the rest stays at its own height
+    side_of = {}
+    for v in bm.verts:
+        fs = [fcls[f] for f in v.link_faces if f in fcls]
+        tiled = any(fs) if v in cut or cls.get(v) is None else cls[v]
+        side_of[v] = tiled
+    copies = {}
+    n_of, h_of = {}, {}
+    for v in bm.verts:
+        n = normal_at.get(key(v), v.normal).copy()
+        if v in cut or cls.get(v) is None:
+            copies.setdefault(key(v), []).append(v)
+        target = TILE_TOP if side_of[v] else v[lay]
+        v.co = v.co + n * (target - v[lay])
+        n_of[v], h_of[v] = n, target
+    # the wall: a quad between the two copies of each cut edge, facing away from the tiles
+    wall_edges = []
+    for ka, kb in pairs:
+        ca, cb = copies.get(ka, []), copies.get(kb, [])
+        ta = next((v for v in ca if side_of[v]), None); ua = next((v for v in ca if not side_of[v]), None)
+        tb = next((v for v in cb if side_of[v]), None); ub = next((v for v in cb if not side_of[v]), None)
+        if None in (ta, ua, tb, ub):
+            continue
+        try:
+            f = bm.faces.new((ta, tb, ub, ua))
+        except ValueError:
+            continue
+        f.normal_update()
+        # away from the tiles: towards the untiled face beside its bottom edge
+        e_low = bm.edges.get((ua, ub))
+        out = [g for g in (e_low.link_faces if e_low else []) if g is not f]
+        if out:
+            d = out[0].calc_center_median() - f.calc_center_median()
+            if f.normal.dot(d) < 0:
+                f.normal_flip()
+        top = bm.edges.get((ta, tb))
+        wall_edges += [e for e in (top, e_low) if e is not None]
+    # open edges that are raised: a wall down to the steel (2 mm into it)
+    down = {}
+    for e in [e for e in bm.edges if e.is_boundary]:
+        a, b = e.verts
+        if min(h_of.get(a, 0.0), h_of.get(b, 0.0)) < 0.01:
+            continue
+        mx = (a.co.x + b.co.x) / 2
+        if skip_x is not None and abs(mx - skip_x) < 0.25:
+            continue
+        for v in (a, b):
+            if v not in down:
+                down[v] = bm.verts.new(v.co - n_of[v] * (h_of[v] + 0.002))
+        try:
+            f = bm.faces.new((a, b, down[b], down[a]))
+        except ValueError:
+            continue
+        f.normal_update()
+        inner = e.link_faces[0] if e.link_faces[0] is not f else (e.link_faces[1] if len(e.link_faces) > 1 else None)
+        if inner is not None:
+            d = f.calc_center_median() - inner.calc_center_median()
+            if f.normal.dot(d) < 0:
+                f.normal_flip()
+        wall_edges += [e, bm.edges.get((down[a], down[b]))]
+    wall_edges = [e for e in wall_edges if e is not None]
+    bm.verts.layers.float.remove(lay)
+    bm.edges.index_update()
+    lip = {e.index for e in wall_edges}
+    bm.to_mesh(me); bm.free()
+    me.update()
+    return lip
+
+
 def _unwrap(o):
     bpy.ops.object.mode_set(mode='OBJECT') if bpy.context.object and bpy.context.object.mode != 'OBJECT' else None
     bpy.ops.object.select_all(action='DESELECT')
@@ -159,6 +343,8 @@ def _unwrap(o):
     bpy.ops.uv.smart_project(angle_limit=math.radians(70), island_margin=0.003, area_weight=0.0, scale_to_bounds=False)
     bpy.ops.uv.pack_islands(margin=0.003, rotate=True)
     bpy.ops.object.mode_set(mode='OBJECT')
+    uv = o.data.uv_layers.active.data                     # the strip past UV_U_MAX left free (DARK_SWATCH)
+    a = np.empty(len(uv) * 2, np.float32); uv.foreach_get("uv", a); a[0::2] *= UV_U_MAX; uv.foreach_set("uv", a)
 
 
 class _Chamfer:
@@ -306,6 +492,11 @@ def _bake_pass(low, highs, img, kind, channel):
 
 
 def bake(part, samples=4, ao_samples=32):
+    with _TilesOn():
+        return _bake(part, samples, ao_samples)
+
+
+def _bake(part, samples=4, ao_samples=32):
     coat_name, tiles_name, size, _ = PARTS[part]
     low = bpy.data.objects[f"Heat shield bake ({part})"]
     highs = [bpy.data.objects[tiles_name], bpy.data.objects[coat_name]]
@@ -383,7 +574,8 @@ def paint_dark_swatch(part):
 def build(parts=tuple(PARTS), do_bake=True):
     out = {}
     for part in parts:
-        o = _shell(part)
+        with _TilesOn():
+            o = _shell(part)
         _unwrap(o)
         out[part] = {"verts": len(o.data.vertices)}
         if do_bake:
