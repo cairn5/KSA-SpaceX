@@ -45,6 +45,12 @@ PARTS = {   # part: (coating object, tiles object, texture size, flap object or 
     "FlapForward": ("Heat shield coating (Flap forward)", "Heat shield tiles (Flap forward)", 2048, "Flap forward"),
 }
 BODY_TOP_X = 16.5
+# The solid flap shrouds' cut faces and inside (loft.py DARK_SWATCH, the same squares): a matte dark square
+# in UV space each part's shell leaves free, painted into its textures after the bake. part: (u, v) centre
+DARK_SWATCH = {"Body": (0.52, 0.04), "Nose": (0.905, 0.04)}
+DARK_SIZE = 0.015                 # half size, UV
+DARK_COLOR = (0.012, 0.012, 0.013)   # linear: the under-seal's black
+DARK_PBR = (0.6, 0.85, 0.0)          # AO, roughness, metal
 
 
 def _evaluated(obj, mirror=False):
@@ -349,6 +355,31 @@ def bake(part, samples=4, ao_samples=32):
     return written
 
 
+def paint_dark_swatch(part):
+    """DARK_SWATCH[part] painted into the part's saved textures: colour, PBR, a flat normal."""
+    if part not in DARK_SWATCH:
+        return []
+    cu, cv = DARK_SWATCH[part]
+    done = []
+    for kind, value in (("Diffuse", DARK_COLOR), ("PBR", DARK_PBR), ("Normal", (0.5, 0.5, 1.0))):
+        path = os.path.join(bpy.path.abspath("//textures"), f"KSAStarship_HeatShield{part}_{kind}.png")
+        img = bpy.data.images.load(path, check_existing=False)
+        img.colorspace_settings.name = 'sRGB' if kind == "Diffuse" else 'Non-Color'
+        w, h = img.size
+        px = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(px)
+        px = px.reshape(h, w, 4)
+        x0, x1 = int((cu - DARK_SIZE) * w), int(math.ceil((cu + DARK_SIZE) * w))
+        y0, y1 = int((cv - DARK_SIZE) * h), int(math.ceil((cv + DARK_SIZE) * h))
+        if kind == "Diffuse":                         # a byte image's pixels are as stored: sRGB-encoded
+            value = tuple(1.055 * c ** (1 / 2.4) - 0.055 if c > 0.0031308 else 12.92 * c for c in value)
+        px[y0:y1, x0:x1, :3] = value
+        img.pixels.foreach_set(px.ravel())
+        img.filepath_raw = path; img.file_format = 'PNG'; img.save()
+        bpy.data.images.remove(img)
+        done.append(os.path.basename(path))
+    return done
+
+
 def build(parts=tuple(PARTS), do_bake=True):
     out = {}
     for part in parts:
@@ -357,5 +388,6 @@ def build(parts=tuple(PARTS), do_bake=True):
         out[part] = {"verts": len(o.data.vertices)}
         if do_bake:
             out[part]["files"] = bake(part)
+            paint_dark_swatch(part)
         o.hide_set(True); o.hide_render = True
     return out

@@ -37,6 +37,10 @@ SHROUDS = {  # flap: settings of its shroud loft
                          radius=0.45, end=0.35, u0=0.963, width=0.016, pitch=0.018, v_length=17.8),
 }
 PROFILES = 5
+# The Solid shrouds' cut faces and inside: a dark swatch in each part's heat shield texture, in UV space its
+# shell leaves free (heat_shield_bake.py DARK_SWATCH paints the same squares): centre, half size
+DARK_SWATCH = {"Body": (0.52, 0.04), "Nose": (0.905, 0.04)}
+DARK_SIZE = 0.015
 CUT_INSET = 0.5                   # the cut stops this far short of the fin root's ends: closed shroud ends
 HULL = ("Body shell", "Nose shell")
 
@@ -79,7 +83,19 @@ def build_group():
                                # with Hull UVs: the starboard copy made here (Z -> -Z: the ship's centre plane
                                # in the Body and Nose frames), so it takes its own side's UVs; the object's
                                # Mirror modifier is then off
-                               ("Mirror Z", 'NodeSocketBool', False)):
+                               ("Mirror Z", 'NodeSocketBool', False),
+                               # Solid (not with Tiles): the loft as a closed solid with a wall Wall thick,
+                               # cut exactly by booleans (the hull, its ends, the fin's clearance, the lee
+                               # side over the fin) instead of whole faces deleted: smooth cut edges, no gap
+                               # at the hull, a real wall. The cut faces and the inside go dark (Dark UV).
+                               ("Solid", 'NodeSocketBool', True), ("Wall", 'NodeSocketFloat', 0.03),
+                               # the shroud sinks this far into the hull (under its tile tops): no seam
+                               ("Hull Embed", 'NodeSocketFloat', 0.003),
+                               ("Hull Around", 'NodeSocketInt', 384), ("Hull Step", 'NodeSocketFloat', 0.04),
+                               # with Hull UVs: the cut faces' and the inside's UVs, a small dark swatch in
+                               # the shield's texture (heat_shield_bake.py paints it): centre, half size
+                               ("Dark UV", 'NodeSocketVector', (0.0, 0.0, 0.0)), ("Dark Size", 'NodeSocketFloat', 0.015),
+                               ("Smooth Angle", 'NodeSocketFloat', 0.5236)):
         s = I.new_socket(name, in_out='INPUT', socket_type=typ)
         if default is not None:
             s.default_value = default
@@ -448,12 +464,184 @@ def build_group():
     L.new(vmath('SCALE', vmath('NORMALIZE', snn.outputs['Value']), scale=local_lift), lsp.inputs['Offset'])
     hsw = N.new('GeometryNodeSwitch'); hsw.input_type = 'GEOMETRY'
     L.new(G["Hull UVs"], hsw.inputs['Switch']); L.new(shell.outputs[0], hsw.inputs['False']); L.new(lsp.outputs[0], hsw.inputs['True'])
+    solid = _solid_branch(N, L, G, math_, vmath, link, st.outputs[0], oi, inv, bo, bst, uo, snu)
+    ssw = N.new('GeometryNodeSwitch'); ssw.input_type = 'GEOMETRY'
+    L.new(G["Solid"], ssw.inputs['Switch']); L.new(hsw.outputs[0], ssw.inputs['False']); L.new(solid, ssw.inputs['True'])
     out_sw = N.new('GeometryNodeSwitch'); out_sw.input_type = 'GEOMETRY'
-    L.new(G["Tiles"], out_sw.inputs['Switch']); L.new(hsw.outputs[0], out_sw.inputs['False']); L.new(tj.outputs[0], out_sw.inputs['True'])
+    L.new(G["Tiles"], out_sw.inputs['Switch']); L.new(ssw.outputs[0], out_sw.inputs['False']); L.new(tj.outputs[0], out_sw.inputs['True'])
     L.new(out_sw.outputs[0], go.inputs[0])
     for n_, node in enumerate(N):
         node.location = ((n_ % 10) * 200, -(n_ // 10) * 220)
     return ng
+
+
+def _solid_branch(N, L, G, math_, vmath, link, loft, oi, inv, bo, bst, uo, snu):
+    """The Solid shroud (see the group's inputs): loft (closed, its normals out) -> the cut solid, mirrored
+    (Mirror Z) and UV'd (Hull UVs). oi/inv: the fin's Object Info and its inverse transform; bo: the Body
+    Object's info, bst: its X statistics; uo: the UV Object's info; snu: Sample Nearest Surface of its UVs."""
+    def node(t, **kw):
+        n = N.new(t)
+        for k, v in kw.items():
+            setattr(n, k, v)
+        return n
+
+    def store(geo, name, value, domain='FACE'):
+        n = node('GeometryNodeStoreNamedAttribute', data_type='FLOAT', domain=domain)
+        n.inputs['Name'].default_value = name; L.new(geo, n.inputs['Geometry']); link(value, n.inputs['Value'])
+        return n.outputs[0]
+
+    def xyz(x, y, z):
+        c = node('ShaderNodeCombineXYZ')
+        for k, v in enumerate((x, y, z)):
+            link(v, c.inputs[k])
+        return c.outputs[0]
+
+    def sep(v):
+        n = node('ShaderNodeSeparateXYZ'); L.new(v, n.inputs[0])
+        return n.outputs
+
+    def setpos(geo, pos=None, offset=None, sel=None):
+        n = node('GeometryNodeSetPosition'); L.new(geo, n.inputs['Geometry'])
+        if pos is not None:
+            L.new(pos, n.inputs['Position'])
+        if offset is not None:
+            L.new(offset, n.inputs['Offset'])
+        if sel is not None:
+            link(sel, n.inputs['Selection'])
+        return n.outputs[0]
+
+    def join(*geos):
+        j = node('GeometryNodeJoinGeometry')
+        for g in reversed(geos):
+            L.new(g, j.inputs[0])
+        return j.outputs[0]
+
+    def flip(geo):
+        n = node('GeometryNodeFlipFaces'); L.new(geo, n.inputs['Mesh'])
+        return n.outputs[0]
+
+    def delete(geo, sel, domain='POINT'):
+        n = node('GeometryNodeDeleteGeometry', domain=domain); L.new(geo, n.inputs['Geometry']); link(sel, n.inputs['Selection'])
+        return n.outputs[0]
+
+    def pos():
+        return node('GeometryNodeInputPosition').outputs[0]
+
+    def tpoint(v, m):
+        n = node('FunctionNodeTransformPoint'); L.new(v, n.inputs['Vector']); L.new(m, n.inputs['Transform'])
+        return n.outputs[0]
+
+    def hull(geo):
+        n = node('GeometryNodeConvexHull'); L.new(geo, n.inputs['Geometry'])
+        return n.outputs[0]
+
+    # the wall: the loft, and inside it the loft moved in by Wall along its normals, turned inside out
+    outer = store(loft, "shroud_dark", 0.0)
+    inner = flip(setpos(outer, offset=vmath('SCALE', node('GeometryNodeInputNormal').outputs[0], scale=math_('MULTIPLY', G["Wall"], -1.0))))
+    inner = store(inner, "shroud_dark", 1.0)
+    wall = join(outer, inner)
+
+    bb = node('GeometryNodeBoundBox'); L.new(loft, bb.inputs[0])
+    bmin, bmax = sep(bb.outputs['Min']), sep(bb.outputs['Max'])
+    xlo, xhi = bst.outputs['Min'], bst.outputs['Max']
+
+    # -- the hull: a closed tube round the hull's axis (X), its surface on the hull's outer skin, or on the
+    # UV Object (the heat shield's tile tops) where that's further out, Hull Embed in; over the loft's length
+    x0 = math_('SUBTRACT', math_('MAXIMUM', math_('SUBTRACT', bmin[0], 0.1), xlo), 0.05)
+    x1 = math_('ADD', math_('MINIMUM', math_('ADD', bmax[0], 0.1), xhi), 0.05)
+    rings = math_('MINIMUM', math_('MAXIMUM', math_('CEIL', math_('DIVIDE', math_('SUBTRACT', x1, x0), G["Hull Step"])), 1.0), 3000.0)
+    cyl = node('GeometryNodeMeshCylinder', fill_type='NGON')
+    L.new(G["Hull Around"], cyl.inputs['Vertices']); L.new(rings, cyl.inputs['Side Segments'])
+    cyl.inputs['Radius'].default_value = 1.0; cyl.inputs['Depth'].default_value = 1.0
+    if 'Fill Segments' in cyl.inputs:
+        cyl.inputs['Fill Segments'].default_value = 1
+    cp = sep(pos())
+    X = math_('MULTIPLY_ADD', math_('ADD', cp[2], 0.5), math_('SUBTRACT', x1, x0), x0)      # (z, x, y) -> (X, Y, Z): a rotation
+    Xc = math_('MINIMUM', math_('MAXIMUM', X, math_('ADD', xlo, 0.002)), math_('SUBTRACT', xhi, 0.002))
+    d = vmath('NORMALIZE', xyz(0.0, cp[0], cp[1]))
+    far = 30.0
+    src = vmath('ADD', xyz(Xc, 0.0, 0.0), vmath('SCALE', d, scale=far))
+    dists = []
+    for target in (bo, uo):
+        ray = node('GeometryNodeRaycast'); L.new(target.outputs['Geometry'], ray.inputs['Target Geometry'])
+        L.new(src, ray.inputs['Source Position']); L.new(vmath('SCALE', d, scale=-1.0), ray.inputs['Ray Direction'])
+        ray.inputs['Ray Length'].default_value = 2 * far
+        miss = math_('SUBTRACT', 1.0, ray.outputs['Is Hit'])
+        dists.append(math_('MULTIPLY_ADD', miss, 2 * far, math_('MULTIPLY', ray.outputs['Is Hit'], ray.outputs['Hit Distance'])))
+    R = math_('SUBTRACT', math_('SUBTRACT', far, math_('MINIMUM', dists[0], dists[1])), G["Hull Embed"])
+    R = math_('MAXIMUM', R, 0.05)
+    tube = setpos(cyl.outputs['Mesh'], pos=vmath('ADD', xyz(X, 0.0, 0.0), vmath('SCALE', d, scale=R)))
+
+    # -- past the body's ends: a big box beyond each
+    ends = []
+    for sgn, xe in ((1.0, xhi), (-1.0, xlo)):
+        cube = node('GeometryNodeMeshCube'); cube.inputs['Size'].default_value = (50.0, 60.0, 60.0)
+        ends.append(setpos(cube.outputs['Mesh'], offset=xyz(math_('MULTIPLY_ADD', sgn, 25.0, xe), 0.0, 0.0)))
+
+    # -- the fin: its half on the loft's side (the evaluated fin carries its mirror twin)
+    real = node('GeometryNodeRealizeInstances'); L.new(oi.outputs['Geometry'], real.inputs[0])
+    side = math_('SIGN', math_('ADD', bmin[2], bmax[2]))
+    fin = delete(real.outputs[0], math_('LESS_THAN', math_('MULTIPLY', sep(pos())[2], side), 0.0))
+    finpts = node('GeometryNodeMeshToPoints'); L.new(fin, finpts.inputs['Mesh'])
+    fin_pts = finpts.outputs[0]
+
+    # its clearance: within Cut Radius of it (its points swept round a small sphere, their convex hull:
+    # the fin is a flat plate), along its chord from Cut Start to Cut End only (the shroud's ends stay closed)
+    ico = node('GeometryNodeMeshIcoSphere'); L.new(G["Cut Radius"], ico.inputs['Radius']); ico.inputs['Subdivisions'].default_value = 2
+    iop = node('GeometryNodeInstanceOnPoints'); L.new(fin_pts, iop.inputs['Points']); L.new(ico.outputs['Mesh'], iop.inputs['Instance'])
+    swept = node('GeometryNodeRealizeInstances'); L.new(iop.outputs[0], swept.inputs[0])
+    lp = sep(tpoint(pos(), inv.outputs['Matrix']))
+    lx = math_('MINIMUM', math_('MAXIMUM', lp[0], G["Cut Start"]), G["Cut End"])
+    clear = hull(setpos(swept.outputs[0], pos=tpoint(xyz(lx, lp[1], lp[2]), oi.outputs['Transform'])))
+
+    # its lee side: over its planform (the fin's local XY) from Lee Offset up (its local +Z), and inboard of
+    # its root (local Y below Root Y) over the root's chord
+    def lee_copy(geo, z, y=None):
+        lq = sep(tpoint(pos(), inv.outputs['Matrix']))
+        return setpos(geo, pos=tpoint(xyz(lq[0], lq[1] if y is None else y, z), oi.outputs['Transform']))
+    top = math_('ADD', G["Lee Offset"], 20.0)
+    lroot = delete(fin_pts, math_('GREATER_THAN', sep(tpoint(pos(), inv.outputs['Matrix']))[1], math_('ADD', G["Root Y"], 0.05)))
+    inboard = math_('SUBTRACT', G["Root Y"], 20.0)
+    lee = hull(join(lee_copy(fin_pts, G["Lee Offset"]), lee_copy(fin_pts, top),
+                    lee_copy(lroot, G["Lee Offset"], inboard), lee_copy(lroot, top, inboard)))
+    gate = node('GeometryNodeSwitch', input_type='GEOMETRY')
+    L.new(G["Cut"], gate.inputs['Switch']); L.new(join(clear, lee), gate.inputs['True'])
+
+    cutters = store(join(tube, ends[0], ends[1], gate.outputs[0]), "shroud_dark", 1.0)
+    cm = node('GeometryNodeSetMaterial'); L.new(cutters, cm.inputs['Geometry']); L.new(G["Material"], cm.inputs['Material'])
+    cutters = cm.outputs[0]                       # (else the result carries an empty material slot)
+    bo_ = node('GeometryNodeMeshBoolean', operation='DIFFERENCE', solver='MANIFOLD')
+    L.new(wall, bo_.inputs['Mesh 1']); L.new(cutters, bo_.inputs['Mesh 2'])
+    cut = bo_.outputs['Mesh']
+
+    # shading: smooth, sharp where the cuts meet the surface
+    ss = node('GeometryNodeSetShadeSmooth', domain='FACE'); L.new(cut, ss.inputs[0]); ss.inputs['Shade Smooth'].default_value = True
+    ea = node('GeometryNodeInputMeshEdgeAngle')
+    se = node('GeometryNodeSetShadeSmooth', domain='EDGE'); L.new(ss.outputs[0], se.inputs[0])
+    L.new(math_('LESS_THAN', ea.outputs['Unsigned Angle'], G["Smooth Angle"]), se.inputs['Shade Smooth'])
+    sm = node('GeometryNodeSetMaterial'); L.new(se.outputs[0], sm.inputs['Geometry']); L.new(G["Material"], sm.inputs['Material'])
+    geo = sm.outputs[0]
+
+    # Mirror Z: the starboard copy (Z -> -Z, turned the right way out)
+    mz = node('GeometryNodeTransform'); L.new(geo, mz.inputs['Geometry']); mz.inputs['Scale'].default_value = (1.0, 1.0, -1.0)
+    mzs = node('GeometryNodeSwitch', input_type='GEOMETRY')
+    L.new(G["Mirror Z"], mzs.inputs['Switch']); L.new(geo, mzs.inputs['False']); L.new(join(geo, flip(mz.outputs[0])), mzs.inputs['True'])
+    geo = mzs.outputs[0]
+
+    # Hull UVs: the outside wears the UV Object's UVs at the nearest point; the cut faces and the inside
+    # a spot inside the dark swatch (spread a little so no face's UVs collapse to a point)
+    dk = node('GeometryNodeInputNamedAttribute', data_type='FLOAT'); dk.inputs['Name'].default_value = "shroud_dark"
+    q = sep(pos())
+    du = math_('SUBTRACT', math_('MULTIPLY', math_('FRACT', math_('MULTIPLY', math_('MULTIPLY_ADD', q[2], 0.37, q[0]), 4.0)), 2.0), 1.0)
+    dv = math_('SUBTRACT', math_('MULTIPLY', math_('FRACT', math_('MULTIPLY', math_('MULTIPLY_ADD', q[0], 0.61, q[1]), 4.0)), 2.0), 1.0)
+    duv = vmath('ADD', G["Dark UV"], vmath('SCALE', xyz(du, dv, 0.0), scale=math_('MULTIPLY', G["Dark Size"], 0.8)))
+    uvs = node('GeometryNodeSwitch', input_type='VECTOR')
+    L.new(math_('GREATER_THAN', dk.outputs[0], 0.5), uvs.inputs['Switch']); L.new(snu.outputs['Value'], uvs.inputs['False']); L.new(duv, uvs.inputs['True'])
+    suv = node('GeometryNodeStoreNamedAttribute', data_type='FLOAT2', domain='CORNER')
+    suv.inputs['Name'].default_value = "UVMap"; L.new(geo, suv.inputs['Geometry']); L.new(uvs.outputs[0], suv.inputs['Value'])
+    hs = node('GeometryNodeSwitch', input_type='GEOMETRY')
+    L.new(G["Hull UVs"], hs.inputs['Switch']); L.new(geo, hs.inputs['False']); L.new(suv.outputs[0], hs.inputs['True'])
+    return hs.outputs[0]
 
 
 # --------------------------------------------------------------------------------------------------
@@ -663,7 +851,8 @@ def setup_shrouds(keep_profiles=True):
                 "Tile Material": bpy.data.materials.get("KSAStarship_HeatTile")}
         svals = dict(vals, Material=bpy.data.materials[f"KSAStarship_HeatShield{cfg['shield']}"] if shield else bpy.data.materials[cfg["material"]])
         if shield:
-            svals.update({"Hull UVs": True, "UV Object": shield, "Mirror Z": True})
+            svals.update({"Hull UVs": True, "UV Object": shield, "Mirror Z": True,
+                          "Dark UV": DARK_SWATCH[cfg["shield"]] + (0.0,), "Dark Size": DARK_SIZE})
         for it in ng.interface.items_tree:
             if getattr(it, 'in_out', '') == 'INPUT' and it.socket_type != 'NodeSocketGeometry':
                 target = getattr(mod.properties.inputs, it.identifier)
