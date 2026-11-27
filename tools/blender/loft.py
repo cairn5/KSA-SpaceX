@@ -95,7 +95,10 @@ def build_group():
                                # with Hull UVs: the cut faces' and the inside's UVs, a small dark swatch in
                                # the shield's texture (heat_shield_bake.py paints it): centre, half size
                                ("Dark UV", 'NodeSocketVector', (0.0, 0.0, 0.0)), ("Dark Size", 'NodeSocketFloat', 0.015),
-                               ("Smooth Angle", 'NodeSocketFloat', 0.5236)):
+                               ("Smooth Angle", 'NodeSocketFloat', 0.5236),
+                               # Solid: the loft subdivided (Catmull-Clark) this many times before the cuts,
+                               # so they run across a smooth surface, not its facets
+                               ("Subdivide", 'NodeSocketInt', 1)):
         s = I.new_socket(name, in_out='INPUT', socket_type=typ)
         if default is not None:
             s.default_value = default
@@ -535,6 +538,8 @@ def _solid_branch(N, L, G, math_, vmath, link, loft, oi, inv, bo, bst, uo, snu):
         n = node('GeometryNodeConvexHull'); L.new(geo, n.inputs['Geometry'])
         return n.outputs[0]
 
+    sub = node('GeometryNodeSubdivisionSurface'); L.new(loft, sub.inputs['Mesh']); L.new(G["Subdivide"], sub.inputs['Level'])
+    loft = sub.outputs[0]
     # the wall: the loft, and inside it the loft moved in by Wall along its normals, turned inside out
     outer = store(loft, "shroud_dark", 0.0)
     inner = flip(setpos(outer, offset=vmath('SCALE', node('GeometryNodeInputNormal').outputs[0], scale=math_('MULTIPLY', G["Wall"], -1.0))))
@@ -587,31 +592,29 @@ def _solid_branch(N, L, G, math_, vmath, link, loft, oi, inv, bo, bst, uo, snu):
 
     # its clearance: within Cut Radius of it (its points swept round a small sphere, their convex hull:
     # the fin is a flat plate), along its chord from Cut Start to Cut End only (the shroud's ends stay closed)
-    ico = node('GeometryNodeMeshIcoSphere'); L.new(G["Cut Radius"], ico.inputs['Radius']); ico.inputs['Subdivisions'].default_value = 2
+    ico = node('GeometryNodeMeshIcoSphere'); L.new(G["Cut Radius"], ico.inputs['Radius']); ico.inputs['Subdivisions'].default_value = 3
     iop = node('GeometryNodeInstanceOnPoints'); L.new(fin_pts, iop.inputs['Points']); L.new(ico.outputs['Mesh'], iop.inputs['Instance'])
     swept = node('GeometryNodeRealizeInstances'); L.new(iop.outputs[0], swept.inputs[0])
     lp = sep(tpoint(pos(), inv.outputs['Matrix']))
     lx = math_('MINIMUM', math_('MAXIMUM', lp[0], G["Cut Start"]), G["Cut End"])
     clear = hull(setpos(swept.outputs[0], pos=tpoint(xyz(lx, lp[1], lp[2]), oi.outputs['Transform'])))
 
-    # its lee side: over its planform (the fin's local XY) from Lee Offset up (its local +Z), and inboard of
-    # its root (local Y below Root Y) over the root's chord
-    def lee_copy(geo, z, y=None):
-        lq = sep(tpoint(pos(), inv.outputs['Matrix']))
-        return setpos(geo, pos=tpoint(xyz(lq[0], lq[1] if y is None else y, z), oi.outputs['Transform']))
-    top = math_('ADD', G["Lee Offset"], 20.0)
-    lroot = delete(fin_pts, math_('GREATER_THAN', sep(tpoint(pos(), inv.outputs['Matrix']))[1], math_('ADD', G["Root Y"], 0.05)))
-    inboard = math_('SUBTRACT', G["Root Y"], 20.0)
-    lee = hull(join(lee_copy(fin_pts, G["Lee Offset"]), lee_copy(fin_pts, top),
-                    lee_copy(lroot, G["Lee Offset"], inboard), lee_copy(lroot, top, inboard)))
-    gate = node('GeometryNodeSwitch', input_type='GEOMETRY')
-    L.new(G["Cut"], gate.inputs['Switch']); L.new(join(clear, lee), gate.inputs['True'])
-
-    cutters = store(join(tube, ends[0], ends[1], gate.outputs[0]), "shroud_dark", 1.0)
-    cm = node('GeometryNodeSetMaterial'); L.new(cutters, cm.inputs['Geometry']); L.new(G["Material"], cm.inputs['Material'])
-    cutters = cm.outputs[0]                       # (else the result carries an empty material slot)
+    # its lee side: everything on the fin's lee side (its local +Z above Lee Offset), the whole length: the
+    # shroud wraps the fin's windward side and round in front of its leading edge, nothing above it
+    box = node('GeometryNodeMeshCube'); box.inputs['Size'].default_value = (100.0, 100.0, 40.0)
+    lee = setpos(box.outputs['Mesh'], pos=tpoint(vmath('ADD', pos(), xyz(0.0, 0.0, math_('ADD', G["Lee Offset"], 20.0))), oi.outputs['Transform']))
+    gate_c = node('GeometryNodeSwitch', input_type='GEOMETRY')
+    L.new(G["Cut"], gate_c.inputs['Switch']); L.new(clear, gate_c.inputs['True'])
+    gate_l = node('GeometryNodeSwitch', input_type='GEOMETRY')
+    L.new(G["Cut"], gate_l.inputs['Switch']); L.new(lee, gate_l.inputs['True'])
     bo_ = node('GeometryNodeMeshBoolean', operation='DIFFERENCE', solver='MANIFOLD')
-    L.new(wall, bo_.inputs['Mesh 1']); L.new(cutters, bo_.inputs['Mesh 2'])
+    L.new(wall, bo_.inputs['Mesh 1'])
+    # each cutter its own link into Mesh 2: joined into one mesh, their overlaps confuse the solver
+    # (the lee cut was dropped)
+    for c in (tube, ends[0], ends[1], gate_c.outputs[0], gate_l.outputs[0]):
+        cm = node('GeometryNodeSetMaterial'); L.new(store(c, "shroud_dark", 1.0), cm.inputs['Geometry'])
+        L.new(G["Material"], cm.inputs['Material'])          # (else the result carries an empty material slot)
+        L.new(cm.outputs[0], bo_.inputs['Mesh 2'])
     cut = bo_.outputs['Mesh']
 
     # shading: smooth, sharp where the cuts meet the surface
