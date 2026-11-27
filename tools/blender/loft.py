@@ -596,10 +596,19 @@ def _solid_branch(N, L, G, math_, vmath, link, loft, oi, inv, bo, bst, uo, snu):
         halves.append(mp.outputs[0])
     clear = setpos(hull(join(*halves)), offset=vmath('SCALE', node('GeometryNodeInputNormal').outputs[0], scale=G["Flap Gap"]))
 
-    # -- the top half: everything on the fin's lee side of Lee Offset (its local +Z; the flap's mid-plane),
-    # the whole length: the shroud is the solid's bottom half
-    box = node('GeometryNodeMeshCube'); box.inputs['Size'].default_value = (100.0, 100.0, 40.0)
-    lee = setpos(box.outputs['Mesh'], pos=tpoint(vmath('ADD', pos(), xyz(0.0, 0.0, math_('ADD', G["Lee Offset"], 20.0))), oi.outputs['Transform']))
+    # -- the top half, where it sits over the flap: everything on its lee side of Lee Offset (its local +Z;
+    # the flap's mid-plane) over its planform, and inboard of its root (local Y below Root Y) over the root's
+    # chord. Ahead of the leading edge nothing comes off: the shroud is a hood over the root of the leading
+    # edge, the flap and its tiles booleaned out of it
+    def lee_copy(geo, z, y=None):
+        lq = sep(tpoint(pos(), inv.outputs['Matrix']))
+        return setpos(geo, pos=tpoint(xyz(lq[0], lq[1] if y is None else y, z), oi.outputs['Transform']))
+    fin_pts = halves[0]
+    top = math_('ADD', G["Lee Offset"], 20.0)
+    lroot = delete(fin_pts, math_('GREATER_THAN', sep(tpoint(pos(), inv.outputs['Matrix']))[1], math_('ADD', G["Root Y"], 0.05)))
+    inboard = math_('SUBTRACT', G["Root Y"], 20.0)
+    lee = hull(join(lee_copy(fin_pts, G["Lee Offset"]), lee_copy(fin_pts, top),
+                    lee_copy(lroot, G["Lee Offset"], inboard), lee_copy(lroot, top, inboard)))
     gate_c = node('GeometryNodeSwitch', input_type='GEOMETRY')
     L.new(G["Cut"], gate_c.inputs['Switch']); L.new(clear, gate_c.inputs['True'])
     gate_l = node('GeometryNodeSwitch', input_type='GEOMETRY')
