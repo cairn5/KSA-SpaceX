@@ -84,11 +84,13 @@ def build_group():
                                # in the Body and Nose frames), so it takes its own side's UVs; the object's
                                # Mirror modifier is then off
                                ("Mirror Z", 'NodeSocketBool', False),
-                               # Solid (not with Tiles): the loft as a closed solid with a wall Wall thick,
-                               # cut exactly by booleans (the hull, its ends, the fin's clearance, the lee
-                               # side over the fin) instead of whole faces deleted: smooth cut edges, no gap
-                               # at the hull, a real wall. The cut faces and the inside go dark (Dark UV).
-                               ("Solid", 'NodeSocketBool', True), ("Wall", 'NodeSocketFloat', 0.03),
+                               # Solid (not with Tiles): the shroud is the loft's bottom half, a solid, with
+                               # the flap booleaned away: cut exactly (the hull, its ends, the flap, everything
+                               # above Lee Offset) instead of whole faces deleted. Cut faces go dark (Dark UV).
+                               ("Solid", 'NodeSocketBool', True),
+                               # Solid: the flap and its tiles (Flap Tiles, an object) booleaned away,
+                               # Flap Gap clear of them
+                               ("Flap Tiles", 'NodeSocketObject', None), ("Flap Gap", 'NodeSocketFloat', 0.005),
                                # the shroud sinks this far into the hull (under its tile tops): no seam
                                ("Hull Embed", 'NodeSocketFloat', 0.003),
                                ("Hull Around", 'NodeSocketInt', 384), ("Hull Step", 'NodeSocketFloat', 0.04),
@@ -540,11 +542,8 @@ def _solid_branch(N, L, G, math_, vmath, link, loft, oi, inv, bo, bst, uo, snu):
 
     sub = node('GeometryNodeSubdivisionSurface'); L.new(loft, sub.inputs['Mesh']); L.new(G["Subdivide"], sub.inputs['Level'])
     loft = sub.outputs[0]
-    # the wall: the loft, and inside it the loft moved in by Wall along its normals, turned inside out
-    outer = store(loft, "shroud_dark", 0.0)
-    inner = flip(setpos(outer, offset=vmath('SCALE', node('GeometryNodeInputNormal').outputs[0], scale=math_('MULTIPLY', G["Wall"], -1.0))))
-    inner = store(inner, "shroud_dark", 1.0)
-    wall = join(outer, inner)
+    # the solid: the whole loft (its cut faces go dark below)
+    wall = store(loft, "shroud_dark", 0.0)
 
     bb = node('GeometryNodeBoundBox'); L.new(loft, bb.inputs[0])
     bmin, bmax = sep(bb.outputs['Min']), sep(bb.outputs['Max'])
@@ -583,24 +582,22 @@ def _solid_branch(N, L, G, math_, vmath, link, loft, oi, inv, bo, bst, uo, snu):
         cube = node('GeometryNodeMeshCube'); cube.inputs['Size'].default_value = (50.0, 60.0, 60.0)
         ends.append(setpos(cube.outputs['Mesh'], offset=xyz(math_('MULTIPLY_ADD', sgn, 25.0, xe), 0.0, 0.0)))
 
-    # -- the fin: its half on the loft's side (the evaluated fin carries its mirror twin)
-    real = node('GeometryNodeRealizeInstances'); L.new(oi.outputs['Geometry'], real.inputs[0])
+    # -- the fin and its tiles (Flap Tiles: they stand up to ~6 cm proud), their halves on the loft's side
+    # (both carry a mirror twin): their convex hull (the flap is convex), Flap Gap out, booleaned away
     side = math_('SIGN', math_('ADD', bmin[2], bmax[2]))
-    fin = delete(real.outputs[0], math_('LESS_THAN', math_('MULTIPLY', sep(pos())[2], side), 0.0))
-    finpts = node('GeometryNodeMeshToPoints'); L.new(fin, finpts.inputs['Mesh'])
-    fin_pts = finpts.outputs[0]
+    halves = []
+    for info in (oi, None):
+        if info is None:
+            ti = node('GeometryNodeObjectInfo', transform_space='RELATIVE'); L.new(G["Flap Tiles"], ti.inputs['Object'])
+            info = ti
+        real = node('GeometryNodeRealizeInstances'); L.new(info.outputs['Geometry'], real.inputs[0])
+        half = delete(real.outputs[0], math_('LESS_THAN', math_('MULTIPLY', sep(pos())[2], side), 0.0))
+        mp = node('GeometryNodeMeshToPoints'); L.new(half, mp.inputs['Mesh'])
+        halves.append(mp.outputs[0])
+    clear = setpos(hull(join(*halves)), offset=vmath('SCALE', node('GeometryNodeInputNormal').outputs[0], scale=G["Flap Gap"]))
 
-    # its clearance: within Cut Radius of it (its points swept round a small sphere, their convex hull:
-    # the fin is a flat plate), along its chord from Cut Start to Cut End only (the shroud's ends stay closed)
-    ico = node('GeometryNodeMeshIcoSphere'); L.new(G["Cut Radius"], ico.inputs['Radius']); ico.inputs['Subdivisions'].default_value = 3
-    iop = node('GeometryNodeInstanceOnPoints'); L.new(fin_pts, iop.inputs['Points']); L.new(ico.outputs['Mesh'], iop.inputs['Instance'])
-    swept = node('GeometryNodeRealizeInstances'); L.new(iop.outputs[0], swept.inputs[0])
-    lp = sep(tpoint(pos(), inv.outputs['Matrix']))
-    lx = math_('MINIMUM', math_('MAXIMUM', lp[0], G["Cut Start"]), G["Cut End"])
-    clear = hull(setpos(swept.outputs[0], pos=tpoint(xyz(lx, lp[1], lp[2]), oi.outputs['Transform'])))
-
-    # its lee side: everything on the fin's lee side (its local +Z above Lee Offset), the whole length: the
-    # shroud wraps the fin's windward side and round in front of its leading edge, nothing above it
+    # -- the top half: everything on the fin's lee side of Lee Offset (its local +Z; the flap's mid-plane),
+    # the whole length: the shroud is the solid's bottom half
     box = node('GeometryNodeMeshCube'); box.inputs['Size'].default_value = (100.0, 100.0, 40.0)
     lee = setpos(box.outputs['Mesh'], pos=tpoint(vmath('ADD', pos(), xyz(0.0, 0.0, math_('ADD', G["Lee Offset"], 20.0))), oi.outputs['Transform']))
     gate_c = node('GeometryNodeSwitch', input_type='GEOMETRY')
@@ -832,6 +829,7 @@ def setup_shrouds(keep_profiles=True):
         root_x = co[np.abs(co[:, 1]) < 0.35][:, 0]
         cut_start, cut_end = float(root_x.min()) + CUT_INSET, float(root_x.max()) - CUT_INSET
         root_y = float(co[:, 1].min()) + 0.02            # just inside the fin's root edge
+        lee_offset = float(co[:, 2].min() + co[:, 2].max()) / 2      # the flap's mid-plane: the shroud's top face
         root_obj = bpy.data.objects[cfg["root"]]
         o = bpy.data.objects.get(cfg["name"])
         if o is None:
@@ -847,7 +845,8 @@ def setup_shrouds(keep_profiles=True):
         mod.node_group = ng
         vals = {"Profiles": coll, "U Start": cfg["u0"],
                 "U Width": cfg["width"], "Loft Length": length, "V Length": cfg["v_length"],
-                "Cut": True, "Cut Object": flap, "Cut Radius": 0.08, "Lee Offset": 0.0,
+                "Cut": True, "Cut Object": flap, "Cut Radius": 0.08, "Lee Offset": lee_offset,
+                "Flap Tiles": bpy.data.objects.get(f"Heat shield tiles ({flap_name})"),
                 "Cut Start": cut_start, "Cut End": cut_end, "Root Y": root_y,
                 "Body Object": bpy.data.objects[cfg["join"]], "Body Depth": 0.005,
                 "Coating Material": bpy.data.materials.get("KSAStarship_TileCoating"),
