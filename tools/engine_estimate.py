@@ -53,8 +53,8 @@ def engine(name, reaction, mr, pc_bar, exit_d, ar):
         print(f"{name:<22} {label:<9} thrust {F/1e6:6.3f} MN ({F/1e3:7.1f} kN)  Isp {F/mdot/9.80665:5.0f} s   (Tc {T:.0f} K, gamma {k:.3f}, M {M:.1f}, mdot {mdot:.0f} kg/s, pe {pe/1e3:.0f} kPa)")
 
 if __name__ == "__main__":
-    engine("Raptor (sea level)", "Methalox", 3.6, 300, 1.3, 34)
-    engine("Raptor Vacuum", "Methalox", 3.6, 300, 2.3, 90)
+    engine("Raptor (sea level)", "Methalox", 3.6, 350, 1.3, 34)
+    engine("Raptor Vacuum", "Methalox", 3.6, 350, 2.3, (2.3 / 1.3) ** 2 * 34)
     engine("stock LR91 Sea", "Hydrolox", 5.5, 150, 2.5, 21)
 
 

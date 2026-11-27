@@ -7,8 +7,8 @@ A simple 9 m Starship for testing AdvancedFlightComputer in Kitten Space Agency:
 | Starship Nose | 9 m × 17.8 m, blunt | about 16 t; the flight computer (the stock large probe core's control, avionics and power, with a 10 MJ battery, about ten days); methalox header tank (about 14 t); forward RCS |
 | Starship Body | 9 m × 33 m | one barrel to the base: 28 m methalox tank (steel 304L, 4 mm, true 4.5 m radius, about 1,400 t), and below it the 6 m skirt with the thrust puck and six internal engine mounts up inside; aft RCS |
 | Starship Stretch Tank 10 m | 9 m | optional, between nose and body |
-| Raptor | 1.3 m exit | Raptor 2 size; methalox 3.6, 300 bar, AR 34, gimbals 15° at 20°/s, 40 % min throttle |
-| Raptor Vacuum | 2.3 m exit | Raptor 2 size; as above with AR 90, fixed |
+| Raptor | 1.3 m exit | Raptor 3-like; methalox 3.6, 350 bar, AR 34, gimbals 15° at 20°/s, 40 % min throttle |
+| Raptor Vacuum | 2.3 m exit | as above with the same throat (AR 106.4), fixed |
 | Starship Aft Flap (Port / Starboard) | 13 → 10 m chord, 4.8 m span, 55 m², 2.9 t | flown by KSAero with its 10 m flap's travel and rate |
 | Starship Forward Flap (Port / Starboard) | 7.8 → 4.4 m chord, 3.8 m span, 23 m², 1.2 t | flown by KSAero with its 7 m flap's travel and rate |
 
@@ -108,7 +108,9 @@ There's no symmetry group, because symmetry would mirror a port flap onto the st
 `tools/Bundle -- check` seats each flap on its hard point in KSA's maths and checks the result.
 
 `python tools/engine_estimate.py` estimates the engines from KSA's own reaction tables. It gives
-the Raptor about 2.07 MN / 325 s at sea level, and the RVac 2.71 MN / 361 s in vacuum. The game's
+the Raptor about 2.43 MN / 329 s at sea level, and the RVac 2.69 MN / 363 s in vacuum, both on one
+754 kg/s throat. The RVac falls ~17 s short of the real ~380 s because KSA expands the exhaust at
+the chamber's fixed gamma (no recombination in the nozzle); the mod doesn't fudge that. The game's
 numbers are the ones to trust.
 
 ![preview](preview.png)
