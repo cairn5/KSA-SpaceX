@@ -21,9 +21,12 @@ using KSA;
 /// </summary>
 internal static class VehicleFit
 {
-    public static int Fit(string vehicleXml, string assetsXml)
+    public static int Fit(string vehicleXml, string assetsXml) => Fit(vehicleXml, [assetsXml]);
+
+    /// <summary>Fit against the parts of several assets files (the ship's and the Starbase's, say).</summary>
+    public static int Fit(string vehicleXml, IReadOnlyList<string> assetsXmls)
     {
-        var connectors = ConnectorsByPart(XDocument.Load(assetsXml).Root!);
+        var connectors = ConnectorsByPart(assetsXmls);
         XDocument doc = XDocument.Load(vehicleXml, LoadOptions.PreserveWhitespace);
         int moved = 0;
         foreach (XElement root in doc.Descendants("RootPartRef").ToList())   // every vehicle in a save
@@ -31,6 +34,81 @@ internal static class VehicleFit
         SaveNoBom(doc, vehicleXml);
         Console.WriteLine($"fit: {Path.GetFileName(Path.GetDirectoryName(vehicleXml))}/{Path.GetFileName(vehicleXml)}: {moved} parts re-seated");
         return 0;
+    }
+
+    /// <summary>
+    /// craftcheck: reads a vehicle.xml without writing it. It parses with the game's own VehicleSaveData serializer
+    /// and reports every element or attribute it would drop; every part is a part of these assets files; every
+    /// PartConnectorRef index is a connector of its part, and the two ends of each link name each other; each
+    /// part's SubPartRefs are its template's subparts in order; every module save data entry names its module
+    /// (InstanceOf); and every part stacked on its parent stands where
+    /// fit would seat it (to 1 mm and 1e-9 in the rotation). Returns 0 when all of that holds.
+    /// </summary>
+    public static int CheckCraft(string vehicleXml, IReadOnlyList<string> assetsXmls)
+    {
+        int problems = 0;
+        void Problem(string text) { problems++; Console.WriteLine("  PROBLEM " + text); }
+        try
+        {
+            var serializer = new System.Xml.Serialization.XmlSerializer(typeof(VehicleSaveData), XmlHelper.AttributeOverrides);
+            serializer.UnknownElement += (_, e) => Problem($"the game drops <{e.Element.Name}> at line {e.LineNumber}");
+            serializer.UnknownAttribute += (_, e) => Problem($"the game drops {e.Attr.Name}='{e.Attr.Value}' at line {e.LineNumber}");
+            using var stream = File.OpenRead(vehicleXml);
+            var data = (VehicleSaveData)serializer.Deserialize(stream)!;
+            Console.WriteLine($"craftcheck: the game's serializer reads '{data.Id}'");
+        }
+        catch (Exception ex)
+        {
+            Problem($"the game's serializer cannot read it: {ex.GetBaseException().Message}");
+        }
+        var parts = assetsXmls.SelectMany(a => XDocument.Load(a).Root!.Elements("Part"))
+            .ToDictionary(p => (string)p.Attribute("Id")!, StringComparer.Ordinal);
+        var connectors = ConnectorsByPart(assetsXmls);
+        XDocument doc = XDocument.Load(vehicleXml);
+        var byId = doc.Descendants().Where(e => e.Name == "RootPartRef" || e.Name == "PartRef")
+            .ToDictionary(e => (string)e.Attribute("LocalInstanceId")!, StringComparer.Ordinal);
+        foreach (XElement p in byId.Values)
+        {
+            string id = (string)p.Attribute("InstanceOf")!;
+            string me = $"{id} #{p.Attribute("LocalInstanceId")?.Value}";
+            if (!parts.TryGetValue(id, out XElement? template))
+            {
+                Problem($"{me}: no such part in the assets given");
+                continue;
+            }
+            foreach (XElement link in p.Elements("PartConnectorRef"))
+            {
+                int index = (int)link.Attribute("Index")!;
+                string other = (string)link.Attribute("ConnectedLocalInstanceId")!;
+                if (index < 0 || index >= connectors[id].Count)
+                    Problem($"{me}: connector index {index}, but the part has {connectors[id].Count}");
+                if (!byId.TryGetValue(other, out XElement? o))
+                    Problem($"{me}: linked to #{other}, which is no part of this craft");
+                else if (!o.Elements("PartConnectorRef").Any(c => (string?)c.Attribute("ConnectedLocalInstanceId") == (string?)p.Attribute("LocalInstanceId")))
+                    Problem($"{me}: linked to #{other}, which does not link back");
+            }
+            var want = template.Element("SubParts")?.Elements("SubPart").Select(x => (string)x.Attribute("Ref")!).ToList() ?? [];
+            var have = p.Elements("SubPartRef").Select(x => (string)x.Attribute("InstanceOf")!).ToList();
+            if (!want.SequenceEqual(have))
+                Problem($"{me}: SubPartRefs ({have.Count}) are not the template's subparts in order ({want.Count})");
+            // The editor writes every module's save data with InstanceOf = the module's template id (for example
+            // Decoupler.GetSaveData). Without it the entry only loads while the part has one module of that type
+            // (ModuleList.FindSoleModule), and it is dropped once a second one comes.
+            foreach (XElement entry in p.Elements().Where(e => e.Name.LocalName.EndsWith("Data", StringComparison.Ordinal)))
+                if (entry.Attribute("InstanceOf") == null)
+                    Problem($"{me}: <{entry.Name.LocalName}> has no InstanceOf (the editor always writes it)");
+        }
+        foreach (XElement root in doc.Descendants("RootPartRef"))
+        {
+            int moved = 0;
+            Seat(new XElement(root), connectors, ref moved);
+            if (moved > 0)
+                Problem($"{moved} part(s) do not stand where the editor would seat them (run fit)");
+        }
+        Console.WriteLine(problems == 0
+            ? $"craftcheck: {Path.GetFileName(vehicleXml)}: {byId.Count} parts; every part, link, subpart list and pose is as the editor makes them"
+            : $"craftcheck: {problems} problem(s)");
+        return problems == 0 ? 0 : 1;
     }
 
     private static void Seat(XElement parent, Dictionary<string, List<(double3 Pos, doubleQuat Rot)>> connectors, ref int moved)
@@ -122,6 +200,15 @@ internal static class VehicleFit
         bool ok = Math.Abs(e.X - 1.5708) < 1e-3 && Math.Abs(e.Y) < 1e-3 && Math.Abs(e.Z + 1.5708) < 1e-3;
         Console.WriteLine(FormattableString.Invariant($"selfcheck: old port aft flap mates to ({e.X:F4}, {e.Y:F4}, {e.Z:F4}), the editor saved (1.5708, 0, -1.5708): {(ok ? "agrees" : "DISAGREES")}"));
         return ok;
+    }
+
+    private static Dictionary<string, List<(double3, doubleQuat)>> ConnectorsByPart(IReadOnlyList<string> assetsXmls)
+    {
+        var map = new Dictionary<string, List<(double3, doubleQuat)>>(StringComparer.Ordinal);
+        foreach (string file in assetsXmls)
+            foreach (var pair in ConnectorsByPart(XDocument.Load(file).Root!))
+                map[pair.Key] = pair.Value;
+        return map;
     }
 
     private static Dictionary<string, List<(double3, doubleQuat)>> ConnectorsByPart(XElement assets)

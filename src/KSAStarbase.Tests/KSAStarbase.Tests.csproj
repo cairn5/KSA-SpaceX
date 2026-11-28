@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Offline checks of KSAStarbase's pure core, no game launched: the tower declaration parse, the subpart poses,
+       the limiter with its interlocks, the save sidecar text, the registry's folder read, the site parts and SEAT TOWER's sums, and the vent plume's settings and placement. The core's source
+       files are compiled in here, not referenced, so building the checks never builds or copies KSAStarbase.dll.
+       Run: dotnet run, with the project option naming src/KSAStarbase.Tests (src/KSAStarbase/README.md). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <KsaDir Condition="'$(KsaDir)' == ''">C:\Program Files\Ahwoo\Games\Kitten Space Agency</KsaDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../KSAStarbase/Core/*.cs" LinkBase="Core" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- A copy of mod/KSAStarbaseTowers.toml as it was when these checks were written: the exact-value checks read
+         this. The live file beside it is read too, for the checks that hold whatever its numbers are. -->
+    <None Include="Fixtures/KSAStarbaseTowers.toml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../mod/KSAStarbaseTowers.toml" Link="Live/KSAStarbaseTowers.toml" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The vent plume template the mod ships, held equal to the vent settings' defaults (VentChecks). -->
+    <None Include="../../mod/KSAStarshipVents.xml" Link="Live/KSAStarshipVents.xml" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The site craft as shipped (mount + tower), held to the declaration's two booster axes (SiteChecks). -->
+    <None Include="../../vehicles/starbase/vehicle.xml" Link="Live/starbase-vehicle.xml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Only to check that the core's quaternion keeps the game's conventions (doubleQuat, Double3Ex.Transform). -->
+    <Reference Include="KSA">
+      <HintPath>$(KsaDir)\KSA.dll</HintPath>
+    </Reference>
+    <Reference Include="Brutal.Numerics">
+      <HintPath>$(KsaDir)\Brutal.Numerics.dll</HintPath>
+    </Reference>
+    <!-- KSA's Double3Ex overloads name its Symmetric3x3. -->
+    <Reference Include="BepuUtilities">
+      <HintPath>$(KsaDir)\BepuUtilities.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

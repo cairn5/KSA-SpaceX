@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Assets>
+  <!-- Hand-written, not by tools/Bundle. The propellant vent plume that KSAStarbase.dll (src/KSAStarbase/Vent)
+       spawns on the Starship body's aft lee side; without the DLL loaded this template is never used. Fixed here:
+       renderer, updaters, mesh, spawn mode and logic, MaxParticles. The vent window (KSAStarship menu > Vent plume)
+       changes the rest live, and its "Copy XML" button writes this block with the tuned values. The live values
+       below are the shipped look: read at load, they are where the window starts when there is no settings file
+       (ksastarship-vent.toml, which wins while it exists) and what its Defaults button goes back to. Paste a WHOLE Copy
+       XML block over this one to change them (a value left out does not fall back to the window's default); the offline checks hold this block to what Copy XML writes. -->
+  <ParticleEmitter Id="KSAStarship_VentPlume" Drag="1" Density="1.6">
+    <!--Fixed: the code cannot change these on a live emitter-->
+    <MaxParticles Value="512"/>               <!-- the per-emitter ceiling; Particle Quality divides it by 1, 2 or 4 -->
+    <Mesh Ref="ParticleSphere"/>
+    <Renderer>Volumetric</Renderer>
+    <ParticleUpdaters>
+      <ParticleUpdater>SimpleMovement</ParticleUpdater>
+      <ParticleUpdater>Age</ParticleUpdater>
+      <ParticleUpdater>LifetimeEnvelope</ParticleUpdater>
+      <ParticleUpdater>ModelMatrix</ParticleUpdater>
+    </ParticleUpdaters>
+    <SpawnMode>Endless</SpawnMode>
+    <EmitterSpawnLogic>Sphere</EmitterSpawnLogic>
+    <ParticleSpawnLogic>Fountain</ParticleSpawnLogic>
+    <EmitterRelative Value="false"/>          <!-- the puffs are left in the air, not carried with the ship -->
+    <!--Live: the vent window overrides these every frame-->
+    <EmitterSize Value="0.3"/>                <!-- vent radius, m -->
+    <EmitterExtents X="0.2094" Y="0" Z="0"/>  <!-- Fountain cone half-angle, rad (12 deg) -->
+    <SpawnRate Value="24"/>
+    <Force X="0" Y="0" Z="0"/>
+    <EmitterExtra X="0" Y="0" Z="0" W="0"/>   <!-- Y = emissive: 0 for cold vapour -->
+    <Opacity Value="1"/>
+    <ParticleColor X="1.2" Y="1.25" Z="1.3" W="1"/>
+    <ParticleLifespan X="6" Y="12"/>
+    <ParticleSize X="1" Y="1.6"/>
+    <ParticleVelocity X="20" Y="20" Z="20"/>  <!-- Fountain: per component, so X = Y = Z = exit speed -->
+    <ParticleVelocityShift Value="5"/>
+    <ScaleEnvelope Start="1" Peak="4" PeakAt="0.5" End="8"/>
+    <AlphaEnvelope Start="0.6" Peak="0.35" PeakAt="0.15" End="0"/>
+    <ColorStops MidAt="0.5">
+      <Start R="1.2" G="1.25" B="1.3"/>
+      <Mid R="1.05" G="1.08" B="1.12"/>
+      <End R="0.9" G="0.9" B="0.95"/>
+    </ColorStops>
+  </ParticleEmitter>
+</Assets>

@@ -13,7 +13,8 @@ using System.Xml.Linq;
 
 static class TextureSets
 {
-    const string Stem = "KSAStarship";
+    // The part set: "KSAStarship" (the ship) or "KSAStarbase" (the launch tower), set by Apply.
+    static string Stem = "KSAStarship";
     static readonly string[] Kinds = { "Diffuse", "Normal", "PBR" };
 
     // PNG by default: the game reads it with stb as linear RGBA8, as the mod's first working builds did.
@@ -26,8 +27,9 @@ static class TextureSets
 
     /// Rewrites the assets XML's textures and materials, and copies the images into the mod.
     /// Returns false (and says why) if anything is missing.
-    public static bool Apply(string repo, string mod, string xmlPath)
+    public static bool Apply(string repo, string mod, string xmlPath, string stem = "KSAStarship")
     {
+        Stem = stem;
         string dir = Path.Combine(repo, "model", "textures");
         string manifestPath = Path.Combine(dir, Stem + "_TextureSets.json");
         if (!File.Exists(manifestPath))
@@ -76,7 +78,8 @@ static class TextureSets
         }
         anchor.AddAfterSelf(added);
 
-        foreach (XElement subpart in root.Elements("SubPart"))
+        // vehicle parts' SubParts and static objects' StaticSubObjects alike
+        foreach (XElement subpart in root.Elements().Where(e => e.Name == "SubPart" || e.Name == "StaticSubObject"))
         {
             string id = (string)subpart.Attribute("Id")!;
             foreach (XElement material in subpart.Descendants("PartModel").Elements("Material").ToList())

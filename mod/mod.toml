@@ -1,9 +1,34 @@
 name = "KSAStarship"
 
-# Part definitions, loaded by the game itself; no DLL. The assets file is written by tools/Bundle from
+# Part definitions, loaded by the game itself. The assets file is written by tools/Bundle from
 # model/source; the game data patches it, so it loads second. The RCS wiring is written by tools/Bundle too.
+# The Starbase launch tower set (model/KSAStarbase.blend) follows the same order: Bundle writes the tower and
+# launch mount parts (one vehicle: vehicles/starbase) and the concrete base (a static object), the game data
+# patches them, and the launch site file puts the base in place of the stock pad at "Starbase OLM A".
+# KSAStarbase.dll (src/KSAStarbase, loaded by StarMap) moves the tower's
+# chopsticks, carriage and QD arm, from KSAStarbaseTowers.toml beside this file (Bundle writes it).
+#
+# The launch site file and the DLL are ON here, and this file is the only switch: deploy it as it is, and
+# never hand-edit the deployed copy (the next copy of mod/ would undo the edit without a word).
+#   * The launch site file replaces the stock Starbase pad in every save with this mod.
+#   * To turn the site off, comment out its line below. First recover any craft standing at Starbase OLM A:
+#     it was saved on the 0.3 m slab and would load inside the stock pad's colliders.
+#   * To turn the DLL off, comment out the [StarMap] lines. A site craft then keeps its parts but loses SEAT
+#     TOWER, the tower's actuation and the release hand-over, and the vent plume.
+# `dotnet run --project tools/Bundle -- merge` runs the game's patch merge over stock Core and every file
+# listed here (commented-out ones too), without the game.
 assets = [
     "KSAStarshipAssets.xml",
     "KSAStarshipGameData.xml",
     "KSAStarshipRcsWiring.xml",
+    "KSAStarbaseAssets.xml",
+    "KSAStarbasePadAssets.xml",
+    "KSAStarbaseGameData.xml",
+    "KSAStarbaseLaunchSite.xml",
+    # The vent plume template (hand-written); only KSAStarbase.dll spawns it, so it does nothing while the DLL is off.
+    "KSAStarshipVents.xml",
 ]
+
+# KSAStarbase.dll, built by src/KSAStarbase into this folder. The parts above do not need it.
+[StarMap]
+EntryAssembly = "KSAStarbase"

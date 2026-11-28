@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Where the Starbase launch tower set stands. Its own file, so taking it out of mod.toml puts the stock
+     pad back at Starbase while keeping the parts. Recover any craft standing at Starbase OLM A first: it was
+     saved on the 0.3 m slab and would load inside the stock pad's colliders.
+
+     "Starbase OLM A" (stock, Content/Core/Astronomicals.xml) gets the plain concrete base
+     (KSAStarbasePad_Prefab_BaseA, 120 x 80 m, top 0.3 m above grade) in place of the stock launch pad, for
+     every save with this mod. Within 300 m only the nearest pad collides, so the base can't stand beside the
+     stock pad: it replaces it. The landmark keeps its stock terrain decal (LaunchSite_Starbase-OLM-A: level
+     to 93 m out, which holds the whole base), its place in the launch menu and its coordinates (the real
+     Pad A mount).
+
+     The mount and the tower are one vehicle (vehicles/starbase/vehicle.xml) launched at this landmark: a
+     launch puts its centre of mass on the landmark, so the mount's axis lands about 21 m east of it, and
+     KSAStarbase.dll's SEAT TOWER then moves the vehicle so the mount's axis is on the landmark. The old
+     "Starbase OLIT-1" landmark (for a tower launched on its own) is gone: the tower now comes on the mount. -->
+<Assets>
+  <AtmosphericBody Id="Earth" Modify="Patch">
+    <Locations Modify="Extend">
+      <Landmark Key="Starbase OLM A" Modify="Patch">
+        <StaticObject Ref="KSAStarbasePad_Prefab_BaseA" />
+      </Landmark>
+    </Locations>
+  </AtmosphericBody>
+</Assets>

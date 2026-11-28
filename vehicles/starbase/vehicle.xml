@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<VehicleSaveData Id="Starbase_PadA_Site" ActiveSequence="0">
+  <RootPartRef InstanceOf="KSAStarbase_Prefab_MountA" LocalInstanceId="1" Stage="0">
+    <Transform>
+      <Position X="0" Y="0" Z="0" />
+      <Rotation X="0" Y="0" Z="0" />
+      <Scale X="1" Y="1" Z="1" />
+    </Transform>
+    <PartConnectorRef Index="1" ConnectedLocalInstanceId="12" />
+    <PartRef InstanceOf="KSAStarbase_Prefab_TowerA" LocalInstanceId="12" Stage="0">
+      <Transform>
+        <Position X="0" Y="-32" Z="0" />
+        <Rotation X="0" Y="0" Z="0" />
+        <Scale X="1" Y="1" Z="1" />
+      </Transform>
+      <PartConnectorRef Index="0" ConnectedLocalInstanceId="1" />
+      <SubPartRef InstanceOf="KSAStarbase_Subpart_Carriage" LocalInstanceId="13" Stage="0" />
+      <SubPartRef InstanceOf="KSAStarbase_Subpart_ChopstickPort" LocalInstanceId="14" Stage="0" />
+      <SubPartRef InstanceOf="KSAStarbase_Subpart_ChopstickStarboard" LocalInstanceId="15" Stage="0" />
+      <SubPartRef InstanceOf="KSAStarbase_Subpart_QdArm" LocalInstanceId="16" Stage="0" />
+      <SubPartRef InstanceOf="KSAStarbase_Subpart_QdArmMount" LocalInstanceId="17" Stage="0" />
+      <SubPartRef InstanceOf="KSAStarbase_Subpart_TowerBase" LocalInstanceId="18" Stage="0" />
+      <SubPartRef InstanceOf="KSAStarbase_Subpart_TowerGround" LocalInstanceId="19" Stage="0" />
+      <SubPartRef InstanceOf="KSAStarbase_Subpart_TowerModule" LocalInstanceId="20" Stage="0" />
+      <SubPartRef InstanceOf="KSAStarbase_Subpart_TowerModule" LocalInstanceId="21" Stage="0" />
+      <SubPartRef InstanceOf="KSAStarbase_Subpart_TowerModule" LocalInstanceId="22" Stage="0" />
+      <SubPartRef InstanceOf="KSAStarbase_Subpart_TowerModule" LocalInstanceId="23" Stage="0" />
+      <SubPartRef InstanceOf="KSAStarbase_Subpart_TowerModule" LocalInstanceId="24" Stage="0" />
+      <SubPartRef InstanceOf="KSAStarbase_Subpart_TowerModule" LocalInstanceId="25" Stage="0" />
+      <SubPartRef InstanceOf="KSAStarbase_Subpart_TowerPipes" LocalInstanceId="26" Stage="0" />
+      <SubPartRef InstanceOf="KSAStarbase_Subpart_TowerRails" LocalInstanceId="27" Stage="0" />
+      <SubPartRef InstanceOf="KSAStarbase_Subpart_TowerRoof" LocalInstanceId="28" Stage="0" />
+    </PartRef>
+    <SubPartRef InstanceOf="KSAStarbase_Subpart_Bqd" LocalInstanceId="3" Stage="0" />
+    <SubPartRef InstanceOf="KSAStarbase_Subpart_MountDeluge" LocalInstanceId="4" Stage="0" />
+    <SubPartRef InstanceOf="KSAStarbase_Subpart_MountLeg" LocalInstanceId="5" Stage="0" />
+    <SubPartRef InstanceOf="KSAStarbase_Subpart_MountLeg" LocalInstanceId="6" Stage="0" />
+    <SubPartRef InstanceOf="KSAStarbase_Subpart_MountLeg" LocalInstanceId="7" Stage="0" />
+    <SubPartRef InstanceOf="KSAStarbase_Subpart_MountLeg" LocalInstanceId="8" Stage="0" />
+    <SubPartRef InstanceOf="KSAStarbase_Subpart_MountLeg" LocalInstanceId="9" Stage="0" />
+    <SubPartRef InstanceOf="KSAStarbase_Subpart_MountLeg" LocalInstanceId="10" Stage="0" />
+    <SubPartRef InstanceOf="KSAStarbase_Subpart_MountTable" LocalInstanceId="11" Stage="0" />
+    <DecouplerData InstanceOf="Decoupler" LocalInstanceId="2" Sequence="1" />
+  </RootPartRef>
+  <LaunchGameTime />
+</VehicleSaveData>

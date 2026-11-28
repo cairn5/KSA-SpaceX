@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hand-written game data for the Starbase launch tower set (model/KSAStarbase.blend). It patches the
+     parts and the static object tools/Bundle writes into KSAStarbaseAssets.xml and KSAStarbasePadAssets.xml,
+     so it loads after them. Where the base goes (in place of the stock pad at "Starbase OLM A") is
+     KSAStarbaseLaunchSite.xml.
+
+     The site is ONE vehicle: the launch mount (root) with the tower on its _connectorTower, 32 m west,
+     corner-on (vehicles/starbase/vehicle.xml is it, ready to launch). Both parts' lowest colliders are at
+     their frames' X 0, so the vehicle stands level on the concrete base. A booster stack goes on the
+     mount's _connectorBooster; its decoupler is the release. -->
+<Assets>
+
+  <!-- ===== The orbital launch mount (OLM): the site vehicle's root part. The part frame is the mount's
+       axis at grade, +X up, +Y east, +Z north. ===== -->
+  <Part Id="KSAStarbase_Prefab_MountA" Modify="Patch" DisplayName="Starbase Launch Mount" CrashTolerance="1e12">
+    <EditorTags Modify="Extend">
+      <EditorTag Ref="Coupling" />
+      <EditorTag Ref="Structural" />
+      <EditorTag Ref="NoFaceSnapping" />
+    </EditorTags>
+    <!-- The release, as stock decouplers are made (CoreThermalAGameData.xml): the connector's DecouplerJoint
+         keeps the stack's resources apart from the mount's branch, and the Decoupler cuts it. The force is
+         small (Prisma's hold-down ring uses 50): it only cuts the joint, so nothing is thrown off. The stack's
+         aft skirt then rests on the clamp seats until its thrust lifts it, and contacts along the release
+         axis are ignored until the two have separated (Vehicle.AdoptSeparatedVehicle). Give the decoupler
+         the same sequence as the booster's ignition. -->
+    <Connectors Modify="Extend">
+      <Connector Key="_connectorBooster" Modify="Patch">
+        <Capabilities>DecouplerJoint</Capabilities>
+      </Connector>
+    </Connectors>
+    <Components Modify="Extend">
+      <Decoupler Force="100">
+        <Connector KeyRef="_connectorBooster" />
+      </Decoupler>
+    </Components>
+    <!-- 4,400 t, centre of mass 5.9 m up (estimates: the real table is 370 t of steel; the six legs are
+         concrete-filled steel; the deluge plate is a water-cooled steel plate on a concrete footing). -->
+    <InertMasses Modify="Extend">
+      <!-- Ring table, 20 clamps and their rams, BQD carrier, the truss under the deck: 17 m across, 15..20 m up. -->
+      <SolidCuboidMass>
+        <Mass Kg="6.0e5" />
+        <LocationAsmb X="17.5" />
+        <LengthX M="5" />
+        <LengthY M="17" />
+        <LengthZ M="17" />
+      </SolidCuboidMass>
+      <!-- Six clad legs with their collars, 250 t each, on the 15.6 m circle, grade to 15 m. -->
+      <SolidCuboidMass>
+        <Mass Kg="1.5e6" />
+        <LocationAsmb X="7.5" />
+        <LengthX M="15" />
+        <LengthY M="16" />
+        <LengthZ M="16" />
+      </SolidCuboidMass>
+      <!-- BQD hood, stair tower and its concrete plinth, on the tower side (9.4 m out at 155 deg). -->
+      <SolidCuboidMass>
+        <Mass Kg="3.0e5" />
+        <LocationAsmb X="12" Y="-8.5" Z="4" />
+        <LengthX M="24" />
+        <LengthY M="5" />
+        <LengthZ M="5" />
+      </SolidCuboidMass>
+      <!-- Deluge steel plate with its concrete footing, at grade: 26 m across. -->
+      <SolidCuboidMass>
+        <Mass Kg="2.0e6" />
+        <LocationAsmb X="0.3" />
+        <LengthX M="0.8" />
+        <LengthY M="26" />
+        <LengthZ M="26" />
+      </SolidCuboidMass>
+    </InertMasses>
+  </Part>
+
+  <!-- ===== The tower (OLIT): one vehicle part, on the mount. Its carriage, chopsticks and ship QD arm are
+       moving subparts; KSAStarbase.dll poses them from KSAStarbaseTowers.toml. Without the DLL it stands in
+       its rest pose: arms open, QD arm swung back. ===== -->
+  <Part Id="KSAStarbase_Prefab_TowerA" Modify="Patch" DisplayName="Starbase Launch Tower" CrashTolerance="1e12">
+    <EditorTags Modify="Extend">
+      <EditorTag Ref="Structural" />
+      <EditorTag Ref="NoFaceSnapping" />
+    </EditorTags>
+    <InertMasses Modify="Extend">
+      <!-- Heavy and low, so it stands like a building and a caught booster can't rock it. The part frame
+           is the tower's centre at grade, +X up. The concrete base and its footing, to the 11 m deck. -->
+      <SolidCuboidMass>
+        <Mass Kg="6.0e6" />
+        <LocationAsmb X="5.5" />
+        <LengthX M="11" />
+        <LengthY M="12.2" />
+        <LengthZ M="12.2" />
+      </SolidCuboidMass>
+      <!-- The steel lattice, rails, pipes and roof: about 2,000 t spread up the 143 m. -->
+      <SolidCuboidMass>
+        <Mass Kg="2.0e6" />
+        <LocationAsmb X="77" />
+        <LengthX M="132" />
+        <LengthY M="12.2" />
+        <LengthZ M="12.2" />
+      </SolidCuboidMass>
+      <!-- Carriage and both chopsticks, at their 120 m park height (their weight does not move with them).
+           Kept on the tower's axis (Y 0, not out over the hinges). -->
+      <SolidCuboidMass>
+        <Mass Kg="4.0e5" />
+        <LocationAsmb X="115" />
+        <LengthX M="24" />
+        <LengthY M="10" />
+        <LengthZ M="10" />
+      </SolidCuboidMass>
+    </InertMasses>
+  </Part>
+
+  <!-- ===== The concrete base: the launch pad prefab of "Starbase OLM A" (KSAStarbaseLaunchSite.xml).
+       Its frame is the landmark at grade; the slab top is 0.3 m up, under one flat box collider. A launch
+       there puts the craft's lowest collider at terrain + GroundOffset + SurfaceHeight = the slab top
+       (Vehicle.GetInitialKinematicStateForLocation), and so does SEAT TOWER's teleport, whose target is
+       within 21 m of the landmark. FootprintRadius: the pad height applies to a spawn whose centre of mass
+       is within it of the landmark (Vehicle.GetLaunchPadHeightAtDirCcf). The slab runs 65 m west, 55 m east
+       and 40 m north and south of the landmark, so 77 m reaches its farthest corner (76.3 m): no spawn over
+       the slab is put at grade, inside its collider. A craft spawned off the slab but within 77 m (40..77 m
+       north or south, or 55..77 m east) drops 0.3 m to the ground. Ground clutter is cleared to
+       FootprintRadius + 50 m = 127 m. ===== -->
+  <StaticObject Id="KSAStarbasePad_Prefab_BaseA" Modify="Patch">
+    <GroundOffset M="0" />
+    <SurfaceHeight M="0.3" />
+    <FootprintRadius M="77" />
+  </StaticObject>
+
+</Assets>

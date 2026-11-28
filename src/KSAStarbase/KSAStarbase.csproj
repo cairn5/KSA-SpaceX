@@ -1,0 +1,73 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- KSAStarbase.dll: moves the Starbase launch tower's carriage, chopsticks and QD arm, as
+       mod/KSAStarbaseTowers.toml declares them, and draws the Starship vent plume (Vent/,
+       mod/KSAStarshipVents.xml). StarMap loads it from the KSAStarship mod folder once
+       mod/mod.toml's [StarMap] EntryAssembly lines are uncommented; they ship commented out, so the DLL
+       stays off until chosen. Every build copies the DLL into mod/ and nowhere else:
+       nothing is deployed into the game or a profile from here.
+       Build: dotnet build src/KSAStarbase -c Debug
+       Core/ holds the pure code (no game types), which src/KSAStarbase.Tests checks offline. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- Keep package versions in source control, as KSAero does. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <KsaDir Condition="'$(KsaDir)' == ''">C:\Program Files\Ahwoo\Games\Kitten Space Agency</KsaDir>
+    <ModFolder>$(MSBuildProjectDirectory)\..\..\mod\</ModFolder>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Lib.Harmony" Version="2.4.2" />
+    <PackageReference Include="StarMap.API" Version="0.3.6" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="KSA">
+      <HintPath>$(KsaDir)\KSA.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Brutal.Numerics">
+      <HintPath>$(KsaDir)\Brutal.Numerics.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Brutal.Logging">
+      <HintPath>$(KsaDir)\Brutal.Logging.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Brutal.Strings">
+      <HintPath>$(KsaDir)\Brutal.Strings.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Brutal.ImGui">
+      <HintPath>$(KsaDir)\Brutal.ImGui.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- GlfwKey and GlfwModifier, for the window's look at the player's own key bindings (TowerWindow). -->
+    <Reference Include="Brutal.Glfw">
+      <HintPath>$(KsaDir)\Brutal.Glfw.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- KSA's KeyHash, which ModLibrary.Find's overloads name (TowerRegistry.Mods). -->
+    <Reference Include="Planet.Render.Core">
+      <HintPath>$(KsaDir)\Planet.Render.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="BepuPhysics">
+      <HintPath>$(KsaDir)\BepuPhysics.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="BepuUtilities">
+      <HintPath>$(KsaDir)\BepuUtilities.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- The mod folder is the only output location: the user copies mod/ into a profile. Harmony and
+       StarMap.API come with StarMap, so only this DLL goes. -->
+  <Target Name="CopyToModFolder" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="KSAStarbase.dll copied to $([System.IO.Path]::GetFullPath('$(ModFolder)'))" />
+  </Target>
+
+</Project>

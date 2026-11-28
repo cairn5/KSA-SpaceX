@@ -18,14 +18,28 @@ AppDomain.CurrentDomain.AssemblyResolve += (_, e) =>
 };
 NativeLibraryPath(ksaDir);
 
-// Saved craft and saves: re-seat the parts on the current definitions, and set an entry attitude.
-//   fit <vehicle.xml | universe.xml>     entry <universe.xml> <aoa deg>     selfcheck
+// Saved craft and saves: re-seat the parts on the current definitions, check a craft file, and set an entry
+// attitude.
+//   fit <vehicle.xml | universe.xml> [assets.xml ...]     craftcheck <vehicle.xml> [assets.xml ...]
+//   entry <universe.xml> <aoa deg>     selfcheck
+// fit and craftcheck read the parts of the assets files named, by default the ship's and the Starbase's.
 if (args.Length > 0 && args[0] == "selfcheck")
     return VehicleFit.SelfCheck() ? 0 : 1;
-if (args.Length > 1 && args[0] == "fit")
-    return VehicleFit.SelfCheck() ? VehicleFit.Fit(args[1], Path.Combine(mod, "KSAStarshipAssets.xml")) : 1;
+if (args.Length > 1 && args[0] is "fit" or "craftcheck")
+{
+    string[] assetFiles = args.Length > 2 ? args[2..]
+        : new[] { "KSAStarshipAssets.xml", "KSAStarbaseAssets.xml" }.Select(f => Path.Combine(mod, f)).Where(File.Exists).ToArray();
+    if (!VehicleFit.SelfCheck())
+        return 1;
+    return args[0] == "fit" ? VehicleFit.Fit(args[1], assetFiles) : VehicleFit.CheckCraft(args[1], assetFiles);
+}
 if (args.Length > 2 && args[0] == "entry")
     return VehicleFit.Entry(args[1], double.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture));
+
+// The game's own patch merge (ContentPrePass) over stock Core and the mod's files (MergeCheck.cs):
+//   merge [file.xml ...]     (default: every asset file of mod/mod.toml, commented-out ones too)
+if (args.Length > 0 && args[0] == "merge")
+    return MergeCheck.Run(ksaDir, mod, args[1..]);
 
 if (args.Length > 0 && args[0] == "check")
 {
@@ -52,9 +66,13 @@ if (args.Length > 0 && args[0] == "check")
     return unknown == 0 && flapFailures == 0 ? 0 : 1;
 }
 
+// The launch tower (model/KSAStarbase.blend) on its own: `-- starbase` (the ship is left as it is).
+if (args.Length > 0 && args[0] == "starbase")
+    return BundleStarbase(repo, source, mod, !args.Contains("--no-blend")) ? 0 : 1;
+
 // model/KSAStarship.blend is the source: write model/source/*.glb from it first (--no-blend to skip).
 string blend = Path.Combine(repo, "model", "KSAStarship.blend");
-if (File.Exists(blend) && !args.Contains("--no-blend") && ExportBlend(repo, blend, source) != 0)
+if (File.Exists(blend) && !args.Contains("--no-blend") && ExportBlend(repo, blend, source, Path.Combine(repo, "tools", "blender", "export_glb.py")) != 0)
     return 1;
 
 PartInputSet set = PartInputSet.FromDirectory(new DirectoryInfo(source)).Single(s => s.Stem == "KSAStarship");
@@ -75,11 +93,13 @@ File.Copy(set.MeshAtlasGlb!.FullName, Path.Combine(mod, "Meshes", set.MeshAtlasG
 if (!TextureSets.Apply(repo, mod, xml))
     return 1;
 Console.WriteLine($"  {bundle.Assets.Count(a => a.GetType() == typeof(PartTemplate))} parts, {bundle.Assets.OfType<SubPartTemplate>().Count()} subparts");
+// The launch tower builds only on its own (`-- starbase`), so a ship build never rewrites or depends on it.
 return 0;
 
-// Runs Blender headless on the .blend (its last saved state) with tools/blender/export_glb.py.
-// Blender is $BLENDER, else the newest under Program Files\Blender Foundation.
-static int ExportBlend(string repo, string blend, string source)
+// Runs Blender headless on the .blend (its last saved state) with an export script
+// (tools/blender/export_glb.py for the ship). Blender is $BLENDER, else the newest under
+// Program Files\Blender Foundation.
+static int ExportBlend(string repo, string blend, string source, string script)
 {
     string? blender = Environment.GetEnvironmentVariable("BLENDER");
     if (blender == null)
@@ -97,7 +117,8 @@ static int ExportBlend(string repo, string blend, string source)
     }
     Console.WriteLine($"  exporting {Path.GetRelativePath(repo, blend)} with {blender}");
     var start = new System.Diagnostics.ProcessStartInfo(blender) { RedirectStandardOutput = true, RedirectStandardError = true };
-    foreach (string arg in new[] { "-b", blend, "--python", Path.Combine(repo, "tools", "blender", "export_glb.py"), "--", source })
+    // --python-exit-code: a script that raises fails the export (Blender otherwise exits 0)
+    foreach (string arg in new[] { "-b", blend, "--python-exit-code", "1", "--python", script, "--", source })
         start.ArgumentList.Add(arg);
     using var process = System.Diagnostics.Process.Start(start)!;
     process.ErrorDataReceived += (_, e) => { if (e.Data?.Contains("Error", StringComparison.OrdinalIgnoreCase) == true) Console.WriteLine("  " + e.Data); };
@@ -109,6 +130,57 @@ static int ExportBlend(string repo, string blend, string source)
     if (process.ExitCode != 0)
         Console.WriteLine($"  Blender export failed (exit {process.ExitCode}); model/source may be part-written");
     return process.ExitCode;
+}
+
+// The launch tower set: model/KSAStarbase.blend -> model/source/KSAStarbase*_*.glb
+// (tools/blender/starbase/export_starbase_glb.py), one glb set per stem: KSAStarbase (the tower and the launch
+// mount, vehicle parts) and KSAStarbasePad (the concrete base, a static object: the launch pad prefab). Each becomes
+// mod/<stem>Assets.xml with its meshes and palette texture set; the tower's actuators become
+// mod/KSAStarbaseTowers.toml, which the mod's own KSAStarbase.dll reads (StarbaseActuators.cs).
+static bool BundleStarbase(string repo, string source, string mod, bool export)
+{
+    const string stem = "KSAStarbase";
+    string blend = Path.Combine(repo, "model", stem + ".blend");
+    Console.WriteLine("Launch tower:");
+    if (export && ExportBlend(repo, blend, source, Path.Combine(repo, "tools", "blender", "starbase", "export_starbase_glb.py")) != 0)
+        return false;
+    string stemsPath = Path.Combine(source, stem + "_Stems.json");
+    if (!File.Exists(stemsPath))
+    {
+        Console.WriteLine($"  no {Path.GetRelativePath(repo, stemsPath)}: export the .blend (don't pass --no-blend)");
+        return false;
+    }
+    Dictionary<string, string> stems;
+    using (var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(stemsPath)))
+        stems = doc.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!);
+    Directory.CreateDirectory(Path.Combine(mod, "Meshes"));
+    Directory.CreateDirectory(Path.Combine(mod, "Textures"));
+    var sets = PartInputSet.FromDirectory(new DirectoryInfo(source)).ToDictionary(s => s.Stem, StringComparer.Ordinal);
+    foreach ((string s, string kind) in stems.OrderBy(p => p.Key))
+    {
+        if (!sets.TryGetValue(s, out PartInputSet? set) || set.MeshAtlasGlb == null)
+        {
+            Console.WriteLine($"  no {s}_MeshAtlas.glb in {Path.GetRelativePath(repo, source)}");
+            return false;
+        }
+        AssetBundle bundle = kind == "static"
+            ? StaticObjectAssetBundler.Build($"[{s}] ", set, mod)
+            : PartAssetBundler.Build($"[{s}] ", set, mod);
+        foreach (TextureReference texture in bundle.Assets.OfType<TextureReference>())
+            texture.LocalPath = Path.ChangeExtension(texture.LocalPath, ".png");
+        string xml = Path.Combine(mod, s + "Assets.xml");
+        ToolXml.Write(bundle, xml);
+        Console.WriteLine("  writing " + Path.GetRelativePath(repo, xml));
+        if (kind != "static")
+            ConnectorOrder.Apply(xml);
+        File.Copy(set.MeshAtlasGlb.FullName, Path.Combine(mod, "Meshes", set.MeshAtlasGlb.Name), overwrite: true);
+        if (!TextureSets.Apply(repo, mod, xml, s))
+            return false;
+        Console.WriteLine(kind == "static"
+            ? $"  {bundle.Assets.OfType<StaticObjectTemplate>().Count()} static objects, {bundle.Assets.OfType<StaticSubObjectTemplate>().Count()} sub-objects"
+            : $"  {bundle.Assets.Count(a => a.GetType() == typeof(PartTemplate))} parts, {bundle.Assets.OfType<SubPartTemplate>().Count()} subparts");
+    }
+    return StarbaseActuators.Write(Path.Combine(source, stem + "_Actuators.json"), Path.Combine(mod, stem + "Assets.xml"), mod);
 }
 
 static string FindRepo()

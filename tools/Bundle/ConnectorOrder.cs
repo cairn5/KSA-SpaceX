@@ -22,6 +22,9 @@ static class ConnectorOrder
         },
         ["KSAStarship_Prefab_NoseA"] = new[] { "_connectorBottom", "_connectorFlapForwardPort", "_connectorFlapForwardStarboard" },
         ["KSAStarship_Prefab_TankShortA"] = new[] { "_connectorTop", "_connectorBottom" },
+        // The Starbase site vehicle (vehicles/starbase/vehicle.xml links the tower on the mount's index 1).
+        ["KSAStarbase_Prefab_MountA"] = new[] { "_connectorBooster", "_connectorTower" },
+        ["KSAStarbase_Prefab_TowerA"] = new[] { "_connectorMount" },
     };
 
     public static void Apply(string xmlPath)
