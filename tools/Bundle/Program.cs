@@ -116,6 +116,7 @@ static int ExportBlend(string repo, string blend, string source, string script)
         return 1;
     }
     Console.WriteLine($"  exporting {Path.GetRelativePath(repo, blend)} with {blender}");
+    Directory.CreateDirectory(source);   // model/source is generated, so a fresh clone has none
     var start = new System.Diagnostics.ProcessStartInfo(blender) { RedirectStandardOutput = true, RedirectStandardError = true };
     // --python-exit-code: a script that raises fails the export (Blender otherwise exits 0)
     foreach (string arg in new[] { "-b", blend, "--python-exit-code", "1", "--python", script, "--", source })
