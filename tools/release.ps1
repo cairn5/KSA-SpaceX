@@ -60,7 +60,9 @@ function Invoke-Step([string]$Name, [scriptblock]$Command) {
 Push-Location $repo
 try {
     if (-not $NoPublish) {
-        if (git status --porcelain --untracked-files=no) {
+        # git diff compares content; git status can flag a file Bundle rewrote with LF line endings
+        # (core.autocrlf) although nothing in it changed.
+        if (git diff --name-only HEAD) {
             throw "Tracked files have uncommitted changes. A release is built from HEAD, so commit them first (or pass -NoPublish)."
         }
         git rev-parse -q --verify "refs/tags/$tag" | Out-Null
@@ -99,7 +101,7 @@ try {
     Invoke-Step "Bundle check" { dotnet run --project tools/Bundle -c Release -- check }
     Invoke-Step "Bundle merge" { dotnet run --project tools/Bundle -c Release -- merge }
 
-    $changed = git status --porcelain --untracked-files=no
+    $changed = git diff --name-only HEAD
     if ($changed) {
         $changed | Write-Host
         throw "The build changed tracked files (above), so the release would not match $tag. Commit the regenerated files in your checkout and run again."
