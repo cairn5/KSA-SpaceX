@@ -1,0 +1,74 @@
+name: CI
+
+# Builds KSAStarbase.dll and tools/Bundle against KSA reference assemblies and runs the offline checks.
+# The reference assemblies have no method bodies, so nothing here can run game code: Bundle (KSA's part
+# converter), `-- check` and `-- merge` need the real game and run on the user's machine
+# (tools/release.ps1 runs them for a release).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build and test
+    # Fork pull requests get no secrets, so they cannot fetch the KSA reference assemblies.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      NUGET_XMLDOC_MODE: skip
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.400
+
+      # The reference assemblies stay in the runner's temp folder: never upload or cache them.
+      - name: Fetch KSA reference assemblies
+        shell: pwsh
+        env:
+          B2_APPLICATION_KEY_ID: ${{ secrets.KSAREFS_ID }}
+          B2_APPLICATION_KEY: ${{ secrets.KSAREFS_KEY }}
+          B2_BUCKET: ksarefs
+        run: ./build/ci/fetch-ksa-refs.ps1 -Destination '${{ runner.temp }}/ksa-refs'
+
+      - name: Build KSAStarbase.dll
+        run: >-
+          dotnet restore src/KSAStarbase/KSAStarbase.csproj --locked-mode "-p:KsaDir=${{ runner.temp }}/ksa-refs" &&
+          dotnet build src/KSAStarbase/KSAStarbase.csproj -c Release --no-restore
+          "-p:KsaDir=${{ runner.temp }}/ksa-refs"
+
+      - name: Build tools/Bundle
+        run: dotnet build tools/Bundle/Bundle.csproj -c Release "-p:KsaDir=${{ runner.temp }}/ksa-refs"
+
+      - name: Run KSAStarbase.Tests
+        env:
+          KSASTARBASE_NO_GAME: "1"
+        run: dotnet run --project src/KSAStarbase.Tests -c Release "-p:KsaDir=${{ runner.temp }}/ksa-refs"
+
+  python:
+    name: python syntax
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Blender scripts import bpy, so they are only compiled, not run.
+      - name: Compile every script
+        run: python3 -m compileall -q model tools

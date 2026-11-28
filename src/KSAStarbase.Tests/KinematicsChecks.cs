@@ -11,7 +11,12 @@ internal static class KinematicsChecks
     public static void Run()
     {
         Basics();
-        GameConventions();
+        // CI builds against KSA reference assemblies (no method bodies), which cannot run: it sets
+        // KSASTARBASE_NO_GAME=1 to skip the one check that calls into the game.
+        if (Environment.GetEnvironmentVariable("KSASTARBASE_NO_GAME") == "1")
+            Console.WriteLine("skip: game conventions (KSASTARBASE_NO_GAME=1, built against reference assemblies)");
+        else
+            GameConventions();
         Tower();
         HingeOnHinge();
     }

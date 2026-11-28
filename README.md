@@ -2,6 +2,9 @@
 
 A simple 9 m Starship for testing AdvancedFlightComputer in Kitten Space Agency: parts only, no DLL.
 
+Part of KSA-SpaceX, a family of Kitten Space Agency mods (this Starship, the Starbase launch tower and
+pad, and later others). Fan-made; not affiliated with or endorsed by SpaceX. MIT licensed (`LICENSE`).
+
 | Part | Size | What it is |
 |---|---|---|
 | Starship Nose | 9 m × 17.8 m, blunt | about 16 t; the flight computer (the stock large probe core's control, avionics and power, with a 10 MJ battery, about ten days); methalox header tank (about 14 t); forward RCS |
@@ -117,12 +120,41 @@ numbers are the ones to trust.
 
 ![preview](preview.png)
 
+## Building from source
+
+Git holds only source: the .blend files, the scripts, the hand-written mod files and the craft. Everything
+the export, the bakes and Bundle write is ignored (`.gitignore`): `model/source`, `model/textures`,
+`mod/Meshes`, `mod/Textures`, `mod/*Assets.xml`, `mod/KSAStarshipRcsWiring.xml` and `mod/*.dll`.
+`mod/KSAStarbaseTowers.toml` is written by Bundle too but stays tracked, since the tests compile it in.
+
+From a fresh clone, with the game and Blender installed:
+
+1. Bake the texture sets into `model/textures` (minutes of Cycles each):
+   - ship, inside Blender with `model/KSAStarship.blend` open: `tools/blender/bake_textures.py` (the steel
+     sets), `heat_shield_bake.py`, `frost_map.py`, then `init_textures.py` headless for any set still missing;
+   - Starbase: `blender -b model/KSAStarbase.blend --factory-startup --python tools/blender/starbase/sb_textures.py --`.
+2. `dotnet run --project tools/Bundle` and `dotnet run --project tools/Bundle -- starbase`.
+3. `dotnet build src/KSAStarbase -c Release` (copies KSAStarbase.dll into `mod/`) and
+   `dotnet run --project src/KSAStarbase.Tests`.
+
+`mod/` is then the complete mod folder.
+
+**CI** (`.github/workflows/ci.yml`) builds KSAStarbase.dll and tools/Bundle against KSA reference
+assemblies from the private `ksarefs` B2 bucket (for `TestedGameVersion` in `src/KSAStarbase/Mod.cs`; secrets
+`KSAREFS_ID` and `KSAREFS_KEY`), runs KSAStarbase.Tests and compiles the Python. The reference assemblies
+cannot run, so the converter, `-- check` and `-- merge` run only on a machine with the game.
+
+**Releases** are built on that machine: `./tools/release.ps1 -Version 0.1.0` builds HEAD in a clean worktree
+(with this checkout's baked textures), runs the checks, packs `artifacts/release/KSA-SpaceX-0.1.0.zip` (one
+`KSAStarship/` folder: the built `mod/` and `LICENSE`), tags `v0.1.0`, pushes the tag and creates a draft
+GitHub release with the zip. `-NoPublish` stops after the zip. No game is launched and nothing is deployed.
+
 ## Layout
 
 ```
 model/KSAStarship.blend  the source model (edit this)
 model/source/            .glb exported from the .blend by tools/Bundle (generated; the old atlas PNGs there are read by the converter but no longer used by the mod)
-model/textures/          each part's texture set, KSAStarship_<set>_Diffuse/Normal/PBR.png (paint these)
+model/textures/          each part's texture set, KSAStarship_<set>_Diffuse/Normal/PBR.png (Blender bakes; not in git)
 model/make_model.py      the script the first model came from (retired; --force to run)
 tools/blender/           export_glb.py (the in-place .blend -> KSA's layout -> glb), flap_fit.py (flap
                          measurements), init_textures.py (fills missing texture sets); legacy/ (retired)
