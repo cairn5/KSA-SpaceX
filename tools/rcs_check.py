@@ -24,24 +24,24 @@ def unit(v):
 
 
 def new_layout():
-    """The proposed layout (positions from the hull at those stations)."""
+    """The layout the .blend exports (positions from the hull at those stations)."""
     t = []
     # stern: 4 at the base rim, on the diagonals (45 deg from the belly/side axes), nozzles aft and
     # inward at 45 deg, so each pushes forward and out
     for k, th in enumerate((45, 135, 225, 315)):
         c, s = math.cos(math.radians(th)), math.sin(math.radians(th))
-        t.append((f"stern {k + 1}", (-15.9, 4.5 * c, 4.5 * s), unit((1.0, c, s))))
-    # roll: tangential pairs (one firing each way round) on the back and belly centrelines forward,
-    # and on the back centreline aft, just ahead of the aft flaps
-    for name, x, y in (("roll fwd back", 13.9, 4.5), ("roll fwd belly", 13.9, -4.5), ("roll aft back", -4.0, 4.5)):
-        t.append((name + " +Z", (x, y, 0.0), unit((0, 0, 1))))
-        t.append((name + " -Z", (x, y, 0.0), unit((0, 0, -1))))
+        t.append((f"stern {k + 1}", (-16.51, 4.5 * c, 4.5 * s), unit((1.0, c, s))))
+    # roll: a pair at each of three stations, one port 50 deg either side of the back centreline, each
+    # exhausting 45 deg toward the belly (5 deg off the hull, room for the nozzle), so each rolls the
+    # ship and pushes it up; fired together they push it straight up
+    phi, tilt = math.radians(50), math.radians(45)
+    for name, x in (("roll nose", 19.5), ("roll fwd", 13.9), ("roll aft", -4.0)):
+        for zs in (+1, -1):
+            t.append((f"{name} {'stbd' if zs > 0 else 'port'}", (x, 4.5 * math.cos(phi), 4.5 * math.sin(phi) * zs),
+                      unit((0.0, math.sin(tilt), -math.cos(tilt) * zs))))
     # nose: 2 on the back either side of the centreline, nozzles up and forward: push down and back
     for zs in (+0.6, -0.6):
         t.append((f"nose {'stbd' if zs > 0 else 'port'}", (28.2, 3.43, zs), unit((-1.0, -1.0, 0.0))))
-    # fin fairings: at the forward flaps' leading-edge roots, nozzles down and forward: push up and back
-    for zs in (+1, -1):
-        t.append((f"fairing {'stbd' if zs > 0 else 'port'}", (29.9, -0.15, 3.0 * zs), unit((-1.0, 1.0, 0.0))))
     return t
 
 
@@ -149,6 +149,6 @@ def report(name, layout, cgs):
 
 
 if __name__ == "__main__":
-    cgs = [(x, 0.0, 0.0) for x in (-2.0, 2.0, 6.0, 10.0)]
-    report("Proposed layout", new_layout(), cgs)
+    cgs = [(x, 0.0, 0.0) for x in (-8.0, -4.0, 0.0, 4.0, 8.0, 10.0)]
+    report("Current layout", new_layout(), cgs)
     report("Old layout (24 ports in six pods)", old_layout(), cgs)

@@ -63,10 +63,14 @@
       <Avionics ToleranceGy="1000" UpsetDoseMSv="900" />
       <RadiationShield Key="AvionicsBox" HullGPerCm2="1" />
       <!-- Header tank: a 1.6 m steel sphere, about 17 m3 of methalox (about 14 t), for the
-           landing burn and the forward RCS. -->
+           landing burn and the forward RCS. Up in the nose, as the real ship's LOX header is:
+           centred 15 m above the nose's base (2.7 m below the tip), where the nose is still
+           2.36 m in radius, so the sphere clears the shell by at least 0.5 m (the hull
+           collider's profile). It was at 6 m, in the full-width barrel, until 2026-11-27. KSA puts a tank's
+           propellant at its centre whatever the fill, so this is where the header's mass sits. -->
       <Tank Key="HeaderTank">
         <SphericalTank>
-          <LocationAsmb X="6" />
+          <LocationAsmb X="15" />
           <Material Ref="Steel.304L" Phase="Solid" />
           <OuterRadius M="1.6" />
           <WallThickness Mm="6" />
@@ -477,10 +481,10 @@
     <InertMasses Modify="Extend">
       <SolidCuboidMass>
         <Mass Kg="1390" />
-        <LocationAsmb X="-0.90558" Y="0.76128" Z="1.1979" />
-        <LengthX M="2.40216" />
-        <LengthY M="1.38689" />
-        <LengthZ M="9.6345" />
+        <LocationAsmb X="-1.15566" Y="0.76133" Z="1.1979" />
+        <LengthX M="2.58975" />
+        <LengthY M="1.49519" />
+        <LengthZ M="8.9366" />
       </SolidCuboidMass>
     </InertMasses>
   </Part>
@@ -492,10 +496,10 @@
     <InertMasses Modify="Extend">
       <SolidCuboidMass>
         <Mass Kg="1390" />
-        <LocationAsmb X="-0.90558" Y="0.76128" Z="-1.1979" />
-        <LengthX M="2.40216" />
-        <LengthY M="1.38689" />
-        <LengthZ M="9.6345" />
+        <LocationAsmb X="-1.15566" Y="0.76133" Z="-1.1979" />
+        <LengthX M="2.58975" />
+        <LengthY M="1.49519" />
+        <LengthZ M="8.9366" />
       </SolidCuboidMass>
     </InertMasses>
   </Part>

@@ -6,7 +6,11 @@
   it. Without KSAero the flaps are fixed plates.
 
   The flaps hinge where KSAero's do (part Z through the part origin, folding towards part +Y), are
-  built 60 deg out from tucked, and fold 90 deg at 30 deg/s: the Flap defaults. Each flap subpart
+  built 60 deg out from tucked, and that built pose is their fully-out stop: they fold only back
+  towards the hull, 60 deg of travel at 30 deg/s (deflection -60..+0.5). The half degree out is
+  only because KSAero wants the built pose strictly inside the range (SurfaceCatalog: MaxDeg > 0).
+  Not re-posed: KSAero meshes a flap's aero shape at its built pose, and 60 deg out keeps most of its
+  area (nearer the hull it loses area). Each flap subpart
   carries its own box collider (its flying shape). tools/Bundle's check confirms every flap subpart
   in KSAStarshipAssets.xml is listed here and lies as KSAero's flaps do.
 
@@ -15,7 +19,7 @@
 -->
 <KSAeroSurfaces>
   <!-- Aft flaps, port and starboard (mirror images). -->
-  <Flap FoldRangeDeg="90" RestFoldDeg="60" RateDegS="30">
+  <Flap FoldRangeDeg="60.5" RestFoldDeg="60" RateDegS="30">
     <Subpart Id="KSAStarship_Subpart_FlapAftPort" />
     <Subpart Id="KSAStarship_Subpart_HeatShieldFlapAftPort" />
     <Subpart Id="KSAStarship_Subpart_FlapAftStarboard" />
@@ -23,7 +27,7 @@
   </Flap>
 
   <!-- Forward flaps, port and starboard. -->
-  <Flap FoldRangeDeg="90" RestFoldDeg="60" RateDegS="30">
+  <Flap FoldRangeDeg="60.5" RestFoldDeg="60" RateDegS="30">
     <Subpart Id="KSAStarship_Subpart_FlapForwardPort" />
     <Subpart Id="KSAStarship_Subpart_HeatShieldFlapForwardPort" />
     <Subpart Id="KSAStarship_Subpart_FlapForwardStarboard" />
