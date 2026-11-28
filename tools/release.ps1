@@ -122,8 +122,19 @@ try {
     Copy-Item -LiteralPath (Join-Path $tree "LICENSE") -Destination $folder
     Get-ChildItem -LiteralPath $folder -Recurse -Filter "*.pdb" | Remove-Item -Force
     if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    [IO.Compression.ZipFile]::CreateFromDirectory($folder, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
+    # Entries are written one by one with "/" separators: Windows PowerShell's CreateFromDirectory
+    # writes "\", which other systems unzip as file names with backslashes in them.
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($file in Get-ChildItem -LiteralPath $folder -Recurse -File) {
+            $entry = "KSAStarship/" + $file.FullName.Substring($folder.Length + 1).Replace('\', '/')
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName, $entry, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        }
+    }
+    finally {
+        $archive.Dispose()
+    }
     Remove-Item -LiteralPath $stage -Recurse -Force
     $size = "{0:N1} MB" -f ((Get-Item -LiteralPath $zip).Length / 1MB)
     Write-Host "Packed $zip ($size) from $($commit.Substring(0, 8))."
