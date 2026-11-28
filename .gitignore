@@ -5,3 +5,25 @@ obj/
 *.blend1
 *.blend2
 __pycache__/
+
+# --- Generated: rebuilt from the .blend files and tools, never committed ------------------------
+# The Blender exports (tools/blender/export_glb.py, starbase/export_starbase_glb.py): the .glb sets,
+# the flap/stems/actuator .json and the converter's atlas PNGs.
+/model/source/
+# Texture sets: every one is a Blender bake (init_textures, heat_shield_bake, frost_map,
+# starbase/sb_texture_render), and the *_TextureSets / *_Palette / *_Bake .json the exports write.
+# A fresh clone re-bakes them in Blender before bundling (README, Building from source).
+/model/textures/
+# tools/Bundle's output in the mod folder: asset XML, RCS wiring, meshes, textures.
+/mod/*Assets.xml
+/mod/KSAStarshipRcsWiring.xml
+/mod/Meshes/
+/mod/Textures/
+# src/KSAStarbase copies its build here.
+/mod/*.dll
+/mod/*.pdb
+# mod/KSAStarbaseTowers.toml is written by tools/Bundle too, but stays tracked: the tests compile it in
+# and CI cannot regenerate it.
+
+# tools/release.ps1's build tree and package
+/artifacts/
