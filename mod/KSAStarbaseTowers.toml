@@ -55,7 +55,7 @@ pivotX = 120
 pivotY = 10.5
 pivotZ = 0.35
 rides = "CARRIAGE"
-min = -62
+min = -68
 max = 0
 rate = 6
 accel = 6
@@ -76,7 +76,7 @@ pivotX = 120
 pivotY = 10.5
 pivotZ = -0.35
 rides = "CARRIAGE"
-min = -62
+min = -68
 max = 0
 rate = 6
 accel = 6
@@ -138,3 +138,43 @@ values = "QD=0;CARRIAGE=-20;PORT=-35;STBD=-35"
 part = "KSAStarbase_Prefab_TowerA"
 name = "CLOSE"
 values = "PORT=-62;STBD=-62"
+
+[[catchArms]]
+# the ship catch's two arms (KSAStarbase.dll). Geometry measured from the arms' colliders, in the arm's frame
+# about its hinge line: rail top (datum) above the hinge, rail inner face and pad from the hinge line, arm inner-face
+# extent about the datum
+part = "KSAStarbase_Prefab_TowerA"
+port = "PORT"
+starboard = "STBD"
+datumUpM = 0
+railFaceM = 5.55
+padAlongM = 21.5
+padUpM = -4
+padOffsetM = 5.97
+padRadiusM = 0.5
+armTopM = 0
+armBottomM = -7.5
+standoffM = 10.5
+catchRate = 12
+clampN = 100000
+
+[[catchPoint]]
+# the ship's catch pins (KSAStarbase.dll), from the two pin spheres on KSAStarship_Prefab_NoseA in KSAStarshipAssets.xml
+# (part frame); the catch point is offsetBelowPinsM below their underside
+part = "KSAStarship_Prefab_NoseA"
+name = "Starship"
+axisY = 0
+axisZ = 0
+upX = 1
+upY = 0
+upZ = 0
+pinLineX = 0
+pinLineY = 1
+pinLineZ = 0
+pinUndersideX = 2.9387
+pinReachM = 4.9359
+pinSphereR = 0.15
+pinCentreZ = 0.1003
+bodyRadiusM = 4.5
+offsetBelowPinsM = 3
+catchX = -0.0613

@@ -12,6 +12,23 @@ internal sealed class TowerMotion
     public readonly double[] Command;
     public readonly int[] WaitingFor;
 
+    /// <summary>
+    /// Set by a tracker that poses an actuator itself this tick (LaunchTowers.Drive): the limiter then only keeps it
+    /// inside its range and the band the interlocks allow, and it is posed at the fine quantum. Cleared each tick
+    /// before the tracker runs.
+    /// </summary>
+    public readonly bool[] Driven;
+
+    /// <summary>
+    /// The caught-ship hold: while finite, an actuator may not go below <see cref="LockLow"/> or above
+    /// <see cref="LockHigh"/> by any command, preset, STOP or the limiter (a catch arm may not open, the carriage may
+    /// not move). NaN for no hold.
+    /// </summary>
+    public readonly double[] LockLow, LockHigh;
+
+    /// <summary>Set by the limiter when it had to move a driven actuator back inside its band this step.</summary>
+    public readonly bool[] DrivenClamped;
+
     public TowerMotion(int count)
     {
         Current = new double[count];
@@ -19,6 +36,24 @@ internal sealed class TowerMotion
         Command = new double[count];
         WaitingFor = new int[count];
         Array.Fill(WaitingFor, -1);
+        Driven = new bool[count];
+        DrivenClamped = new bool[count];
+        LockLow = new double[count];
+        LockHigh = new double[count];
+        Array.Fill(LockLow, double.NaN);
+        Array.Fill(LockHigh, double.NaN);
+    }
+
+    /// <summary>Whether any actuator is held by the caught-ship lock.</summary>
+    public bool Locked
+    {
+        get
+        {
+            for (int i = 0; i < Count; i++)
+                if (double.IsFinite(LockLow[i]) || double.IsFinite(LockHigh[i]))
+                    return true;
+            return false;
+        }
     }
 
     public int Count => Current.Length;
@@ -51,6 +86,10 @@ internal static class TowerLimiter
     public const double QuantumM = 0.001;
     public const double QuantumDeg = 0.01;
 
+    /// <summary>The quantum of an actuator a tracker drives (a catch arm): 1e-5 deg, about 4 µm at the pads, so the clamp's sub-millimetre interference is posed.</summary>
+    public const double FineQuantumDeg = 1e-5;
+    public const double FineQuantumM = 1e-5;
+
     /// <summary>The longest step the limiter takes at once, s. Time warp holds the tower instead (<see cref="Hold"/>), so this only guards against a stalled frame.</summary>
     public const double MaxStepS = 1.0;
 
@@ -62,6 +101,12 @@ internal static class TowerLimiter
     /// <summary>Whether a subpart posed at <paramref name="applied"/> should be posed again for <paramref name="current"/>: after a move of one quantum, or when it comes to rest anywhere else.</summary>
     public static bool ShouldPose(ActuatorSpec actuator, double applied, double current, double velocity)
         => Math.Abs(current - applied) >= Quantum(actuator) || (velocity == 0.0 && current != applied);
+
+    /// <summary>As the overload without <paramref name="fine"/>, at the fine quantum for an actuator a tracker drives.</summary>
+    public static bool ShouldPose(ActuatorSpec actuator, double applied, double current, double velocity, bool fine)
+        => fine
+            ? Math.Abs(current - applied) >= (actuator.Kind == ActuatorKind.Translate ? FineQuantumM : FineQuantumDeg) || (velocity == 0.0 && current != applied)
+            : ShouldPose(actuator, applied, current, velocity);
 
     /// <summary>Sets one command, inside the actuator's range. Returns whether the command changed.</summary>
     public static bool SetCommand(TowerSpec spec, TowerMotion motion, int index, double value)
@@ -86,6 +131,38 @@ internal static class TowerLimiter
     {
         Array.Copy(motion.Current, motion.Command, motion.Count);
         Array.Clear(motion.Velocity);
+    }
+
+    /// <summary>
+    /// A tracker poses actuator <paramref name="index"/> at <paramref name="value"/> this tick, moving at
+    /// <paramref name="velocity"/>: Command = Current = value, so a takeover holds it where it is. Clamped to the
+    /// range; the limiter's step then keeps it inside its band. Returns false for a bad index or value.
+    /// </summary>
+    public static bool Drive(TowerSpec spec, TowerMotion motion, int index, double value, double velocity)
+    {
+        if (!Fits(spec, motion) || (uint)index >= (uint)spec.Actuators.Length || !double.IsFinite(value))
+            return false;
+        double v = spec.Actuators[index].Clamp(value);
+        motion.Current[index] = v;
+        motion.Command[index] = v;
+        motion.Velocity[index] = double.IsFinite(velocity) && v == value ? velocity : 0.0;
+        motion.Driven[index] = true;
+        return true;
+    }
+
+    /// <summary>Holds actuator <paramref name="index"/> inside [low, high] (NaN for no bound) until <see cref="Unlock"/>.</summary>
+    public static void Lock(TowerMotion motion, int index, double low, double high)
+    {
+        if ((uint)index >= (uint)motion.Count)
+            return;
+        motion.LockLow[index] = low;
+        motion.LockHigh[index] = high;
+    }
+
+    public static void Unlock(TowerMotion motion)
+    {
+        Array.Fill(motion.LockLow, double.NaN);
+        Array.Fill(motion.LockHigh, double.NaN);
     }
 
     /// <summary>Whether <paramref name="motion"/> has one slot per actuator of <paramref name="spec"/>.</summary>
@@ -114,6 +191,22 @@ internal static class TowerLimiter
         {
             ActuatorSpec a = spec.Actuators[i];
             (double lo, double hi, int loBy, int hiBy) = Allowed(spec, motion, i, dt);
+            if (motion.Driven[i])
+            {
+                // A tracker posed it this tick: only the range and the band apply. A clamp stops it there.
+                double posed = double.IsFinite(motion.Current[i]) ? motion.Current[i] : a.Clamp(motion.Current[i]);
+                double kept = Math.Clamp(posed, lo, hi);
+                motion.DrivenClamped[i] = kept != posed;
+                if (kept != posed)
+                {
+                    motion.Velocity[i] = 0.0;
+                    motion.Command[i] = kept;
+                }
+                motion.Current[i] = kept;
+                motion.WaitingFor[i] = -1;
+                continue;
+            }
+            motion.DrivenClamped[i] = false;
             // Only a motion written from outside can hold a value that is not a number; it is read as at rest, on the rest pose or where it is.
             double x = double.IsFinite(motion.Current[i]) ? motion.Current[i] : a.Clamp(motion.Current[i]);
             double command = double.IsFinite(motion.Command[i]) ? motion.Command[i] : x;
@@ -232,6 +325,14 @@ internal static class TowerLimiter
                     }
                 }
             }
+        }
+        // The caught-ship hold narrows the range further; a driven actuator is not held by it (the tracker moves the hold with it).
+        if (!motion.Driven[index])
+        {
+            if (double.IsFinite(motion.LockLow[index]) && motion.LockLow[index] > lo)
+                lo = Math.Min(motion.LockLow[index], hi);
+            if (double.IsFinite(motion.LockHigh[index]) && motion.LockHigh[index] < hi)
+                hi = Math.Max(motion.LockHigh[index], lo);
         }
         if (lo > hi)
         {

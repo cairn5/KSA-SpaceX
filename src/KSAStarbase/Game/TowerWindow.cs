@@ -256,6 +256,7 @@ internal static class TowerWindow
             Actuators(u);
             ImGui.Separator();
             SeatRow(u);
+            CatchWindow.Section(u);
         }
         Footer();
     }
@@ -268,7 +269,7 @@ internal static class TowerWindow
             : Fmt("{0:0.0} km", s.DistanceM / 1000.0);
         string name = s.Tower is { } t ? t.Spec.Name : "TOWER";
         Situation situation = s.Vehicle.Situation;
-        string ground = situation.HasTerrainContact() ? "LANDED" : "NOT LANDED";
+        string ground = SiteOceanContact.OnGround((byte)situation) ? "LANDED" : "NOT LANDED";
         string sleep = situation.IsOnRails() ? "ASLEEP" : "AWAKE";
         ImGui.Text(Fmt("{0} on '{1}', {2}. {3}, {4}.", name, s.Vehicle.Id, where, ground, sleep));
         if (s.Count > 1)
@@ -330,6 +331,9 @@ internal static class TowerWindow
     {
         TowerSpec spec = t.Spec;
         PresetSpec? commanded = LaunchTowers.CommandedPreset(t);
+        // While a ship is caught the presets and sliders are greyed; the tower's CAUGHT hold would keep the arms anyway.
+        bool caught = t.State.Caught;
+        ImGui.BeginDisabled(caught);
         for (int i = 0; i < spec.Presets.Length; i++)
         {
             PresetSpec preset = spec.Presets[i];
@@ -339,6 +343,7 @@ internal static class TowerWindow
             if (ImGui.Button(label + "##KSAStarbasePreset" + i.ToString(Inv)))
                 LaunchTowers.ApplyPreset(t, preset.Name);
         }
+        ImGui.EndDisabled();
         if (spec.Presets.Length > 0)
             ImGui.SameLine();
         if (ImGui.Button("STOP##KSAStarbaseStop"))
@@ -386,8 +391,10 @@ internal static class TowerWindow
         float lo = (float)a.Display(a.Min), hi = (float)a.Display(a.Max);
         ImGui.PushID(index);
         ImGui.SetNextItemWidth(ImGui.GetFontSize() * 14f);
+        ImGui.BeginDisabled(s.Caught);
         if (ImGui.SliderFloat("##command", ref shown, lo, hi, "%.1f " + unit.Replace("%", "%%")))
             LaunchTowers.Command(t, index, shown - a.DisplayBase, TowerOwner.Manual);
+        ImGui.EndDisabled();
         ImGui.PopID();
 
         ImGui.TableNextColumn();

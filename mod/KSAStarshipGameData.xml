@@ -41,8 +41,12 @@
 -->
 <Assets>
 
+  <!-- CrashTolerance (Pa, KSA's PartFailure contact pressure, the static weight stripped) on every Starship part: 1e8, the
+       top of the range KSA derives from a part's density (1e5-1e8). Left to the density rule, the hollow steel tanks came out
+       weak, and the ship broke when a catch put its weight on one pin (2026-11-29); the tower and mount are authored 1e12. -->
+
   <!-- ===== Nose: flight computer, forward RCS ===== -->
-  <Part Id="KSAStarship_Prefab_NoseA" Modify="Patch" DisplayName="Starship Nose">
+  <Part Id="KSAStarship_Prefab_NoseA" Modify="Patch" DisplayName="Starship Nose" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
       <EditorTag Ref="Capsules" />
     </EditorTags>
@@ -103,7 +107,7 @@
   </Part>
 
   <!-- ===== Body: tank, skirt, engine mounts, aft RCS ===== -->
-  <Part Id="KSAStarship_Prefab_BodyA" Modify="Patch" DisplayName="Starship Body">
+  <Part Id="KSAStarship_Prefab_BodyA" Modify="Patch" DisplayName="Starship Body" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
       <EditorTag Ref="Fuel Tanks" />
       <EditorTag Ref="NoFaceSnapping" />
@@ -202,7 +206,7 @@
   </Part>
 
   <!-- ===== Stretch tank (optional) ===== -->
-  <Part Id="KSAStarship_Prefab_TankShortA" Modify="Patch" DisplayName="Starship Stretch Tank 10 m">
+  <Part Id="KSAStarship_Prefab_TankShortA" Modify="Patch" DisplayName="Starship Stretch Tank 10 m" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
       <EditorTag Ref="Fuel Tanks" />
     </EditorTags>
@@ -336,7 +340,7 @@
     </RocketNozzles>
   </SubPart>
 
-  <Part Id="KSAStarship_Prefab_RaptorSeaA" Modify="Patch" DisplayName="Raptor">
+  <Part Id="KSAStarship_Prefab_RaptorSeaA" Modify="Patch" DisplayName="Raptor" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
       <EditorTag Ref="Engines" />
     </EditorTags>
@@ -424,7 +428,7 @@
     </RocketNozzles>
   </SubPart>
 
-  <Part Id="KSAStarship_Prefab_RaptorVacA" Modify="Patch" DisplayName="Raptor Vacuum">
+  <Part Id="KSAStarship_Prefab_RaptorVacA" Modify="Patch" DisplayName="Raptor Vacuum" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
       <EditorTag Ref="Engines" />
     </EditorTags>
@@ -474,7 +478,7 @@
        check says if these masses no longer match: 52 kg per m^2 of planform, at the planform's
        centroid at rest, a box as long in X and Y as the flap reaches along them and its mean chord
        along Z. -->
-  <Part Id="KSAStarship_Prefab_FlapAftPortA" Modify="Patch" DisplayName="Starship Aft Flap (Port)">
+  <Part Id="KSAStarship_Prefab_FlapAftPortA" Modify="Patch" DisplayName="Starship Aft Flap (Port)" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
       <EditorTag Ref="Structural" />
     </EditorTags>
@@ -489,7 +493,7 @@
     </InertMasses>
   </Part>
 
-  <Part Id="KSAStarship_Prefab_FlapAftStarboardA" Modify="Patch" DisplayName="Starship Aft Flap (Starboard)">
+  <Part Id="KSAStarship_Prefab_FlapAftStarboardA" Modify="Patch" DisplayName="Starship Aft Flap (Starboard)" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
       <EditorTag Ref="Structural" />
     </EditorTags>
@@ -504,7 +508,7 @@
     </InertMasses>
   </Part>
 
-  <Part Id="KSAStarship_Prefab_FlapForwardPortA" Modify="Patch" DisplayName="Starship Forward Flap (Port)">
+  <Part Id="KSAStarship_Prefab_FlapForwardPortA" Modify="Patch" DisplayName="Starship Forward Flap (Port)" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
       <EditorTag Ref="Structural" />
     </EditorTags>
@@ -519,7 +523,7 @@
     </InertMasses>
   </Part>
 
-  <Part Id="KSAStarship_Prefab_FlapForwardStarboardA" Modify="Patch" DisplayName="Starship Forward Flap (Starboard)">
+  <Part Id="KSAStarship_Prefab_FlapForwardStarboardA" Modify="Patch" DisplayName="Starship Forward Flap (Starboard)" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
       <EditorTag Ref="Structural" />
     </EditorTags>

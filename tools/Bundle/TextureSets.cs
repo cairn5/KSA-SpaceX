@@ -78,6 +78,21 @@ static class TextureSets
         }
         anchor.AddAfterSelf(added);
 
+        // A gimbaled subpart (a <Gimbal> of its part names its instance) is drawn as PartModelDynamic whatever
+        // its set: the game swings only that model with the gimbal (PartTreeRenderData.ApplyGimbal); a plain
+        // PartModel stays still while the thrust and plume turn. Without a _TFI map it draws as a PartModel does.
+        var gimbaled = new HashSet<string>();
+        foreach (XElement part in root.Elements("Part"))
+        {
+            var refOfKey = new Dictionary<string, string>();
+            foreach (XElement sub in part.Element("SubParts")?.Elements("SubPart") ?? Enumerable.Empty<XElement>())
+                if ((string?)sub.Attribute("Key") is string subKey && (string?)sub.Attribute("Ref") is string subRef)
+                    refOfKey[subKey] = subRef;
+            foreach (XElement gimbal in part.Element("Gimbals")?.Elements("Gimbal") ?? Enumerable.Empty<XElement>())
+                if ((string?)gimbal.Element("SubPart")?.Attribute("KeyRef") is string keyRef && refOfKey.TryGetValue(keyRef, out string? gimbaledId))
+                    gimbaled.Add(gimbaledId);
+        }
+
         // vehicle parts' SubParts and static objects' StaticSubObjects alike
         foreach (XElement subpart in root.Elements().Where(e => e.Name == "SubPart" || e.Name == "StaticSubObject"))
         {
@@ -91,8 +106,8 @@ static class TextureSets
                     continue;
                 }
                 material.SetAttributeValue("Ref", MaterialId(set));
-                if (dynamicSets.Contains(set))
-                    material.Parent!.Name = "PartModelDynamic";     // frosts and heat-tints in game
+                if (dynamicSets.Contains(set) || gimbaled.Contains(id))
+                    material.Parent!.Name = "PartModelDynamic";     // frosts and heat-tints in game; swings with a gimbal
             }
         }
         if (!ok)

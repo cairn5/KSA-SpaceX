@@ -90,6 +90,8 @@ internal static class TowerActuators
             }
         }
 
+        // The catches: their reports to the ship's flight computer, the trees they keep awake, the warp they refuse.
+        using (Perf.Catch.Time()) CatchManager.AfterTowers(_awakeNext, now, dt, held);
         if (!SameTrees(Awake, _awakeNext))
             Volatile.Write(ref Awake, _awakeNext.Count == 0 ? [] : _awakeNext.ToArray());
         if (!SameHandles(_liveSnapshot, _live))
@@ -100,6 +102,8 @@ internal static class TowerActuators
     private static void StepTower(TowerHandle t, double dt, bool held, ReadOnlySpan<Astronomical> bodies)
     {
         TowerState s = t.State;
+        // A tracker drives its actuators afresh each tick; whatever it does not drive, the limiter holds.
+        Array.Clear(s.Motion.Driven);
         if (s.Owner == TowerOwner.Tracker && s.Tracker is { } tracker)
         {
             try
@@ -125,7 +129,7 @@ internal static class TowerActuators
     private static bool PoseOwed(TowerState s)
     {
         for (int i = 0; i < s.Spec.Actuators.Length; i++)
-            if (TowerLimiter.ShouldPose(s.Spec.Actuators[i], s.Applied[i], s.Motion.Current[i], s.Motion.Velocity[i]))
+            if (TowerLimiter.ShouldPose(s.Spec.Actuators[i], s.Applied[i], s.Motion.Current[i], s.Motion.Velocity[i], s.Motion.Driven[i]))
                 return true;
         return false;
     }
@@ -226,6 +230,7 @@ internal static class TowerActuators
         _lastSystem = Universe.CurrentSystem;
         HeldByWarp = false;
         TowerSeat.Reset();
+        CatchManager.ResetWorldState();
     }
 
     /// <summary>The unload: also forgets the system, so a later load starts clean.</summary>

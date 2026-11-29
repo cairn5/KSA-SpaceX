@@ -123,6 +123,8 @@ internal static class TowerPatches
     // Universe.ApplyVehicleSolvers: the tower tick. Never throws into the frame.
     private static void FramePostfix()
     {
+        Perf.Poll();
+        using var perf = Perf.Tick.Time();
         try
         {
             TowerActuators.Tick();
@@ -193,6 +195,7 @@ internal static class TowerWakePatch
     {
         if (__result)
             return;
+        using var perf = Perf.Wake.Time();
         PartTree[] awake = Volatile.Read(ref TowerActuators.Awake);
         for (int i = 0; i < awake.Length; i++)
         {
@@ -220,6 +223,7 @@ internal static class TowerAeroPatch
 {
     internal static void Postfix(PartTree tree, ref AeroMeshSource __result)
     {
+        using var perf = Perf.Gather.Time();
         try
         {
             if (tree == null || !TowerRegistry.HoldsSitePart(tree))

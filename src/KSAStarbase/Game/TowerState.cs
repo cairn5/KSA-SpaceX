@@ -77,6 +77,13 @@ internal sealed class TowerState
 
     public int PoseCount;
 
+    /// <summary>A catch holds a ship on this tower (<see cref="LaunchTowers.SetCaught"/>): the arms may not open and the carriage may not move.</summary>
+    public bool Caught;
+
+    /// <summary>While <see cref="Caught"/>: the actuators that may not open, and those that may not move.</summary>
+    public int[] CaughtArms = [];
+    public int[] CaughtFrozen = [];
+
     private TowerState(TowerSpec spec, Part part, Part[] subparts, Part[] riders, TowerVec3[] pivots, string refused)
     {
         Spec = spec;

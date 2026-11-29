@@ -38,7 +38,7 @@ internal static class DeclarationChecks
             && c.Min == -85 && c.Max == 9 && c.Rate == 2 && c.Accel == 2 && c.ContactRate == 1.2 && c.Display(0.0) == 120.0 && c.Unit == "m"
             && c.SubpartId == "KSAStarbase_Subpart_Carriage" && c.Label == "CARRIAGE");
         Check("the port arm hinges about +X through its pivot", p.Kind == ActuatorKind.Hinge && Near(p.Axis, new TowerVec3(1, 0, 0))
-            && p.Pivot is { } pp && Near(pp, new TowerVec3(120, 10.5, 0.35)) && p.Min == -62 && p.Max == 0 && p.Display(0.0) == 60.0 && p.ContactRate == 3);
+            && p.Pivot is { } pp && Near(pp, new TowerVec3(120, 10.5, 0.35)) && p.Min == -68 && p.Max == 0 && p.Display(0.0) == 60.0 && p.ContactRate == 3);
         Check("the starboard arm hinges about -X through its pivot", s.Kind == ActuatorKind.Hinge && Near(s.Axis, new TowerVec3(-1, 0, 0))
             && s.Pivot is { } sp && Near(sp, new TowerVec3(120, 10.5, -0.35)) && s.Label == "STARBOARD ARM" && s.Unit == "deg");
         Check("the QD arm runs 0 to 80 deg and shows -80 at rest", q.Min == 0 && q.Max == 80 && q.Display(0.0) == -80.0 && q.ContactRate == 2

@@ -60,12 +60,21 @@ internal static partial class TowerRegistry
     {
         var notes = new List<string>();
         var sites = new List<SiteSpec>();
-        List<TowerSpec> towers = TowerDeclarationFile.ReadFolders(folders, sites, notes, out int files);
+        var folderList = folders.ToList();
+        List<TowerSpec> towers = TowerDeclarationFile.ReadFolders(folderList, sites, notes, out int files);
         Set(towers, sites);
+        var arms = new List<CatchArmsSpec>();
+        var points = new List<CatchPointSpec>();
+        CatchDeclarationFile.ReadFolders(folderList, arms, points, notes);
+        CatchRegistry.Set(arms, points, All, notes);
         return new TowerLoadReport(All, Sites, files, notes);
     }
 
-    internal static void Reset() => Set([], []);
+    internal static void Reset()
+    {
+        Set([], []);
+        CatchRegistry.Reset();
+    }
 
     private static void Set(IReadOnlyList<TowerSpec> towers, IReadOnlyList<SiteSpec> sites)
     {

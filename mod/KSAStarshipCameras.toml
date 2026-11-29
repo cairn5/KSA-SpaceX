@@ -1,0 +1,83 @@
+# KSAStarshipCameras.toml: GoPro-style part cameras for KSAStarbase.dll (src/KSAStarbase/Cameras).
+# Hand-written. Open them in game from the KSAStarship menu > Cameras: each opens in one of the game's
+# picture-in-picture windows (four in all, shared with docking cameras and View > Add Camera).
+#
+# One [[camera]] per mount:
+#   part        full part template id the camera is on (required)
+#   name        the name in the window and on the camera window's title (required, unique per part)
+#   subpart     optional: a subpart of that part to ride, so the camera moves with it (a flap, the carriage)
+#   posX/Y/Z    the camera's place, metres, in the frame of the subpart (or of the part when there is none)
+#   fwdX/Y/Z    the look direction in that frame...
+#   aimX/Y/Z    ...or a point to keep looking at, in the frame of aimSubpart (or of the part when that is empty),
+#               followed every frame
+#   upX/Y/Z     the picture's up in the pose frame, squared to the look (default +X)
+#   fov         vertical field of view, degrees, 15 to 120 (default 70); the camera window's slider changes it live
+#   width/height  the window's first size in pixels (default 640 x 360)
+#
+# Frames: a full part's frame is KSA's, +X along the part's axis (up for the ship and the tower). A Starship
+# part's subparts are in that frame too. A Starbase subpart's frame is its mesh's (glTF: +X out toward the
+# booster, +Y up, +Z toward tower -Z), because the tower's subparts carry a turn in KSAStarbaseAssets.xml.
+# Keep a camera 0.2 m or more off any surface: the near plane is 0.1 m.
+format = 1
+
+# Under the front of the tower roof, the overhang toward the booster (roof tip Y 13.3, underside about
+# 137.5 m), looking down at the chopsticks. It aims at the booster axis between the arms, on the carriage,
+# so it follows the carriage up and down the tower.
+[[camera]]
+part = "KSAStarbase_Prefab_TowerA"
+name = "Tower top: chopsticks"
+posX = 136.8
+posY = 13.0
+posZ = 0.0
+aimSubpart = "KSAStarbase_Subpart_Carriage"
+aimX = 23.4        # carriage mesh frame: 23.4 m out from the carriage origin (tower Y 8.63) is the booster axis (Y 32)
+aimY = -6.0        # 6 m below the arms' pivot height
+aimZ = 0.0
+upX = 1.0          # tower up at the top of the picture
+upY = 0.0
+upZ = 0.0
+fov = 60
+width = 640
+height = 360
+
+# Inside the Starship aft skirt, on the belly side (+Z, the heat shield; the lee is -Z), 45 deg round from
+# the belly towards port (-Y), high up: 0.45 m below the engine mount plane (X -11.85), inside the skirt's
+# rings (X -12.79 and -14.42, in to r 3.88; the wall is r 4.49). It looks aft and about 37 deg in, at a
+# point past the sea-level engines' nozzles, so their gimbal shows; the port-belly RVac (60 deg round,
+# r 3.1, 0.6 m from the camera at this depth) fills one side. Lee side up.
+[[camera]]
+part = "KSAStarship_Prefab_BodyA"
+name = "Inside skirt: sea-level engines"
+posX = -12.3
+posY = -2.616      # r 3.7 at 45 deg: (-3.7 sin 45, 3.7 cos 45)
+posZ = 2.616
+fwdX = -4.2        # towards (X -16.5, Y -0.4, Z 0.4), past the SL nozzle exits at X -14.95
+fwdY = 2.216
+fwdZ = -2.216
+upX = 0.0
+upY = 0.0
+upZ = -1.0
+fov = 90
+width = 640
+height = 360
+
+# On the port forward flap's lee face, rides the flap as KSAero folds it. Flap frame: the hinge is +Z
+# (pointing aft on the ship), the blade runs from the hinge out toward (-2.8, 1.7, z), and its lee face
+# normal is (0.52, 0.85, 0). The camera sits 1.2 m out along the blade, 0.35 m off the face, and looks aft
+# down the body with the flap's lee face up in the picture.
+[[camera]]
+part = "KSAStarship_Prefab_FlapForwardPortA"
+name = "Forward flap: down the body"
+subpart = "KSAStarship_Subpart_FlapForwardPort"
+posX = -0.865
+posY = 0.983
+posZ = 2.5
+fwdX = 0.26
+fwdY = -0.16
+fwdZ = 1.0
+upX = 0.52
+upY = 0.85
+upZ = 0.0
+fov = 90
+width = 640
+height = 360

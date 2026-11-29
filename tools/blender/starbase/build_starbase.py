@@ -181,6 +181,13 @@ def _declare(sb, ctx):
         "name": "OLM-A",
         "boosterAxis": [0.0, 0.0, 0.0],          # world: the mount's axis at grade
         "pad": "Starbase OLM A",
+        # Where AFC lands a ship the catch waves off (Bundle writes it to AfcLandingSites.toml, and names it as
+        # the catch's divertSite in AfcCatchPoints.toml): on the base slab east of the mount, out along the
+        # open end of the chopsticks (the tower is to the west, the arms reach about 14 m east of the axis when
+        # closed). The mount's deluge plate and feed lines reach 13 m east, so 38 m east leaves 20 m beside a
+        # 9 m ship, and 12.5 m to the slab's east edge (55 m). World metres from the mount axis (x east, y north).
+        "divertPad": {"id": "KSAStarship.Starbase.OLMA.Apron", "name": "Starbase OLM A apron",
+                      "group": "Starbase", "at": [38.0, 0.0], "usableRadius": 15.0},
     })
     ctx["tower_root"]["ksa_tower"] = json.dumps({
         "name": "OLIT-1",
@@ -189,6 +196,13 @@ def _declare(sb, ctx):
         "padClearM": 150.0,
         "presets": [{"name": n, "values": v} for n, v in PRESETS],
         "interlocks": interlocks,
+        # The ship catch (KSAStarbase.dll's [[catchArms]], Bundle StarbaseActuators.cs): the two arm hinges, and
+        # the catch settings the user chose. Bundle measures the arm geometry (rail face, catch pad, the arm's
+        # inner-face extent) from the bundled colliders; the drive and the clamp keep the DLL's defaults.
+        "catchArms": {"port": "PORT", "starboard": "STBD",
+                      "standoffM": 10.5,          # ARMED pre-closes the pads to 10.5 m from the ship axis
+                      "catchRate": 12.0,          # deg/s, catch arm speed (manual moves keep the actuator rate)
+                      "clampN": 100000.0},        # N per arm, held on contact
     })
 
 

@@ -14,8 +14,11 @@ for the pipe members, the Pad 1 aerial crop_pad1.png for the plan):
     two fan struts and one cross strut (a big X) between them. Each arm has a heavy dark hinge column beside its
     axis with three knuckles; the two arms' knuckles interleave (port above each lug level, starboard below)
     between the carriage's knuckle plates. Two stabilizer posts hang under the inner bottom chord near the
-    booster station; the catch (landing) rail runs along the inner top edge on dark dampers, with the paired
-    catch-point sleds on it; a narrow walkway (handrails) runs along the outer top chord and the outer root
+    booster station; the catch (landing) rail runs along the inner top edge on dark dampers, flat, with nothing
+    standing on it (no catch-point sleds: the pins land on the bare rail); one catch pad per arm on the inner
+    face, 4 m below the rail top at the vehicle station, is the only arm surface that meets a hull (the
+    bumpers sit just behind the rail face, the stabilizer pads 0.15 m behind it); a narrow walkway (handrails) runs along
+    the outer top chord and the outer root
     leg, the rest of the top is open lattice (as from above in the aerial). One white slewing ram per arm runs
     from a trunnion post on the carriage's hinge head (on the hinge axis) to a crosshead on the root.
     The rams cannot really push from the carriage off the axis: a carriage-fixed cylinder would have to pivot
@@ -32,8 +35,9 @@ for the pipe members, the Pad 1 aerial crop_pad1.png for the plan):
 Travel limits are NOT SPEC's (for the SPEC owner; checked with work/chopsticks/clash.py against all components):
   - datum 35..129, not 30..135: below ~34 the parked arms' stabilizers and catch beams reach the mount ring and
     the BQD hood; above ~129.8 the top platform's handrails reach the crown overhang (137.5 m).
-  - arm yaw -2..+60, not -12..+60: the stabilizer pads reach the booster from -2.5 deg, and both arms at -12
-    cross near the tips.
+  - arm yaw -8..+60, not -12..+60: the ship catch closes the pads to 4.55 m from the vehicle axis (about
+    -3.4 deg) and needs reach either side of that for a lateral miss (about +/-1.7 m at -8); at -8 the inner
+    rail ends are still 1.95 m apart, and both arms at -12 cross near the tips.
   - interlock with the QD arm (qd_arm.py): the starboard arm sweeps the QD arm (QD_NOTE below).
 
 The arm datum (top of the catch rail) is SPEC carriage_rest_z at the modelled pose. All geometry is built in
@@ -67,8 +71,17 @@ TRUSS_END = 2.0          # top chords + rail run this far past the last truss ve
 N_PANELS = 6             # catch beam panels (photo: ~4 m bays)
 STAB_X = (-4.17, -0.25)  # stabilizer posts (world x at yaw 0, truss nodes either side of the booster station)
 STAB_DROP = 5.0          # stabilizer posts hang this far below the bottom chord (photo ~4-5 m)
-SLED_X = (-1.6, 1.6)     # paired catch-point sleds either side of the pin station (booster axis x = 0)
 BUMPER_X = (-2.2, 1.7)   # compressible bumpers on the inner face, around the pin station
+RECESS = 0.02            # the bumpers' and the stabilizer pads' inner faces stand this far BEHIND the rail face,
+                         #   so the catch pad is the first arm surface on a hull (the KSAStarbase catch design)
+STAB_RECESS = 0.15       # the stabilizer pads (4.5-5 m under the catch beam) further back still: a hull leaning
+                         #   a degree toward an arm comes ~0.08 m nearer there than at the beam's foot, and with
+                         #   them off the rail-face line the catch's arm face ends at the beam (armBottomM -7.5)
+PAD_R = 0.5              # catch pad: a sphere (collider, and the visual dome) per arm on the inner face at the
+PAD_PROUD = 0.08         #   vehicle station (hinge_to_booster out from the hinge), PAD_DZ below the rail top;
+PAD_DZ = -4.0            #   its innermost point PAD_PROUD in front of the rail face, so it stays the first
+                         #   surface on a 4.5 m hull for an along-arm miss up to ~0.9 m
+                         #   (sqrt(e^2 + 5.05^2) - 5.05 <= 0.08); 4 m below the datum is plain hull
 
 # Carriage (tower-local offsets from the tower centre, along a face normal)
 SKATE_N = (6.37, 6.60)   # skate cheeks either side of the rail heads (tower.py: head a+0.25..a+0.45; the
@@ -94,10 +107,12 @@ HCOL_W = 1.40            #   mass at the carriage end of each arm), centred HCOL
                          #   (<= 0.47 m from the axis inside the arm's swept sector)
 MEMBER_START = HCOL_D    # root members start at the hinge column's centre line
 X_NOSE = -22.17          # carriage nose (chamfered corner) front face, world x: knuckles reach -22.10
-ARM_YAW_MIN = -2.0       # local closing limit, NOT SPEC arm_yaw_min (-12): the stabilizer pads touch the
-                         #   9 m booster from -2.5 deg (datum 80), and both arms at -12 cross at the tips. At
-                         #   -2 the rail (inner edge 5.9 -> 5.15 at the booster axis) is 0.55 m under the catch
-                         #   pins (y 4.5..5.7); SPEC.md item 17 estimates ~3 deg.
+ARM_YAW_MIN = -8.0       # local closing limit, NOT SPEC arm_yaw_min (-12): both arms at -12 cross at the tips
+                         #   (at -8 the inner rail ends are 1.95 m apart). The ship catch's floor (pads 4.55 m
+                         #   from the axis) is about -3.4 deg; -8 leaves about +/-1.7 m of lateral reach. At
+                         #   -2 the rail (inner edge 5.9 -> 5.15 at the booster axis) is 0.55 m under the
+                         #   booster's catch pins (y 4.5..5.7); SPEC.md item 17 estimates ~3 deg. Stopping at
+                         #   the hull when a vehicle is there is the catch controller's job (KSAStarbase.dll).
 QD_NOTE = ("interlock (qd_arm.py, work/band.py sweep): with the QD arm out the carriage and arms can't pass it, so "
            "the carriage parks above it (datum >= ~110) or below it (<= ~85); retracted to -75 deg or more, nothing hits")
 CAR_MIN_DATUM = 35.0     # local travel limits, NOT SPEC carriage_min_z/max_z (30/135): below ~34 the parked
@@ -366,22 +381,35 @@ def _build_arm(sb, S, Z, side, name, mesh_id, coll, root, carriage):
     mb.box(p(xtip - 0.25, 0.5 * (yic + yoc), zt + 0.1), (0.5, bw, 1.2), mat="steel_dark")   # end plate (ends
                                                                                              # at the tip)
 
-    # ---- catch rail on dampers (inner top edge); paired sleds at the pin station -------------------------
+    # ---- catch rail on dampers (inner top edge): flat, nothing on it (the pins land on the bare rail) -----
     ry = y_in + RAIL_W / 2.0
     rail_x0 = xb0 - 0.5
     mb.box(p(0.5 * (rail_x0 + xtip), ry, Z - RAIL_H / 2), (xtip - rail_x0, RAIL_W, RAIL_H), mat="steel_dark")
     mb.box(p(0.5 * (rail_x0 + xtip), ry, Z - 0.03), (xtip - rail_x0, RAIL_W * 0.8, 0.08), mat="black")  # wear strip
     for x in _frange(rail_x0 + 0.6, xtip - 0.6, 4.5):                                # damper cylinders (dark:
         T(p(x, ry, zt + CHORD_R - 0.05), p(x, ry, Z - RAIL_H), 0.2, "black")           #   no colour on the arms)
-    for xsl in SLED_X:
-        mb.box(p(xsl, ry, Z + 0.35), (1.6, RAIL_W + 0.2, 0.7), mat="steel_dark")
-        mb.box(p(xsl, ry, Z + 0.75), (1.2, RAIL_W - 0.1, 0.1), mat="black")
 
-    # ---- bumpers on the inner face around the station ---------------------------------------------------
+    # ---- bumpers on the inner face around the station, just behind the rail face (RECESS) ---------------
     zm = 0.5 * (zt + zb)
-    T(p(xs[1], y_in + 0.1, zm), p(xs[4], y_in + 0.1, zm), 0.2)
+    y_rec = y_in + RECESS                          # the recessed inner-face plane
+    T(p(xs[1], y_rec + 0.2, zm), p(xs[4], y_rec + 0.2, zm), 0.2)
     for xbmp in BUMPER_X:
-        mb.box(p(xbmp, y_in - 0.05, zm + 0.4), (1.3, 0.3, 3.4), mat="black")
+        mb.box(p(xbmp, y_rec + 0.15, zm + 0.4), (1.3, 0.3, 3.4), mat="black")
+
+    # ---- catch pad at the vehicle station: a rubber dome PAD_PROUD in front of the rail face, in a housing
+    # flush with the recessed bumpers; the dome is the collider's sphere (r PAD_R) cut by the housing face --
+    pad_x = hx + S["hinge_to_booster"]
+    pad_y = y_in - PAD_PROUD + PAD_R               # sphere centre (port coordinates), behind the rail face
+    pad_z = Z + PAD_DZ
+    mb.box(p(pad_x, y_rec + 0.25, pad_z), (1.1, 0.5, 1.1), mat="steel_dark")             # housing
+    d0 = pad_y - y_rec                             # sphere centre -> housing face
+    rings = []
+    for k in range(6):                             # dome: rings from the housing face to near the apex
+        d = d0 + (PAD_R - d0) * (k / 5.0) * 0.97
+        rr = math.sqrt(max(PAD_R * PAD_R - d * d, 1e-6))
+        rings.append([p(pad_x + rr * math.cos(2 * math.pi * i / 16), pad_y - d,
+                        pad_z + rr * math.sin(2 * math.pi * i / 16)) for i in range(16)])
+    mb.loft(rings if side > 0 else [list(reversed(r)) for r in rings], mat="black")
 
     # ---- stabilizers hanging below the inner bottom chord ------------------------------------------------
     for xst in STAB_X:
@@ -389,7 +417,8 @@ def _build_arm(sb, S, Z, side, name, mesh_id, coll, root, carriage):
         T(p(xst, yic, zb), p(xst, yic, zf), WEB_R)
         T(p(xst, yic, zf + 0.3), p(xst - 3.9, yic, zb), DIAG_R)                       # brace up toward the tower
         T(p(xst, yic, zf + 0.6), p(xst, yoc, zb), XBR_R)                              # brace to the outer chord
-        mb.box(p(xst, y_in - 0.2, zf + 0.2), (0.9, 0.7, 1.3), mat="black")            # contact pad
+        y_stab = y_in + STAB_RECESS                                                   # contact pad, recessed
+        mb.box(p(xst, 0.5 * (y_stab + y_rec + 0.7), zf + 0.2), (0.9, y_rec + 0.7 - y_stab, 1.3), mat="black")
 
     # ---- walkway + handrails along the outer top chord: a narrow strip, so the beam stays an open lattice
     # from above (Pad 1 aerial, crop_pad1.png: ground shows through the catch beams and the root) -------------
@@ -490,14 +519,16 @@ def _build_arm(sb, S, Z, side, name, mesh_id, coll, root, carriage):
                 (xtip - xb0, bw, zbox1 - zbox0))
     sb.collider("Box", f"{tag}CatchRail", arm, p(0.5 * (rail_x0 + xtip), ry, Z - RAIL_H / 2),
                 (xtip - rail_x0, RAIL_W, RAIL_H))
-    for i, xsl in enumerate(SLED_X):
-        sb.collider("Box", f"{tag}Sled{i}", arm, p(xsl, ry, Z + 0.4), (1.6, RAIL_W + 0.2, 0.8))
     for B, k in ((Bi, "Inner"), (Bo, "Outer")):
         sb.beam_collider(f"{tag}RootTop{k}", arm, U(B, 0.0), U(B, 1.0), 2 * ROOT_TOP_R, 2 * ROOT_TOP_R + 0.6)
         sb.beam_collider(f"{tag}RootKnee{k}", arm, L(B, 0.0), L(B, 1.0), 2 * KNEE_R, 2 * KNEE_R)
+    # stabilizers and bumpers: inner faces behind the rail face (RECESS, STAB_RECESS), so only the catch pad meets a hull
+    y_stab = y_in + STAB_RECESS
     sb.collider("Box", f"{tag}Stabilizers", arm,
-                p(0.5 * (STAB_X[0] + STAB_X[1]) - 1.0, y_in + 0.25, zb - STAB_DROP / 2),
-                (STAB_X[1] - STAB_X[0] + 3.0, 1.6, STAB_DROP))
-    sb.collider("Box", f"{tag}Bumpers", arm, p(0.5 * (BUMPER_X[0] + BUMPER_X[1]), y_in - 0.05, zm + 0.4),
+                p(0.5 * (STAB_X[0] + STAB_X[1]) - 1.0, 0.5 * (y_stab + y_rec + 1.6), zb - STAB_DROP / 2),
+                (STAB_X[1] - STAB_X[0] + 3.0, y_rec + 1.6 - y_stab, STAB_DROP))
+    sb.collider("Box", f"{tag}Bumpers", arm, p(0.5 * (BUMPER_X[0] + BUMPER_X[1]), y_rec + 0.15, zm + 0.4),
                 (BUMPER_X[1] - BUMPER_X[0] + 1.3, 0.3, 3.4))
+    # catch pad: a sphere, so a cylindrical hull gets one contact from it
+    sb.collider("Sphere", f"{tag}CatchPad", arm, p(pad_x, pad_y, pad_z), (2 * PAD_R, 2 * PAD_R, 2 * PAD_R))
     return arm

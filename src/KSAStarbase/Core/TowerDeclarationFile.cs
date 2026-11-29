@@ -151,6 +151,13 @@ internal static class TowerDeclarationFile
                     "[[preset]]" => PresetTable,
                     _ => null,
                 };
+                if (table == null && CatchDeclarationFile.IsCatchHeader(header))
+                {
+                    // The catch tables, which CatchDeclarationFile reads.
+                    entry = null;
+                    skipping = true;
+                    continue;
+                }
                 if (table == null)
                 {
                     entry = null;

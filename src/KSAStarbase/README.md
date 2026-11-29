@@ -82,23 +82,58 @@ The same DLL draws a propellant vent plume from an imaginary vent on the aft lee
 and `Core/Vent*.cs` (pure, checked offline). It loads ahead of the tower code, under its own Harmony id
 `ksastarbase.vent`, so it works with no tower declared, and a failure in one leaves the other alone.
 
-- **Template.** `mod/KSAStarshipVents.xml` (hand-written; Bundle neither writes nor deletes it) holds the
-  `KSAStarship_VentPlume` emitter: Volumetric spheres, Endless, a Fountain cone. It must be in `mod.toml`'s assets.
-  The XML fixes the renderer, updaters, mesh and spawn logic. Its live values are the shipped look: read at load,
-  they are where the window starts when there is no settings file, and what its Defaults button goes back to. The
-  window then overrides them on the emitter every frame. A check holds the block to exactly what "Copy XML" writes.
-- **Per frame.** A postfix on `Vehicle.SpawnParticles` gives each vent one emitter from the game's shared pool,
-  attached to the body part like the stock thruster sparks, and writes the settings into it. A vent not seen for
-  three frames is stopped; stopping lets the plume trail out. If the hook ever stops firing, the GUI callback runs
-  the same update and the window says so.
+- **Templates.** `mod/KSAStarshipVents.xml` (hand-written; Bundle neither writes nor deletes it) holds two
+  emitters, `KSAStarship_VentPlume` (the wisp strands) and `KSAStarship_VentCore` (the core jet): Volumetric
+  spheres, Endless, a Fountain cone. It must be in `mod.toml`'s assets. The XML fixes the renderer, updaters, mesh
+  and spawn logic. Its live values are the shipped look: read at load, they are where the window starts when there
+  is no settings file, and what its Defaults button goes back to. The window then overrides them on the emitters
+  every frame. A check holds both blocks to exactly what "Copy XML" writes. Without the core block (an old file) the
+  core spawns from the strands' template.
+- **Layers.** A volumetric particle is a lumpy sphere at any size (its noise is measured in its own radius), so a
+  continuous, wispy plume only comes from many faint particles overlapping. Each vent is therefore a short-lived,
+  dense core jet plus up to four longer-lived, faint strands, each strand on its own emitter. The DLL wraps the
+  stock Fountain spawn so each frame's particles are spread back through the frame step (no clumps v/fps apart),
+  their sizes skew small and they get a small sideways kick; and every frame it swings each layer's axis and speed
+  on its own slow noise, so the strands bend into ribbons and part.
+- **The renderer's caps.** The volumetric renderer keeps at most 63 particles per screen tile (8x8 pixels of its
+  quarter-resolution target, so 32x32 screen pixels; each particle's rectangle is widened by its sun shadow) and
+  marches at most 16 spheres per ray. Past them it drops the least important particles, by alpha x density x R^3,
+  so a big sphere outranks a small one even after the erosion has hidden it (from about 0.61 of its life): the
+  small core particles go first, in 32-pixel blocks that flicker as the plume moves. So "many more, much smaller"
+  stops working at a few hundred particles a vent; more flow or more strands past that makes the look worse. The
+  defaults are faint, mid-sized particles that barely grow after they fade (grow end close to the peak), about 330
+  a vent, and spawn balls narrower than the particles. The window's **Renderer** line estimates the busiest tile,
+  the share of the visible particles past the cap (and of the core's) and the spheres per ray, side-on at the camera
+  distance (`Core/VentScreen.cs`), and warns over 5 %.
+- **Distance LOD.** Particle Quality and the camera distance trade rate for size: rate / q, size x sqrt q; past the
+  LOD distance (both layers, 25 m by default) size x sqrt(d/ref), and more where the typical particle would be under
+  one quarter-resolution pixel (it would sparkle between the rays), at most x6, with the rate / size^2 (at least
+  x0.1), so the coverage stays even and the particles per tile fall once the plume is a few tiles across.
+- **Per frame.** A postfix on `Vehicle.SpawnParticles` gives each vent its emitters from the game's shared pool (at
+  most 24 vent emitters in all, out of 128), attached to the body part like the stock thruster sparks, and writes
+  the settings into them. Other craft in the every-Starship mode get the core and one strand. A layer past the cap,
+  or refused by a full pool, is left out (and retried) while the rest of the vent runs; the window counts both. An
+  emitter not seen for three frames is stopped; stopping lets the plume trail out. If the hook ever stops firing,
+  the GUI callback runs the same update and the window says so.
 - **Which craft.** The controlled craft by default; or every Starship within 20 km of the camera, at most 8 vents.
-- **On and off.** Enabled starts off every session and is never saved. Stop lets the puffs live out, Kill clears them.
+- **On and off.** Enabled starts off every session and is never saved. Stop lets the puffs live out, Kill clears them,
+  including layers already stopped and still trailing out (a preset that dropped a strand, the mirror switched off).
+  The status line's particle count is an estimate (rate x mean life): the game's own count is a high-water mark of
+  ring slots used, shown as such.
 - **Placement.** Station along the body, azimuth from the back centreline, standoff, aft cant; a mirror pair (the
   "Chill vents" button sets the real ship's pair at 35 deg); auto lee follows the side away from the air flow.
+- **Presets.** Wispy boil-off (the default: a core and two strands, about 330 particles on 3 emitters per vent),
+  Belly-flop (short lives, high rates, drag 3, so the vapour peels into the wake; it fits the renderer in flight,
+  where the wind strings it out, and overflows it in still air on the pad), Pad cloud (three slow, heavy strands),
+  Vacuum (one fast wide strand, no core), Classic puffs (the first release's single emitter, to compare) and
+  Defaults (the templates' look). Presets keep the placement and the LOD distance.
 - **Settings.** Every other value is saved to `ksastarship-vent.toml` in the loaded mod folder, a second after the
-  last change, and while that file exists it wins over the template. A redeploy that replaces the folder loses it.
-  To keep a look, paste "Copy XML" over the block in `mod/KSAStarshipVents.xml`: it becomes the shipped look, which
-  the window starts from with no settings file. Delete the settings file (or press Defaults) to see it.
+  last change, and while that file exists it wins over the templates. A redeploy that replaces the folder loses it.
+  The file is format 2; a format 1 file (the single emitter of puffs) keeps its placement and modes but not its
+  look, so the wispy default shows. To keep a look, paste the whole "Copy XML" over both blocks in
+  `mod/KSAStarshipVents.xml`: it becomes the shipped look, which the window starts from with no settings file.
+  Delete the settings file (or press Defaults) to see it. The strand count and turbulence are in no template; Copy
+  XML notes them in a comment.
 
 The menu also has **Starbase tower**, the same toggle as Alt+T, while a tower is declared.
 
@@ -146,8 +181,12 @@ the DLL. What they cover:
 - The live file, with checks that hold whatever its numbers are.
 - The limiter, with long random runs.
 - The save text and the registry's folder read.
-- The vent plume: the settings and their clamps, the settings file, the copy forms, `mod/KSAStarshipVents.xml`
-  against what Copy XML writes for its own look, the template look read back, the placement maths, the auto-lee azimuth and smoothing, the stale rule and the
-  every-Starship selection.
+- The vent plume: the settings and their clamps, the settings file (and a format 1 file), the copy forms,
+  `mod/KSAStarshipVents.xml` against what Copy XML writes for its own look, the template look read back, the
+  presets and their per-emitter caps, the placement maths, the auto-lee azimuth and smoothing, the stale rule, the
+  every-Starship selection, the layer plan and emitter budget, the quality and distance LOD with its pixel floor,
+  the meander, the spawn stagger, size skew and sideways kick, the overlap (spawn ball included) and optical-depth
+  read-outs, and the renderer estimate (the defaults and the pad cloud fit the 63-per-tile cap on the pad, the
+  belly-flop in flight; the first wispy build's look did not).
 
 The run prints `PASS n checks`, or one line per failure and exit code 1.
