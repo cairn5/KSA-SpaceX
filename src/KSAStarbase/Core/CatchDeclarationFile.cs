@@ -16,10 +16,14 @@ namespace KSAStarbase;
 /// datumUpM = 0       railFaceM = 5.55
 /// padAlongM = 21.5   padUpM = -4.0   padOffsetM = 5.97   padRadiusM = 0.5
 /// armTopM = 0        armBottomM = -7.5
-/// standoffM = 10.5   gapM = 0.05     blendM = 2.0
+/// standoffM = 12     gapM = 0.05     blendM = 2.0   closeSlope = 0.25
 /// inertia = 7.5e7    torque = 3.18e7 damping = 2e6   catchRate = 12   actuatorLagS = 0.05
 /// clampN = 100000    clampMaxN = 300000   clampGain = 0.8   clampFilterS = 0.25
 /// clampMaxDeltaM = 0.00025   clampMaxDeltaRate = 0.00005   contactHz = 30   clampRampS = 2
+/// stripPort = "STRIP-PORT"   stripStbd = "STRIP-STBD"   # optional: the strips' translate actuators, for the eye
+/// stripStrokeM = 0.40   stripSupport = 0.95   stripDampingRatio = 1.0   # 0 stroke: no strips
+/// stripRampM = 0.05     stripFriction = 0.95  stripFadeS = 1.0
+/// snugGapM = 0.02   padSpringRangeM = 0.07   padSpringK = 300000   padSpringC = 150000   padSpringCapN = 15000   # 0 cap: no pad spring
 ///
 /// [[catchPoint]]
 /// part = "KSAStarship_Prefab_NoseA"    # the ship part that carries the pins
@@ -48,9 +52,10 @@ internal static class CatchDeclarationFile
     private static readonly HashSet<string> ArmsKeys = new(StringComparer.Ordinal)
     {
         "part", "port", "starboard", "datumUpM", "railFaceM", "padAlongM", "padUpM", "padOffsetM", "padRadiusM",
-        "armTopM", "armBottomM", "standoffM", "gapM", "blendM", "inertia", "torque", "damping", "catchRate",
+        "armTopM", "armBottomM", "standoffM", "gapM", "blendM", "closeSlope", "inertia", "torque", "damping", "catchRate",
         "actuatorLagS", "clampN", "clampMaxN", "clampGain", "clampFilterS", "clampMaxDeltaM", "clampMaxDeltaRate",
-        "contactHz", "clampRampS",
+        "contactHz", "clampRampS", "stripPort", "stripStbd", "stripStrokeM", "stripSupport", "stripDampingRatio", "stripRampM",
+        "stripFriction", "stripFadeS", "snugGapM", "padSpringRangeM", "padSpringK", "padSpringC", "padSpringCapN",
     };
 
     private static readonly HashSet<string> PointKeys = new(StringComparer.Ordinal)
@@ -172,9 +177,10 @@ internal static class CatchDeclarationFile
         double bottom = Num(e, "armBottomM", -7.5, problems);
         if (double.IsFinite(top) && double.IsFinite(bottom) && bottom >= top)
             problems.Add("an armBottomM that is not below its armTopM");
-        double standoff = Num(e, "standoffM", 10.5, problems, positive: true);
+        double standoff = Num(e, "standoffM", CatchArmsSpec.DefaultStandoffM, problems, positive: true);
         double gap = Num(e, "gapM", 0.05, problems, positive: true);
         double blend = Num(e, "blendM", 2.0, problems, positive: true);
+        double slope = Num(e, "closeSlope", CatchArmsSpec.DefaultCloseSlope, problems, positive: true);
         ArmDriveSpec d = ArmDriveSpec.Default;
         var drive = new ArmDriveSpec(
             Num(e, "inertia", d.Inertia, problems, positive: true),
@@ -194,6 +200,35 @@ internal static class CatchDeclarationFile
             Num(e, "clampRampS", c.RampS, problems, positive: true));
         if (double.IsFinite(clamp.DefaultN) && double.IsFinite(clamp.MaxN) && clamp.DefaultN > clamp.MaxN)
             problems.Add("a clampN above its clampMaxN");
+        StripSpec sd = StripSpec.Default;
+        var strips = new StripSpec(
+            Num(e, "stripStrokeM", sd.StrokeM, problems, nonNegative: true),
+            Num(e, "stripSupport", sd.Support, problems, positive: true),
+            Num(e, "stripDampingRatio", sd.DampingRatio, problems, nonNegative: true),
+            Num(e, "stripRampM", sd.RampM, problems, positive: true),
+            Num(e, "stripFriction", sd.Friction, problems, nonNegative: true),
+            Num(e, "stripFadeS", sd.FadeS, problems, positive: true));
+        // Fully compressed, the spring may not carry more than the ship: the pins would never come down to the rails.
+        if (double.IsFinite(strips.Support) && strips.Support > 1.0)
+            problems.Add("a stripSupport above 1");
+        // The most AFC's drop rule allows: a ship stalled at the strip top falls under its 3 m/s safe drop.
+        if (double.IsFinite(strips.StrokeM) && strips.StrokeM > MaxStripStrokeM)
+            problems.Add($"a stripStrokeM above {MaxStripStrokeM.ToString("0.##", CultureInfo.InvariantCulture)} m");
+        string stripPort = Text(e, "stripPort"), stripStbd = Text(e, "stripStbd");
+        if (stripPort.Length > 0 && (stripPort == stripStbd || stripPort == port || stripPort == stbd))
+            problems.Add("a stripPort that is another actuator of the catch");
+        if (stripStbd.Length > 0 && (stripStbd == port || stripStbd == stbd))
+            problems.Add("a stripStbd that is another actuator of the catch");
+        PadSpringSpec pd = PadSpringSpec.Default;
+        var pads = new PadSpringSpec(
+            Num(e, "padSpringRangeM", pd.RangeM, problems, positive: true),
+            Num(e, "padSpringK", pd.Stiffness, problems, nonNegative: true),
+            Num(e, "padSpringC", pd.Damping, problems, nonNegative: true),
+            Num(e, "padSpringCapN", pd.CapN, problems, nonNegative: true),
+            Num(e, "snugGapM", pd.SnugGapM, problems, nonNegative: true));
+        // The snug only closes in from the floor's gap, never out past it.
+        if (double.IsFinite(pads.SnugGapM) && double.IsFinite(gap) && pads.SnugGapM > gap)
+            problems.Add("a snugGapM above its gapM");
         string label = part.Length > 0 ? $"the catch arms of '{part}'" : "catch arms";
         if (problems.Count > 0)
         {
@@ -202,8 +237,18 @@ internal static class CatchDeclarationFile
         }
         Unknown(e, where, label, ArmsKeys, notes);
         return new CatchArmsSpec(part, port, stbd, datumUp, railFace, padAlong, padUp, padOffset, padRadius, top, bottom,
-            standoff, gap, blend, drive, clamp, source);
+            standoff, gap, blend, drive, clamp, source)
+        {
+            CloseSlope = slope,
+            Strips = strips,
+            StripPort = stripPort,
+            StripStarboard = stripStbd,
+            Pads = pads,
+        };
     }
+
+    /// <summary>The longest strip stroke, m: a ship stalled with her pins at the strip top drops onto the rails at √(2 g S), under AFC's 3 m/s safe drop up to about 0.46 m.</summary>
+    internal const double MaxStripStrokeM = 0.45;
 
     private static CatchPointSpec? ReadPoint(Entry e, string where, string source, List<string> notes)
     {
@@ -343,9 +388,21 @@ internal static class CatchRegistry
                 : !IsHinge(tower, a.Starboard) ? $"'{a.Starboard}' is not a hinge actuator of it"
                 : "";
             if (why.Length > 0)
+            {
                 notes.Add($"{a.Source}: the catch arms of '{a.PartId}' are left out, because {why}.");
-            else
-                kept.Add(a);
+                continue;
+            }
+            // A strip actuator the tower does not have (a prefab built before the strips) costs only the look: the spring
+            // is a force on the ship, so the arms are kept and their strips run with nothing to show them.
+            foreach ((string strip, string arm) in new[] { (a.StripPort, a.Port), (a.StripStarboard, a.Starboard) })
+            {
+                if (strip.Length == 0 || !a.Strips.Enabled)
+                    continue;
+                string stripWhy = StripActuatorProblem(tower!, strip, arm);
+                if (stripWhy.Length > 0)
+                    notes.Add($"{a.Source}: the catch strip '{strip}' of '{a.PartId}' is not shown, because {stripWhy}; its spring still works.");
+            }
+            kept.Add(a);
         }
         Volatile.Write(ref _arms, kept.ToArray());
         Volatile.Write(ref _points, points.ToArray());
@@ -353,6 +410,24 @@ internal static class CatchRegistry
 
     private static bool IsHinge(TowerSpec tower, string name)
         => tower.IndexOf(name) is int i and >= 0 && tower.Actuators[i].Kind == ActuatorKind.Hinge;
+
+    /// <summary>Why <paramref name="strip"/> cannot show the strip of <paramref name="arm"/>: no such actuator, not a translate, or not riding that arm; empty when it can.</summary>
+    internal static string StripActuatorProblem(TowerSpec tower, string strip, string arm)
+    {
+        int i = tower.IndexOf(strip);
+        if (i < 0)
+            return "the tower has no actuator of that name";
+        ActuatorSpec s = tower.Actuators[i];
+        if (s.Kind != ActuatorKind.Translate)
+            return "it is not a translate actuator";
+        if (s.Parent < 0 || tower.Actuators[s.Parent].Name != arm)
+            return $"it does not ride '{arm}'";
+        return "";
+    }
+
+    /// <summary>Whether <paramref name="actuator"/> is a catch strip of the tower <paramref name="towerPartId"/> (named by its [[catchArms]]).</summary>
+    internal static bool IsStrip(string? towerPartId, string actuator)
+        => ArmsOf(towerPartId) is { } a && actuator.Length > 0 && (actuator == a.StripPort || actuator == a.StripStarboard);
 
     internal static void Reset()
     {

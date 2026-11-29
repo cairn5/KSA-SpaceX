@@ -4,7 +4,6 @@ internal enum CatchState
 {
     Standby,
     Armed,
-    Track,
     Close,
     Clamp,
     Hold,
@@ -18,6 +17,31 @@ internal enum CatchReport
     None = 0,
     Held = 1,
     WaveOff = 2,
+
+    /// <summary>
+    /// 3 (AdvancedFlightComputer.Api.ExternalContact.Cradled, sent only to an AFC whose KindsKnown is 3 or more): a pad
+    /// touched the hull and the catch took the hull's place as its new centre (<see cref="CatchCore.Touched"/>): hold
+    /// position across, keep descending, do not cut. Sent every frame from the touch to CONTACT, which is Held.
+    /// </summary>
+    Cradled = 3,
+}
+
+/// <summary>
+/// Which <see cref="CatchReport"/> kinds the flight computer reads: AdvancedFlightComputer.Api.ExternalContact.KindsKnown, an
+/// int constant read by reflection (Game/AfcBridge), and <see cref="Without"/> (Held and WaveOff) for an AFC that has none.
+/// Cradled goes only to one that reads it; an old AFC's contact book would drop kind 3 anyway. SchemaVersion stays 1.
+/// </summary>
+internal static class AfcContactKinds
+{
+    public const int Without = 2;
+
+    /// <summary>KindsKnown of <paramref name="contact"/> (the ExternalContact type), or <see cref="Without"/>.</summary>
+    public static int Of(Type contact)
+        => contact.GetField("KindsKnown", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static) is { IsLiteral: true } f
+            && f.GetRawConstantValue() is int k ? k : Without;
+
+    /// <summary>Whether <paramref name="kind"/> goes to a flight computer that reads <paramref name="known"/> kinds.</summary>
+    public static bool Sends(CatchReport kind, int known) => kind != CatchReport.None && (int)kind <= known;
 }
 
 /// <summary>What the catch saw this frame, worked out by <see cref="CatchCore"/> from the ship, the arms and the sensor.</summary>
@@ -28,10 +52,26 @@ internal struct CatchSignals
 
     /// <summary>The ship's hull is alongside the arms (anywhere from its base to its tip in their band), near them, but outside the capture box (judged on the catch point's own place, and near the arms on the axis at the datum too): in ARMED, held 0.3 s, it is waved off.</summary>
     public bool NearOutsideBox;
-    public bool FunnelActive;
+
+    /// <summary>The arms are closing on their own schedule (an arm due on the time to go, or a pad touched): the capture is under way.</summary>
+    public bool Closing;
+
+    /// <summary>The core's reach hold has held down to the strips (<see cref="CatchCore.ReachLost"/>): the ship is waved off, with the aborts off too.</summary>
+    public bool ReachLost;
+
+    /// <summary>A pad touched the hull this frame for the first time (<see cref="CatchCore.Touched"/>): CLOSE at once.</summary>
+    public bool Touch;
     public double Dz, DzRate;
+
+    /// <summary>The arms are on the hull (<see cref="OnHull"/>), or the catch point is at the floor's old height.</summary>
     public bool FloorReached;
+
+    /// <summary>Both scheduled gaps are at the floor's (<see cref="CatchCore.SchedDone"/>).</summary>
+    public bool OnHull;
     public bool ContactNow;
+
+    /// <summary>CONTACT's pins on the rails this frame are the stall's alone (CatchCore.StallContact), for the reason it gives.</summary>
+    public bool ContactStall;
     public bool SeatedNow;
     public bool Still;
     public bool HullStill;
@@ -57,10 +97,13 @@ internal struct CatchCommands
 }
 
 /// <summary>
-/// The catch's state machine (final.md 2.9), pure. STANDBY, ARMED (arms pre-closed to the standoff), TRACK (the
-/// funnel), CLOSE (the floor; CONTACT and SEATED inside it), CLAMP (approach, then the force loop), HOLD, RELEASE and
-/// ABORT. The aborts of TRACK and CLOSE apply before CONTACT only, each after it has held 0.3 s unless it is
-/// immediate (a missed catch, a long frame, a repeated unexpected contact). In ARMED, a hull alongside the arms outside
+/// The catch's state machine (final.md 2.9), pure. STANDBY, ARMED (the arms wait wide at the standoff, then each closes
+/// at its own rate on the time to go, <see cref="CatchCore"/>'s schedule: no separate TRACK state since 2026-11-29, the
+/// user: "the arms should just start wide and then come in at their own rate with the time to go"), CLOSE (the arms on
+/// the hull: a pad's first touch or both on their floor; CONTACT and SEATED inside it), CLAMP (approach, then the force
+/// loop), HOLD, RELEASE and ABORT. While the arms close (<see cref="Closing"/>) and in CLOSE before CONTACT the capture is
+/// under way (<see cref="Capturing"/>): the pre-contact aborts apply, each after it has held 0.3 s unless it is immediate
+/// (a missed catch, a long frame, a repeated unexpected contact). In ARMED before that, a hull alongside the arms outside
 /// the capture box aborts once that has held 0.3 s, and any unexpected contact aborts at once. An abort before CONTACT opens the arms fully and waves
 /// the ship off. CONTACT sets <see cref="NoOpen"/>: from
 /// then on nothing opens the arms; an abort becomes HOLD with an alarm and no clamp. NO-OPEN clears only on a
@@ -75,9 +118,6 @@ internal sealed class CatchMachine
     public const double SettleS = 1.0;
     public const double ClampSettleS = 1.0;
     public const double SlipS = 0.3;
-    public const double WaveOffRate = 0.5;
-    public const double WaveOffS = 0.5;
-    public const double WaveOffAbove = 3.0;
     public const double CloseBackAbove = 1.0;
     public const double BackOffS = 1.0;
     public const double WaveOffReportS = 3.0;
@@ -107,7 +147,7 @@ internal sealed class CatchMachine
 
     private readonly Dictionary<string, double> _held = new(StringComparer.Ordinal);
     private int _contactFrames;
-    private double _seatedFor, _stillFor, _settledFor, _lowFor, _climbFor;
+    private double _seatedFor, _stillFor, _settledFor, _lowFor;
     private int _unexpected;
 
     /// <summary>The report for the flight computer at the machine's last step.</summary>
@@ -122,7 +162,20 @@ internal sealed class CatchMachine
     public CatchReport ReportAt(double now)
         => NoOpen && State is CatchState.Close or CatchState.Clamp or CatchState.Hold or CatchState.Release ? CatchReport.Held
             : State == CatchState.Abort || now - _abortedAt < WaveOffReportS ? CatchReport.WaveOff
+            : CradledNow && State == CatchState.Close && !Contact ? CatchReport.Cradled
             : CatchReport.None;
+
+    /// <summary>The core's first-touch centre holds this frame (<see cref="CatchCore.Touched"/>, the snug on her): reported as Cradled in CLOSE before CONTACT.</summary>
+    public bool CradledNow;
+
+    /// <summary>In ARMED, the arms are closing on their schedule (the signal of the machine's last step).</summary>
+    public bool Closing { get; private set; }
+
+    /// <summary>A capture is under way: the arms closing in ARMED, or CLOSE before CONTACT. A DISARM or a takeover then waves the ship off, and the ship is not re-picked.</summary>
+    public bool Capturing => (State == CatchState.Armed && Closing) || (State == CatchState.Close && !NoOpen);
+
+    // CLOSE's entry height, and after a SHIP ROSE the height the arms close again from (the schedule stays done while she rises slowly).
+    private double _closeDz = double.NaN, _reCloseBelowDz = double.PositiveInfinity;
 
     /// <summary>Whether time warp must be refused: from CLOSE to RELEASE.</summary>
     public bool BlocksWarp => State is CatchState.Close or CatchState.Clamp or CatchState.Hold or CatchState.Release;
@@ -150,10 +203,10 @@ internal sealed class CatchMachine
             return;
         }
 
-        if (c.Disarm && !NoOpen && State is CatchState.Armed or CatchState.Track or CatchState.Close or CatchState.Abort)
+        if (c.Disarm && !NoOpen && State is CatchState.Armed or CatchState.Close or CatchState.Abort)
         {
             // A capture under way is abandoned: the ship is waved off, as from an abort.
-            if (State is CatchState.Track or CatchState.Close)
+            if (Capturing)
                 _abortedAt = Time;
             Enter(CatchState.Standby, "DISARMED");
             return;
@@ -169,7 +222,8 @@ internal sealed class CatchMachine
             Abort("ABORT PRESSED");
             return;
         }
-        if (!s.Ship && State is not (CatchState.Armed or CatchState.Abort))
+        // A ship lost while the arms close is a capture lost; one gone while they wait wide is only not there yet.
+        if (!s.Ship && (State is not (CatchState.Armed or CatchState.Abort) || Capturing))
         {
             if (NoOpen)
             {
@@ -185,36 +239,55 @@ internal sealed class CatchMachine
         switch (State)
         {
             case CatchState.Armed:
-                // Nothing should touch the arms while they wait: whatever does, they open and the ship is waved off.
-                if (s.Ship && s.UnexpectedContact && Aborts)
-                    Abort("UNEXPECTED CONTACT WHILE ARMED");
-                else if (s.Ship && s.InBox && s.FunnelActive)
-                    Enter(CatchState.Track, "TRACKING");
-                else
-                    Held("OUTSIDE THE CAPTURE BOX", s.Ship && s.NearOutsideBox, dt);
-                break;
-
-            case CatchState.Track:
-                if (PreContactAborts(dt, s))
-                    return;
-                _climbFor = s.DzRate > WaveOffRate && s.Dz > WaveOffAbove ? _climbFor + dt : 0.0;
-                if (_climbFor >= WaveOffS)
+            {
+                // Held off a hull either arm cannot reach down to the strips: the flight computer must hear it (aborts off too).
+                if (s.Ship && s.ReachLost)
                 {
-                    Enter(CatchState.Armed, "SHIP CLIMBED AWAY");
+                    Abort("OUT OF REACH AT THE STRIPS");
+                    return;
+                }
+                bool was = Closing;
+                Closing = s.Ship && s.Closing;
+                if (!Closing)
+                {
+                    _reCloseBelowDz = double.PositiveInfinity;
+                    if (was)
+                        Enter(CatchState.Armed, "SHIP CLIMBED AWAY: THE ARMS WAIT WIDE AGAIN");
+                    // Nothing should touch the arms while they wait: whatever does, they open and the ship is waved off.
+                    if (s.Ship && s.UnexpectedContact && Aborts)
+                        Abort("UNEXPECTED CONTACT WHILE ARMED");
+                    else
+                        Held("OUTSIDE THE CAPTURE BOX", s.Ship && s.NearOutsideBox, dt);
                     break;
                 }
-                if (s.FloorReached)
-                    Enter(CatchState.Close, "AT THE FLOOR");
+                if (!was)
+                    Reason = "CLOSING ON THE TIME TO GO";
+                // A hull that leaves the box once an arm is due is waved off as one outside it while they wait (review 2026-11-29).
+                if (Held("OUTSIDE THE CAPTURE BOX", s.Ship && s.NearOutsideBox, dt))
+                    return;
+                if (PreContactAborts(dt, s))
+                    return;
+                if (s.Touch || (s.FloorReached && s.Dz <= _reCloseBelowDz))
+                {
+                    _closeDz = s.Dz;
+                    Enter(CatchState.Close, s.Touch ? "PAD TOUCH: THE OTHER ARM CLOSES" : s.OnHull ? "THE ARMS ON THE HULL" : "AT THE FLOOR'S HEIGHT");
+                }
                 break;
+            }
 
             case CatchState.Close:
                 if (!Contact)
                 {
                     if (PreContactAborts(dt, s))
                         return;
-                    if (s.Dz > CloseBackAbove)
+                    // Up more than a metre from where CLOSE began (or from the floor's old height): back to ARMED, the arms
+                    // closing again once she is back down there (a pad's touch at once).
+                    double from = Math.Max(0.0, double.IsFinite(_closeDz) ? _closeDz : 0.0);
+                    if (s.Dz > from + CloseBackAbove)
                     {
-                        Enter(CatchState.Track, "SHIP ROSE");
+                        _reCloseBelowDz = from;
+                        Closing = s.Closing;
+                        Enter(CatchState.Armed, "SHIP ROSE");
                         break;
                     }
                     // Three whole readings with both rails loaded; a sliver's held-over reading is not a new one.
@@ -224,7 +297,7 @@ internal sealed class CatchMachine
                     {
                         Contact = NoOpen = true;
                         ContactTime = now;
-                        Reason = "CONTACT";
+                        Reason = s.ContactStall ? "CONTACT: THE PINS STALLED OVER THE STRIPS" : "CONTACT";
                     }
                     break;
                 }
@@ -299,9 +372,11 @@ internal sealed class CatchMachine
             Alarm = "";
     }
 
-    // The checks of TRACK and CLOSE before CONTACT. True when one aborted.
+    // The checks of a capture under way (the arms closing, CLOSE) before CONTACT. True when one aborted.
     private bool PreContactAborts(double dt, in CatchSignals s)
     {
+        if (s.ReachLost)
+            return Abort("OUT OF REACH AT THE STRIPS");
         if (!Aborts)
             return false;
         if (s.LongFrame)
@@ -327,7 +402,8 @@ internal sealed class CatchMachine
     /// <summary>
     /// False turns every automatic abort off: in ARMED the capture box and an unexpected contact, and before CONTACT
     /// the long frame, missed rails, repeated unexpected contact, time budget, reach, rails, along-arm, roll, pin-line
-    /// and axis tilt. The arms then track and close on whatever comes, for testing a catch approach. Only ABORT pressed
+    /// and axis tilt. The arms then close on whatever comes (but never onto a hull either arm cannot reach: the core's
+    /// reach hold, which works with the aborts off), for testing a catch approach. Only ABORT pressed, the reach hold held down to the strips (CatchCore.ReachLost)
     /// and a ship that is gone still abort. OFF BY DEFAULT for now (2026-11-29, while the catch approach is tested: the
     /// aborts were tighter than the catch needs); KSASTARBASE_CATCH_ABORTS=1 starts with them on, and the catch window's
     /// TOWER ABORTS box toggles it.
@@ -341,12 +417,12 @@ internal sealed class CatchMachine
         return Aborts && t >= Persist - 1e-9 && Abort(why);
     }
 
-    /// <summary>Back to STANDBY from outside (a manual takeover, a lost tower), unless a ship is held. A capture under way (TRACK, CLOSE) is abandoned, so the ship is waved off.</summary>
+    /// <summary>Back to STANDBY from outside (a manual takeover, a lost tower), unless a ship is held. A capture under way (<see cref="Capturing"/>) is abandoned, so the ship is waved off.</summary>
     public bool Standby(string why)
     {
         if (NoOpen)
             return false;
-        if (State is CatchState.Track or CatchState.Close)
+        if (Capturing)
             _abortedAt = Time;
         Enter(CatchState.Standby, why);
         return true;
@@ -373,11 +449,18 @@ internal sealed class CatchMachine
     {
         if (state != State)
             StateSince = Time;
+        if (state is CatchState.Standby or CatchState.Abort or CatchState.Close or CatchState.Clamp or CatchState.Hold or CatchState.Release)
+            Closing = false;
+        if (state is CatchState.Standby or CatchState.Abort)
+        {
+            _closeDz = double.NaN;
+            _reCloseBelowDz = double.PositiveInfinity;
+        }
         State = state;
         Reason = reason;
         _held.Clear();
         _contactFrames = 0;
-        _seatedFor = _stillFor = _settledFor = _climbFor = 0.0;
+        _seatedFor = _stillFor = _settledFor = 0.0;
         if (state is CatchState.Standby or CatchState.Armed)
         {
             Contact = Seated = false;

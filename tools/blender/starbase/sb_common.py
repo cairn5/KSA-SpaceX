@@ -426,10 +426,11 @@ def beam_collider(name, parent, p0, p1, w, h, up=(0, 0, 1)):
     return collider("Box", name, parent, (a + b) * 0.5, (w, h, (b - a).length), r)
 
 
-def actuator(obj, kind, axis, lo, hi, rate, pivot=None, rides=None, rest=0.0):
+def actuator(obj, kind, axis, lo, hi, rate, pivot=None, rides=None, rest=0.0, returns=False):
     """Mark a moving subpart. kind 'translate' (metres along `axis`) or 'hinge' (degrees about `axis`,
     right-handed, through `pivot` = the object's origin by default). `rides` = the object it moves with
-    (the arms ride the carriage). lo/hi: travel relative to the modelled pose; rate per second."""
+    (the arms ride the carriage). lo/hi: travel relative to the modelled pose; rate per second. `returns`: it goes
+    back to rest by itself whenever nothing drives it (the catch strips, which the catch poses under the pins)."""
     obj["ksa_actuator"] = kind
     obj["ksa_axis"] = list(Vector(axis).normalized())
     obj["ksa_min"] = float(lo)
@@ -439,6 +440,8 @@ def actuator(obj, kind, axis, lo, hi, rate, pivot=None, rides=None, rest=0.0):
     obj["ksa_pivot"] = list(Vector(pivot) if pivot is not None else obj.matrix_world.translation)
     if rides is not None:
         obj["ksa_rides"] = rides.name
+    if returns:
+        obj["ksa_returns"] = True
 
 
 def reference(name, coll, builder_fn):

@@ -25,7 +25,7 @@ static partial class StarbaseActuators
 
     record Act(string Part, string Subpart, string Name, string Label, string Kind, double[] Axis, double[] Pivot,
         double Min, double Max, double Rest, double Rate, double Accel, double ContactRate, double DisplayBase,
-        string Unit, string? Rides);
+        string Unit, string? Rides, bool Returns = false);
 
     public static bool Write(string jsonPath, string assetsXmlPath, string modDir, string ksaDir)
     {
@@ -52,7 +52,8 @@ static partial class StarbaseActuators
                 a.GetProperty("rate").GetDouble(), a.GetProperty("accel").GetDouble(),
                 a.GetProperty("contactRate").GetDouble(), a.GetProperty("displayBase").GetDouble(),
                 a.GetProperty("unit").GetString()!,
-                a.TryGetProperty("rides", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null);
+                a.TryGetProperty("rides", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null,
+                a.TryGetProperty("returns", out var back) && back.ValueKind == JsonValueKind.True);
             acts.Add(act);
 
             if (act.Kind is not ("translate" or "hinge"))
@@ -145,6 +146,9 @@ static partial class StarbaseActuators
                 Kv(sb, "contactRate", a.ContactRate);
             Kv(sb, "displayBase", a.DisplayBase + a.Rest);
             Kv(sb, "unit", a.Unit);
+            // A catch strip goes back to rest by itself whenever nothing drives it (ActuatorSpec.Returns).
+            if (a.Returns)
+                sb.AppendLine("returns = true");
         }
         foreach (JsonElement t in json.RootElement.GetProperty("towers").EnumerateArray())
         {

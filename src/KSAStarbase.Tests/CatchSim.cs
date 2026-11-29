@@ -12,7 +12,10 @@ internal delegate (TowerVec3 C, TowerVec3 V, TowerVec3 A, TowerVec3 Pin) ShipScr
 /// rail loads that rail: the weight less the thrust, which is cut once the catch reports Held, shared once both are on;
 /// each pad pushes back with the solver's steady penalty spring
 /// k = m_eff (2 pi 30)² on the interference, read one frame late, with the pose quantised to 7.6 µm and an optional
-/// contact-count flip. Measurement noise is optional (the game's state is exact). Pure.
+/// contact-count flip. Measurement noise is optional (the game's state is exact). The scripted ship takes no notice of
+/// the sprung strips' push (so with them on, CONTACT comes 0.4 m above the rails and she comes on down at her own pace);
+/// in the <see cref="Heave"/> mode her height is integrated under it from the strip tops down, the engine cut on Held.
+/// Pure.
 /// </summary>
 internal sealed class CatchSim
 {
@@ -30,9 +33,16 @@ internal sealed class CatchSim
         "padRadiusM = 0.5",
         "armTopM = 0",
         "armBottomM = -7.5",
-        "standoffM = 10.5",
+        "standoffM = 12",
+        "closeSlope = 0.25",
         "gapM = 0.05",
         "blendM = 2.0",
+        "stripStrokeM = 0.4",
+        "stripSupport = 0.95",
+        "stripDampingRatio = 1",
+        "stripRampM = 0.05",
+        "stripFriction = 0.95",
+        "stripFadeS = 1",
         "[[catchPoint]]",
         "part = \"KSAStarship_Prefab_NoseA\"",
         "name = \"Starship\"",
@@ -53,6 +63,9 @@ internal sealed class CatchSim
         CatchDeclarationFile.Parse(ArmsToml, "test", arms, points, notes);
         return (arms[0], points[0] with { OffsetBelowPinsM = offsetBelowPins });
     }
+
+    /// <summary>The strips off (a stroke of 0): the rails alone make CONTACT, as before the strips, for the checks of the rail sensor itself.</summary>
+    public static readonly StripSpec NoStrips = StripSpec.Default with { StrokeM = 0.0 };
 
     public const double DatumX = 120.0;
     public const double TargetY = 32.0;
@@ -77,6 +90,12 @@ internal sealed class CatchSim
     public double SkipPoseAt = double.NaN;
     public bool Trace;
 
+    /// <summary>Called each frame after the core's step with the true ship and the state (ScheduleChecks' measures).</summary>
+    public Action<CatchSim, ShipAxis, CatchState>? Observe;
+
+    /// <summary>The plan runs this much faster than the ship from the time it is taken on (above 1 it arrives sooner than she does, below later).</summary>
+    public double PlanWarp = 1.0;
+
     /// <summary>The contact sensor reads ON but never sees a force (a pair or a mapping the game does not give).</summary>
     public bool DeadSensor;
 
@@ -88,6 +107,62 @@ internal sealed class CatchSim
 
     /// <summary>The frame being stepped, from 1.</summary>
     public int Frame;
+
+    /// <summary>
+    /// The heave mode: once the pins reach the strip tops the ship's height is no longer scripted but integrated, under
+    /// her weight, the strips' push the core worked out last frame (held over the frame, as the game holds it) and a
+    /// stand-in engine at <see cref="ThrustShare"/> of the weight (the floor thrust she rides in on), cut on Held over
+    /// <see cref="CutRampS"/>; the rails stop her. Her motion across the axis stays scripted. Once landed, the rails
+    /// carry what the strips do not (the fade hands them the weight).
+    /// </summary>
+    public bool Heave;
+
+    /// <summary>How long the engine takes to run down after the cut, s (KSA's shutdown is about instant).</summary>
+    public double CutRampS = 0.1;
+
+    // Strip results: the first touch, both pins pressing, both bearing, CLOSE and the cut, the speeds at the strip tops
+    // and at the rails, the peak push (and the peak once on the rails).
+    public double FirstStripAt = double.NaN, BothStripsAt = double.NaN, StripsCaughtAt = double.NaN, CloseAt = double.NaN, CutAt = double.NaN;
+    public double StripTouchMps = double.NaN, RailArrivalMps = double.NaN, PeakStripN, PeakStripAfterLandN;
+
+    /// <summary>The pins left the strips after they first touched, before the rails stopped them.</summary>
+    public bool Separated;
+
+    /// <summary>
+    /// The lateral mode: the ship's place across and along the arms (tower Y and Z) is the script's plus what the pads'
+    /// spring and the strips' drag push her by (integrated from her mass, the push of the last tick held over the frame), and
+    /// <see cref="LateralAccel"/> on top (a flight computer leaning on her, or a gust) once the snug has started
+    /// (<see cref="LateralFromSnug"/>) or from the start. Off, the pads' push is worked out but moves nothing.
+    /// </summary>
+    public bool Lateral, LateralFromSnug = true;
+
+    /// <summary>
+    /// The flight computer's own steering after a pad's first touch, with <see cref="Lateral"/>: a pull back to the catch
+    /// axis capped at this, m/s² (0: none); with <see cref="AfcHearsCradled"/>, once the tower reports Cradled it holds where
+    /// she is instead (damping her sideways speed only), as AFC's Cradled is to; when it first heard it.
+    /// </summary>
+    public double AfcPullMps2;
+    public bool AfcHearsCradled;
+    public double HeardCradledAt = double.NaN;
+    public TowerVec3 LateralAccel;
+    private double _dY, _dZ, _dvY, _dvZ;
+
+    // The snug and the pads: when the snug started, when a pad and both first pushed, the contact point under the lower
+    // pin there (m), the peak push of a pad and of the pair (N), the least pad and arm-face gap to the hull from CLOSE to
+    // the landing (the colliders, m), the hull's lateral offset from the cradle while the snug held (m), the least pin
+    // margin past its rail face once the snug held (m), the pads' push when CONTACT came and once HOLD was reached.
+    public double SnugAt = double.NaN, FirstPadAt = double.NaN, BothPadsAt = double.NaN, PadBelowPinM = double.NaN;
+    public double PeakPadSpringN, PeakPadNetN, MaxPadVerticalN, MinPadColliderGapM = double.PositiveInfinity, MinFaceGapM = double.PositiveInfinity;
+    public double MaxOffCradleM, MinPinPastFaceInSnugM = double.PositiveInfinity, PadsAtContactN = double.NaN, PadsInHoldN;
+    public double CradleZAtSnug = double.NaN, CradleYAtSnug = double.NaN, HullZAtSnug = double.NaN, HullYAtSnug = double.NaN;
+
+    /// <summary>The least pin margin past its rail face in CLOSE from the lower pin 1 m over its strip top to the landing, m (with or without the snug).</summary>
+    public double PinMarginNearStripsM = double.PositiveInfinity;
+
+    /// <summary>When the one-pin stall's condition (one strip bearing, the other pin within 0.1 m of its own, both over with margin) first held, s.</summary>
+    public double OnePinFrom = double.NaN;
+    private bool _heaving;
+    private double _hx, _hv, _ht;
 
     // Results.
     public readonly List<(double T, CatchState S)> States = new();
@@ -196,7 +271,63 @@ internal sealed class CatchSim
             return new ShipAxis(_landedC + new TowerVec3(0, 0, zd), _landedA, _landedPin, new TowerVec3(0, 0, vd));
         }
         (TowerVec3 c, TowerVec3 v, TowerVec3 a, TowerVec3 pin) = Script(t);
+        c += new TowerVec3(0.0, _dY, _dZ);
+        v += new TowerVec3(0.0, _dvY, _dvZ);
+        if (_heaving)
+            return new ShipAxis(new TowerVec3(_hx + _hv * (t - _ht), c.Y, c.Z), a, pin, new TowerVec3(_hv, v.Y, v.Z));
         return new ShipAxis(c, a, pin, v);
+    }
+
+    // The lateral mode's step: the pads' and the strips' push across the tower of the last tick, and the lean.
+    private void LateralStep(double t, double step)
+    {
+        if (!Lateral || Landed || Swinging)
+            return;
+        TowerVec3 f = Core.Pads.Total + Core.Strips.Total;
+        TowerVec3 lean = !LateralFromSnug || double.IsFinite(SnugAt) ? LateralAccel : default;
+        if (AfcPullMps2 > 0.0 && Core.Touched)
+        {
+            if (AfcHearsCradled && Core.Report == CatchReport.Cradled && double.IsNaN(HeardCradledAt))
+                HeardCradledAt = t;
+            (TowerVec3 c0, TowerVec3 v0, _, _) = Script(t);
+            double z = c0.Z + _dZ, vz = v0.Z + _dvZ;
+            double az = double.IsFinite(HeardCradledAt) ? -1.6 * vz : -1.0 * z - 1.6 * vz;
+            lean = lean with { Z = lean.Z + Math.Clamp(az, -AfcPullMps2, AfcPullMps2) };
+        }
+        _dvY += (f.Y / MassKg + lean.Y) * step;
+        _dvZ += (f.Z / MassKg + lean.Z) * step;
+        _dY += _dvY * step;
+        _dZ += _dvZ * step;
+    }
+
+    // The heave: from the pins' first touch of the strip tops, the ship's height under her weight, the strips' push of the
+    // last tick (held over the frame) and the stand-in engine's thrust over the frame just ended.
+    private void HeaveStep(double t, double step, double w)
+    {
+        if (!Heave || Landed || Swinging)
+            return;
+        if (!_heaving)
+        {
+            (TowerVec3 c, TowerVec3 v, TowerVec3 a, TowerVec3 pin) = Script(t);
+            var scripted = new ShipAxis(c, a, pin, v);
+            // From the strip tops, or from wherever the engine was cut above them (a stall's drop onto the strips).
+            if (!double.IsFinite(_cutAt) && (CatchGeometry.PinHeight(scripted, Point, DatumX) > Arms.Strips.StrokeM || !OverRails(scripted)))
+                return;
+            _heaving = true;
+            _hx = c.X;
+            _hv = v.X;
+            _ht = t;
+            if (CatchGeometry.PinHeight(scripted, Point, DatumX) <= Arms.Strips.StrokeM)
+                StripTouchMps = -v.X;
+            return;
+        }
+        if (double.IsNaN(StripTouchMps) && (Core.Strips.Sides[0].X > 0.0 || Core.Strips.Sides[1].X > 0.0))
+            StripTouchMps = -_hv;
+        double f = Core.Strips.Total.X;
+        double acc = (_thrust + f - w) / MassKg;
+        _hv += acc * step;
+        _hx += _hv * step;
+        _ht = t;
     }
 
     /// <summary>Runs until <paramref name="untilS"/> or the catch ends in HOLD (after <paramref name="holdS"/> more) or STANDBY after an abort.</summary>
@@ -217,6 +348,8 @@ internal sealed class CatchSim
                 step = 0.15;
             t += step;
             Time = t;
+            LateralStep(t, step);
+            HeaveStep(t, step, w);
             ShipAxis truth = True(t);
 
             // Landing: the lower pin reaches the rail top while a rail is under it; with the other pin higher the hull
@@ -227,6 +360,8 @@ internal sealed class CatchSim
                 if (Math.Min(h1, h2) <= 0.0 && OverRails(truth))
                 {
                     LandedAt = t;
+                    if (_heaving)
+                        RailArrivalMps = -truth.V.X;
                     for (int i = 0; i < 2; i++)
                     {
                         ArmFrame f = i == 0 ? Port : Stbd;
@@ -267,9 +402,9 @@ internal sealed class CatchSim
 
             // Thrust: cut when Held is reported.
             if (CutOnHeld && double.IsNaN(_cutAt) && Core.Report == CatchReport.Held)
-                _cutAt = t;
+                CutAt = _cutAt = t;
             if (double.IsFinite(_cutAt))
-                _thrust = Math.Max(0.0, w * ThrustShare * (1.0 - (t - _cutAt) / 0.1));
+                _thrust = CutRampS > 0.0 ? Math.Max(0.0, w * ThrustShare * (1.0 - (t - _cutAt) / CutRampS)) : 0.0;
 
             // The solver: forces of the poses held over the step just ended.
             // The solver's impulse over a step is about its middle's penetration.
@@ -330,9 +465,12 @@ internal sealed class CatchSim
                 ReleasedAt = t;
 
             CatchState s = Core.State;
+            StripResults(t, s);
+            PadResults(t, s, truth);
+            Observe?.Invoke(this, truth, s);
             if (Trace && (int)(t / 0.05) != (int)((t - step) / 0.05))
                 Console.WriteLine($"    t {t:0.00} {s} dz {Core.Dz:0.00} vz {truth.V.X:0.00} acc {Core.AccelX:0.00} ttf {Core.TimeToFloor:0.00} tts {Core.TimeToSeat:0.00} ({Core.SeatSource}) "
-                    + $"phi {Core.Plants[0].Theta / TowerKinematics.DegToRad:0.00}/{Core.Plants[1].Theta / TowerKinematics.DegToRad:0.00} gap {Core.Arms[0].GapM:0.000}/{Core.Arms[1].GapM:0.000} plant {Core.Plants[0].Theta / TowerKinematics.DegToRad:0.0000} w {Core.Plants[0].Omega / TowerKinematics.DegToRad:0.000} fl {Core.FloorDeg(0):0.0000} ref {Core.RefDeg(0):0.0000} star {Core.StarDeg(0):0.0000} I {Core.Controllers[0].Integral / 1e6:0.00} tau {Core.Plants[0].Torque / 1e6:0.00} sat {Core.Controllers[0].Saturated} guard {Core.GuardHits} {Core.Machine.Reason}");
+                    + $"phi {Core.Plants[0].Theta / TowerKinematics.DegToRad:0.00}/{Core.Plants[1].Theta / TowerKinematics.DegToRad:0.00} gap {Core.Arms[0].GapM:0.000}/{Core.Arms[1].GapM:0.000} plant {Core.Plants[0].Theta / TowerKinematics.DegToRad:0.0000} w {Core.Plants[0].Omega / TowerKinematics.DegToRad:0.000} fl {Core.FloorDeg(0):0.0000} ref {Core.RefDeg(0):0.0000} star {Core.StarDeg(0):0.0000} I {Core.Controllers[0].Integral / 1e6:0.00} tau {Core.Plants[0].Torque / 1e6:0.00} sat {Core.Controllers[0].Saturated} guard {Core.GuardHits} togo {Core.StripTau:0.00} sched {Core.SchedGapM[0]:0.000} due {(Core.Due[0] ? "Y" : "n")} flaps {(Core.FlapsAlongside ? "Y" : "n")} {Core.Machine.Reason}");
             if (s != last)
             {
                 States.Add((t, s));
@@ -382,8 +520,11 @@ internal sealed class CatchSim
                 {
                     ArmFrame f = i == 0 ? Port : Stbd;
                     double phi = f.PhiOfValue(_values[i]);
-                    double gap = Math.Min(f.PadGap(phi, later, Point.BodyRadiusM), f.RailGap(phi, later, Point.BodyRadiusM));
-                    double g2 = Math.Min(gap, f.PadGap(phi, truth, Point.BodyRadiusM));
+                    // Only where the hull is: a ship leaning or off to the side high above runs its axis line near the arms long before its hull.
+                    TowerVec3 pad = f.PadCentre(phi);
+                    double gap = Math.Min(HullSpans(later, pad, Point) ? f.PadGap(phi, later, Point.BodyRadiusM) : double.PositiveInfinity,
+                        HullSpans(later, later.At(DatumX), Point) ? f.RailGap(phi, later, Point.BodyRadiusM) : double.PositiveInfinity);
+                    double g2 = Math.Min(gap, HullSpans(truth, pad, Point) ? f.PadGap(phi, truth, Point.BodyRadiusM) : double.PositiveInfinity);
                     if (g2 < MinGapBeforeContact)
                     {
                         MinGapBeforeContact = g2;
@@ -404,6 +545,87 @@ internal sealed class CatchSim
                 break;
         }
         return this;
+    }
+
+    private void PadResults(double t, CatchState s, in ShipAxis truth)
+    {
+        CatchCore c = Core;
+        CatchPads p = c.Pads;
+        if (c.Snug && double.IsNaN(SnugAt))
+        {
+            SnugAt = t;
+            CradleYAtSnug = c.CradleY;
+            CradleZAtSnug = c.CradleZ;
+            ShipAxis seated = CatchGeometry.SeatedPose(truth, Point, DatumX);
+            HullYAtSnug = seated.C.Y;
+            HullZAtSnug = seated.C.Z;
+        }
+        double lowPin = DatumX + CatchGeometry.PinHeight(truth, Point, DatumX);
+        if (p.Bearing && double.IsNaN(FirstPadAt))
+        {
+            FirstPadAt = t;
+            int i = p.Sides[0].Fn > 0.0 ? 0 : 1;
+            PadBelowPinM = lowPin - p.Sides[i].At.X;
+        }
+        if (p.BothBearing && double.IsNaN(BothPadsAt))
+            BothPadsAt = t;
+        PeakPadSpringN = Math.Max(PeakPadSpringN, Math.Max(p.Sides[0].Fn, p.Sides[1].Fn));
+        TowerVec3 net = p.Total;
+        PeakPadNetN = Math.Max(PeakPadNetN, net.Length());
+        MaxPadVerticalN = Math.Max(MaxPadVerticalN, Math.Abs(net.X));
+        if (Core.Machine.Contact && double.IsNaN(PadsAtContactN))
+            PadsAtContactN = p.Sides[0].Fn + p.Sides[1].Fn;
+        if (s == CatchState.Hold)
+            PadsInHoldN = Math.Max(PadsInHoldN, p.Sides[0].Fn + p.Sides[1].Fn);
+        // The colliders from CLOSE to the landing: the pads and the arms' inner faces (top, rail line at the datum, bottom).
+        if (s == CatchState.Close && !Landed && !Swinging)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                ArmFrame f = i == 0 ? Port : Stbd;
+                double phi = f.PhiOfValue(_values[i]);
+                MinPadColliderGapM = Math.Min(MinPadColliderGapM, f.PadGap(phi, truth, Point.BodyRadiusM));
+                double rh = Point.BodyRadiusM / Math.Max(0.5, truth.A.X);
+                foreach (double x in new[] { f.TopX, f.DatumX, f.BottomX })
+                    MinFaceGapM = Math.Min(MinFaceGapM, f.RailDistance(phi, truth.At(x)) - rh);
+            }
+        }
+        StripSide sa = c.Strips.Sides[0], sb = c.Strips.Sides[1];
+        if (s == CatchState.Close && !Landed && !Swinging && double.IsFinite(sa.PastM) && double.IsFinite(sb.PastM)
+            && Math.Min(sa.HeightM, sb.HeightM) <= 1.0)
+            PinMarginNearStripsM = Math.Min(PinMarginNearStripsM, Math.Min(sa.PastM, sb.PastM));
+        if (double.IsNaN(OnePinFrom) && s == CatchState.Close && !c.Machine.Contact && c.Strips.Latched && sa.Over && sb.Over
+            && sa.PastM >= CatchCore.StallPastFaceM && sb.PastM >= CatchCore.StallPastFaceM
+            && ((sa.Fn >= CatchStrips.BearingShare * c.Strips.WeightN && sb.HeightM <= CatchCore.OnePinAboveM)
+                || (sb.Fn >= CatchStrips.BearingShare * c.Strips.WeightN && sa.HeightM <= CatchCore.OnePinAboveM)))
+            OnePinFrom = t;
+        if (c.Snug && s == CatchState.Close && !Landed && !Swinging)
+        {
+            ShipAxis seated = CatchGeometry.SeatedPose(truth, Point, DatumX);
+            MaxOffCradleM = Math.Max(MaxOffCradleM, Math.Sqrt(Math.Pow(seated.C.Y - c.CradleY, 2) + Math.Pow(seated.C.Z - c.CradleZ, 2)));
+            if (c.Strips.Sides[0].PastM is double a && c.Strips.Sides[1].PastM is double b && double.IsFinite(a) && double.IsFinite(b))
+                MinPinPastFaceInSnugM = Math.Min(MinPinPastFaceInSnugM, Math.Min(a, b));
+        }
+    }
+
+    private void StripResults(double t, CatchState s)
+    {
+        if (s == CatchState.Close && double.IsNaN(CloseAt))
+            CloseAt = t;
+        CatchStrips st = Core.Strips;
+        bool any = st.Sides[0].X > 0.0 || st.Sides[1].X > 0.0, both = st.Sides[0].X > 0.0 && st.Sides[1].X > 0.0;
+        if (any && double.IsNaN(FirstStripAt))
+            FirstStripAt = t;
+        if (both && double.IsNaN(BothStripsAt))
+            BothStripsAt = t;
+        if (st.Caught && double.IsNaN(StripsCaughtAt))
+            StripsCaughtAt = t;
+        if (double.IsFinite(FirstStripAt) && !Landed && !Swinging && !any)
+            Separated = true;
+        double push = st.Total.X;
+        PeakStripN = Math.Max(PeakStripN, push);
+        if (Landed)
+            PeakStripAfterLandN = Math.Max(PeakStripAfterLandN, push);
     }
 
     // The lower pin is on its rail: the hull turns about that pin's lowest point, the other pin coming down.
@@ -447,6 +669,13 @@ internal sealed class CatchSim
         return true;
     }
 
+    /// <summary>Whether the hull (<see cref="CatchPointSpec.HullBelowM"/> under the catch point to <see cref="CatchPointSpec.HullAboveM"/> over it) runs past <paramref name="p"/>'s place along the axis.</summary>
+    public static bool HullSpans(in ShipAxis ship, TowerVec3 p, CatchPointSpec point)
+    {
+        double along = TowerVec3.Dot(p - ship.C, ship.A);
+        return along >= -point.HullBelowM && along <= point.HullAboveM;
+    }
+
     private CatchForces Contact(in ShipAxis ship, double w)
     {
         var f = CatchForces.None(CatchSensorStatus.On);
@@ -454,7 +683,8 @@ internal sealed class CatchSim
             return f;
         if (Landed)
         {
-            double rail = Math.Max(0.0, w - _thrust) * 0.5 + 500.0;
+            // In the heave the strips still carry their share until the fade hands it to the rails.
+            double rail = Math.Max(0.0, w - _thrust - (Heave ? Core.Strips.Total.X : 0.0)) * 0.5 + 500.0;
             f.RailPort = f.RailStbd = rail;
             f.RailContactPort = f.RailContactStbd = true;
         }
@@ -488,7 +718,9 @@ internal sealed class CatchSim
             if (PoseQuantumM > 0.0)
                 gap = Math.Round(gap / PoseQuantumM) * PoseQuantumM;
             double force = 0.0;
-            if (gap < 0.0)
+            // The hull is a finite cylinder: a pad below its base or above its tip touches nothing, however near the
+            // axis line runs (an off-box ship 6 m to the side of the 8.6 m standoff is 2.6 m from it, 60 m up).
+            if (gap < 0.0 && HullSpans(ship, fr.PadCentre(phi), Point))
             {
                 double comX = ship.C.X - ComToCatchM;
                 double m = ClampLoop.EffectiveMass(MassKg, InertiaAcross, Math.Abs(comX - fr.PadX));
@@ -515,6 +747,12 @@ internal sealed class CatchSim
         {
             var r = new Random(Seed * 7919 + (int)(now / 0.1));
             jump = new TowerVec3(r.NextDouble() - 0.5, r.NextDouble() - 0.5, r.NextDouble() - 0.5) * 0.4;
+        }
+        if (PlanWarp != 1.0)
+        {
+            ShipScript real = Script;
+            double w = PlanWarp, n0 = now;
+            return new ScriptPlan(t => real(t <= n0 ? t : n0 + (t - n0) * w), new TowerVec3(0, PlanBiasM, PlanBiasM) + jump, now - 0.05, PlanUntil - PlanEndsEarlyS);
         }
         return new ScriptPlan(Script, new TowerVec3(0, PlanBiasM, PlanBiasM) + jump, now - 0.05, PlanUntil - PlanEndsEarlyS);
     }

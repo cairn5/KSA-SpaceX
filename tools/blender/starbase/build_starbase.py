@@ -142,13 +142,19 @@ ACTUATORS = {
     "Chopstick port":     ("PORT",     "PORT ARM",     60.0, 0.0,  3.0),
     "Chopstick starboard": ("STBD",     "STARBOARD ARM", 60.0, 0.0, 3.0),
     "QdArm":              ("QD",       "QD ARM",      -80.0, 0.0,  2.0),
+    # the sprung catch strips (chopsticks.py): mesh only, posed by the catch, back up by themselves; no contact rate
+    "Catch strip port":      ("STRIP-PORT", "PORT STRIP",      0.0, 0.0, 0.0),
+    "Catch strip starboard": ("STRIP-STBD", "STARBOARD STRIP", 0.0, 0.0, 0.0),
 }
 PRESETS = [   # modelled values (CARRIAGE: metres from the park datum, SPEC carriage_rest_z = 120); Bundle writes
               # them as offsets from rest
     ("PARK",        "CARRIAGE=0;PORT=60;STBD=60;QD=-80"),
     ("PRE-LAUNCH",  "CARRIAGE=0;PORT=60;STBD=60;QD=0"),      # arms parked above the QD arm, QD arm at the ship
     ("LAUNCH",      "CARRIAGE=0;PORT=60;STBD=60;QD=-80"),
-    ("CATCH-READY", "QD=-80;CARRIAGE=-20;PORT=25;STBD=25"),  # datum 100 m: inside the QD band, so QD retracts first
+    # datum 107 m: one carriage height (the 23.5 m frame, chopsticks.py CAR_BELOW + CAR_ABOVE) below the top of the
+    # carriage rails (tower.py RAIL_Z1, 137.0 m), so the hull below the arms stays clear of the mount and the lower
+    # tower (user, 2026-11-29; it was datum 100). Inside the QD band, so QD retracts first.
+    ("CATCH-READY", "QD=-80;CARRIAGE=-13;PORT=25;STBD=25"),
     ("CLOSE",       "PORT=-2;STBD=-2"),
 ]
 
@@ -200,9 +206,19 @@ def _declare(sb, ctx):
         # the catch settings the user chose. Bundle measures the arm geometry (rail face, catch pad, the arm's
         # inner-face extent) from the bundled colliders; the drive and the clamp keep the DLL's defaults.
         "catchArms": {"port": "PORT", "starboard": "STBD",
-                      "standoffM": 10.5,          # ARMED pre-closes the pads to 10.5 m from the ship axis
+                      "standoffM": 12.0,          # ARMED waits wide: the pads 12 m from the ship axis (7.5 m off the hull), then each arm closes on the time to go
+                      "closeSlope": 0.25,         # the old closing line by height (no longer flown by the arms; still read)
                       "catchRate": 12.0,          # deg/s, catch arm speed (manual moves keep the actuator rate)
-                      "clampN": 100000.0},        # N per arm, held on contact
+                      "clampN": 100000.0,         # N per arm, held on contact
+                      # the sprung strips (reports/catch-shock-strips-design.md): a spring force on the ship from a
+                      # pure function, the strips' meshes posed under the pins; Held and the cut need both bearing
+                      "stripPort": "STRIP-PORT", "stripStbd": "STRIP-STBD",
+                      "stripStrokeM": 0.40,       # 0.4 m above the rail top: the most AFC's drop rule takes unchanged
+                      "stripSupport": 0.95,       # fully pressed they carry 0.95 W, so she settles onto the rails
+                      "stripDampingRatio": 1.0,   # critically damped: about 0.08 m/s onto the rails
+                      "stripRampM": 0.05,         # the damper ramps in over 5 cm: no force step at first touch
+                      "stripFriction": 0.95,      # a sliding pin's drag on the strip, at most mu Fn
+                      "stripFadeS": 1.0},         # once both rails carry the pins the spring hands them the weight in 1 s
     })
 
 

@@ -40,44 +40,49 @@ fov = 60
 width = 640
 height = 360
 
-# Inside the Starship aft skirt, on the belly side (+Z, the heat shield; the lee is -Z), 45 deg round from
-# the belly towards port (-Y), high up: 0.45 m below the engine mount plane (X -11.85), inside the skirt's
-# rings (X -12.79 and -14.42, in to r 3.88; the wall is r 4.49). It looks aft and about 37 deg in, at a
-# point past the sea-level engines' nozzles, so their gimbal shows; the port-belly RVac (60 deg round,
-# r 3.1, 0.6 m from the camera at this depth) fills one side. Lee side up.
+# Inside the Starship aft skirt on the belly centreline (+Z, the heat shield; the lee is -Z; Y = 0), high
+# up: 0.45 m below the engine mount plane (X -11.85), r 3.7 (the skirt liner's inner face is r 4.46, 0.76 m out; outer wall 4.5).
+# Between the two belly RVacs (r 3.1, 60 deg either side of the belly: their bells 3 m from the camera) and behind
+# the belly sea-level engine (Y 0, Z 0.85). It looks aft and 63 deg in, at the sea-level cluster's middle
+# (X -14.2 on the axis), so all three SL engines and their gimbal show, a belly RVac bell either side.
+# Ship forward (the mount plane) up.
 [[camera]]
 part = "KSAStarship_Prefab_BodyA"
 name = "Inside skirt: sea-level engines"
 posX = -12.3
-posY = -2.616      # r 3.7 at 45 deg: (-3.7 sin 45, 3.7 cos 45)
-posZ = 2.616
-fwdX = -4.2        # towards (X -16.5, Y -0.4, Z 0.4), past the SL nozzle exits at X -14.95
-fwdY = 2.216
-fwdZ = -2.216
-upX = 0.0
+posY = 0.0
+posZ = 3.7
+fwdX = -1.9        # towards (X -14.2, Y 0, Z 0), above the SL nozzle exits at X -14.86
+fwdY = 0.0
+fwdZ = -3.7
+upX = 1.0
 upY = 0.0
-upZ = -1.0
+upZ = 0.0
 fov = 90
 width = 640
 height = 360
 
-# On the port forward flap's lee face, rides the flap as KSAero folds it. Flap frame: the hinge is +Z
-# (pointing aft on the ship), the blade runs from the hinge out toward (-2.8, 1.7, z), and its lee face
-# normal is (0.52, 0.85, 0). The camera sits 1.2 m out along the blade, 0.35 m off the face, and looks aft
-# down the body with the flap's lee face up in the picture.
+# Fixed on the nose just aft of the port forward flap: it does not ride the flap. Nose frame (the nose's
+# base, on the body's top at body X 16.5, is X 0). The flap's hinge runs aft along the hull from X 13.5
+# to its root's aft end at X 7.8 (its fairing ends at X 7.52), about 88 deg round from the belly towards
+# port (Y -), and the blade stands out 30 deg lee of level; its outboard trailing corner is the flap's
+# aftmost point (X 7.15). The camera sits 1.2 m aft of the fairing at X 6.3, 15 deg belly-side of the
+# hinge line (73 deg round from the belly), 0.35 m off the hull (r 4.85): aft of every point of the flap
+# along its hinge, so the fold never comes within 1.6 m. It looks forward and out at the blade, two thirds
+# out along the span (9.88, -5.70, -0.77), so the flap's belly face (the heat shield) shows across its
+# whole 60 deg of travel: from out, to folded back along the lee hull. Hull down, out from the hull up.
 [[camera]]
-part = "KSAStarship_Prefab_FlapForwardPortA"
-name = "Forward flap: down the body"
-subpart = "KSAStarship_Subpart_FlapForwardPort"
-posX = -0.865
-posY = 0.983
-posZ = 2.5
-fwdX = 0.26
-fwdY = -0.16
-fwdZ = 1.0
-upX = 0.52
-upY = 0.85
-upZ = 0.0
-fov = 90
+part = "KSAStarship_Prefab_NoseA"
+name = "Forward flap: from aft"
+posX = 6.3
+posY = -4.638      # r 4.85 at 73 deg from the belly: (-4.85 sin 73, 4.85 cos 73)
+posZ = 1.418
+fwdX = 3.579       # towards (9.879, -5.695, -0.773) on the blade at its built (fully out) pose
+fwdY = -1.057
+fwdZ = -2.191
+upX = 0.0          # out from the hull at the camera
+upY = -0.956
+upZ = 0.292
+fov = 75
 width = 640
 height = 360

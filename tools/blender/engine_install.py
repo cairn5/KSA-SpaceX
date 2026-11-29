@@ -3,9 +3,17 @@ chosen station of the profile is the mount (the part's origin, where it meets th
 
     blender -b model/KSAStarship.blend --python tools/blender/engine_install.py -- \\
         --engine "Raptor SL" --exit-d 1.3 [--mount top] [--pivot mount] \\
-        [--tol-mm 0.6] [--max-steps 32] [--max-err-mm 5] [--full] [--no-save] [--dry]
+        [--tol-mm 0.6] [--max-steps 32] [--max-err-mm 5] [--full] [--no-save] [--dry] \
+        [--workbench <path>] [--joins-from <path> --joins-engine <name> --joins-mount-x <x>] \
+        [--joins-max-depth <m>] [--quiet-depth 1.85]
 
-  * Reads model/<engine>_workbench.blend (never writes it).
+  * Reads model/<engine>_workbench.blend, or --workbench <path> (never writes it).
+  * Carries the joined pieces (pipes, turbopumps: objects with ksa_join = "<engine> engine") along with
+    tools/blender/engine_joins.py, placed as the profile is ((x - mount_x) * s ...). --joins-from takes them
+    from another workbench (the Vac wears the SL's powerhead pieces: --joins-engine "Raptor SL engine",
+    --joins-mount-x the SL profile's top), in this engine's material; --joins-max-depth leaves out a piece
+    reaching more than that far below the mount. Their UVs go into the V band of the engine's layout that
+    only faces less than --quiet-depth below the mount use, so the bell's heat glow stays off them.
   * Scales the profile uniformly so the nozzle exit's OUTER radius (the profile's furthest point from the
     axis at its lowest station) is exit-d/2, about the mount station, and shifts it so the mount is x = 0.
     --mount top (default): the profile's highest station (the end of the engine); or a number (workbench x).
@@ -55,8 +63,12 @@ FULL = "--full" in argv
 DRY = "--dry" in argv
 SAVE = not DRY and "--no-save" not in argv
 SLUG = ENGINE.lower().replace(" ", "_")
-WB = os.path.join(REPO, "model", f"{SLUG}_workbench.blend")
+WB = os.path.abspath(opt("--workbench", os.path.join(REPO, "model", f"{SLUG}_workbench.blend")))
 ENG, PROF = f"{ENGINE} engine", f"{ENGINE} profile"
+JOINS_WB = os.path.abspath(opt("--joins-from", WB))
+JOINS_ENG = opt("--joins-engine", ENG)
+JOINS_MAX_DEPTH = float(opt("--joins-max-depth")) if opt("--joins-max-depth") else None
+QUIET_DEPTH = float(opt("--quiet-depth", "1.85"))
 
 ship_eng, ship_prof = bpy.data.objects[ENG], bpy.data.objects[PROF]
 root = ship_eng.parent
@@ -380,6 +392,17 @@ for o in (wb_eng, wb_prof):
         (bpy.data.curves if isinstance(d, bpy.types.Curve) else bpy.data.meshes).remove(d)
 bpy.context.view_layer.update()
 if not DRY:
+    sys.path.insert(0, os.path.join(REPO, "tools", "blender"))
+    import engine_joins
+    jx = float(opt("--joins-mount-x", mount_x))
+    band = engine_joins.quiet_band(ship_eng, QUIET_DEPTH)
+    mat = None
+    if JOINS_ENG != ENG:
+        sm = next(m for m in ship_eng.modifiers if m.type == 'NODES')
+        mat = next((p.value for it, p in engine_joins._inputs(sm) if it.socket_type == 'NodeSocketMaterial'), None)
+    report["joins"] = engine_joins.carry(JOINS_WB, JOINS_ENG, ship_eng, install=Matrix.Scale(s, 4) @ Matrix.Translation((-jx, 0.0, 0.0)),
+                                         tol=TOL, max_steps=MAX_STEPS, material=mat, uv_band=band, max_depth=JOINS_MAX_DEPTH)
+    report["joins"]["mount_x"] = jx
     dg = bpy.context.evaluated_depsgraph_get()
     ev = ship_eng.evaluated_get(dg)
     me = ev.to_mesh()

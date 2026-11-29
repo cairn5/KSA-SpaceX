@@ -78,6 +78,14 @@ public sealed class Mod
         }
         try
         {
+            TowerPatches.ApplyStrips(harmony);
+        }
+        catch (Exception ex)
+        {
+            DefaultCategory.Log.Warning($"[KSAStarbase] The catch strips' force patch failed, so a catch runs without its strips (CONTACT on the rails, as before them). The towers still move: {ex.Message}");
+        }
+        try
+        {
             TowerPatches.ApplyRelease(harmony);
         }
         catch (Exception ex)
@@ -101,6 +109,7 @@ public sealed class Mod
             DefaultCategory.Log.Warning($"[KSAStarbase] The tower sleep-hold patch failed, so a tower held awake still goes on rails for a frame every 255 steps. The towers still move: {ex.Message}");
         }
         DefaultCategory.Log.Info($"[KSAStarbase] Loaded: launch towers move{(TowerPatches.AeroApplied ? ", with their one-collider aero source" : "")}"
+            + $"{(TowerPatches.StripsApplied ? ", the catch strips push the ship" : "")}"
             + $"{(TowerPatches.ReleaseApplied ? ", and a stack released from the launch mount takes control" : "")}"
             + $"{(SiteOceanPatch.Applied ? ", and a site craft on land keeps no false ocean contact" : "")}"
             + $"{(TowerSleepPatch.Applied ? ", and a tower held awake never sleeps" : "")}.");

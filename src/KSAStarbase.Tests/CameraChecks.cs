@@ -44,17 +44,16 @@ internal static class CameraChecks
         }
 
         CameraMountSpec? skirt = mounts.Find(m => m.PartId == "KSAStarship_Prefab_BodyA");
-        Check("the skirt camera is inside the skirt on the belly side towards port, looking aft and in, lee side up", skirt is { Aim: null } s
-            && s.Position.Z > 0 && s.Position.Y < 0 && s.Forward.X < 0 && s.Forward.Y > 0 && s.Forward.Z < 0 && s.Up.Z < 0 && Math.Abs(s.Up.X) < 1e-9);
+        Check("the skirt camera is inside the skirt on the belly centreline, looking aft and in, ship forward up", skirt is { Aim: null, Subpart: "" } s
+            && s.Position.Z > 0 && Math.Abs(s.Position.Y) < 1e-9 && s.Forward.X < 0 && Math.Abs(s.Forward.Y) < 1e-9 && s.Forward.Z < 0 && s.Up.X > 0);
         if (skirt != null)
         {
             TowerVec3 p = skirt.Position;
             double r = Math.Sqrt(p.Y * p.Y + p.Z * p.Z);
-            double azimuthFromBellyDeg = Math.Atan2(-p.Y, p.Z) * 180.0 / Math.PI;
-            Check("the skirt camera is about 45 deg round from the belly towards port", Math.Abs(azimuthFromBellyDeg - 45.0) < 5.0, azimuthFromBellyDeg.ToString("F1"));
-            // Body frame: engine mount plane X -11.85, skirt base -16.5, wall r 4.49, rings at X -12.79 and -14.42 in to r 3.88.
+            // Body frame: engine mount plane X -11.85, skirt base -16.5, the skirt liner's inner face r 4.46 (outer wall 4.5;
+            // 2026-11-29, it was a 15 cm steel wall at r 4.35). The check keeps the older, tighter 4.35 bound.
             Check("the skirt camera is inside the skirt, 0.3 m or more below the mount plane", p.X <= -11.85 - 0.3 && p.X > -16.5);
-            Check("the skirt camera clears the wall and the rings by 0.15 m or more", r <= 3.88 - 0.15 || (r <= 4.49 - 0.2 && Math.Abs(p.X + 12.79) > 0.3 && Math.Abs(p.X + 14.42) > 0.3), r.ToString("F2"));
+            Check("the skirt camera clears the skirt's inner wall by 0.4 m or more (room for a thicker wall)", r <= 4.35 - 0.4, r.ToString("F2"));
             // The engines from the saved Starship (body frame): sea-level at r 0.85, vacuum at r 3.1. Bell radius by
             // depth below the mount: 0.45 m to 1 m deep, then out to 0.65 (SL, 3.1 m long) or 1.15 (RVac, 4.6 m long).
             (double Y, double Z, double Exit, double Length)[] engines =
@@ -75,15 +74,28 @@ internal static class CameraChecks
             Check("the sea-level nozzles are within 35 deg of the skirt camera's look", cos > Math.Cos(35.0 * Math.PI / 180.0), (Math.Acos(cos) * 180 / Math.PI).ToString("F1"));
         }
 
-        CameraMountSpec? flap = mounts.Find(m => m.PartId == "KSAStarship_Prefab_FlapForwardPortA");
-        Check("the flap camera rides the port forward flap subpart, looking along the hinge aft (+Z)", flap is { Subpart: "KSAStarship_Subpart_FlapForwardPort", Aim: null } f
-            && f.Forward.Z > 0.9 * new TowerVec3(f.Forward.X, f.Forward.Y, f.Forward.Z).Length());
+        Check("no camera rides a forward flap any more", !mounts.Any(m => m.PartId.StartsWith("KSAStarship_Prefab_FlapForward") || m.Subpart.StartsWith("KSAStarship_Subpart_FlapForward")));
+        CameraMountSpec? flap = mounts.Find(m => m.PartId == "KSAStarship_Prefab_NoseA");
+        Check("the forward flap camera is fixed on the nose on the port side, looking forward", flap is { Subpart: "", Aim: null } f
+            && f.Position.Y < 0 && f.Forward.X > 0);
         if (flap != null)
         {
-            // The blade's centre plane: through the hinge (0, 0.08) and the tip (-2.8, 1.7), normal (0.50, 0.87, 0).
-            double nx = 0.501, ny = 0.866;
-            double off = (flap.Position.X - 0.0) * nx + (flap.Position.Y - 0.08) * ny;
-            Check("the flap camera is on the lee face's side, 0.3 m or more off the blade plane", off >= 0.3, off.ToString("F2"));
+            // Nose frame, from the .blend: the port forward flap's hinge runs from (10.387, -3.848, 0.144) aft along
+            // (-0.9685, -0.2491, 0.0023); the flap's aftmost point is 3.92 m along it and its root's 2.69 m.
+            TowerVec3 p = flap.Position;
+            TowerVec3 hinge = new(-0.9685, -0.2491, 0.0023);
+            double along = TowerVec3.Dot(new TowerVec3(p.X - 10.3868, p.Y + 3.8476, p.Z - 0.1442), hinge) / hinge.Length();
+            Check("the flap camera is aft of every point of the flap along its hinge by 0.2 m or more, so no fold reaches it", along >= 3.92 + 0.2, along.ToString("F2"));
+            Check("the flap camera is just aft of the flap: within 2 m of its root's aft end", along <= 2.69 + 2.0, along.ToString("F2"));
+            // The nose is a cylinder r 4.5 below X 6 and tapers to r 4.447 at X 7: 0.2 m or more off it (heat shield tiles 0.04 m).
+            double r = Math.Sqrt(p.Y * p.Y + p.Z * p.Z);
+            double hull = p.X <= 6.0 ? 4.5 : 4.5 - (p.X - 6.0) * 0.053;
+            Check("the flap camera stands 0.25 m or more off the nose (and its tiles), and under 0.6 m", r - hull >= 0.25 && r - hull <= 0.6, (r - hull).ToString("F2"));
+            Check("the flap camera is in the nose's cylinder-to-taper stretch (X 5 to 7.5)", p.X > 5.0 && p.X < 7.5, p.X.ToString("F2"));
+            // The blade at its built pose, two thirds out: in the middle of the picture (within 15 deg of the look).
+            TowerVec3 toBlade = new(9.879 - p.X, -5.695 - p.Y, -0.773 - p.Z);
+            double cos = TowerVec3.Dot(toBlade, flap.Forward) / (toBlade.Length() * flap.Forward.Length());
+            Check("the flap camera looks at the blade", cos > Math.Cos(15.0 * Math.PI / 180.0), (Math.Acos(cos) * 180 / Math.PI).ToString("F1"));
         }
         Check("every live camera keeps a fov inside the game's range", mounts.All(m => m.FovDeg >= 15 && m.FovDeg <= 120));
     }

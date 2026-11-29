@@ -162,4 +162,23 @@ internal sealed class ArmController
         }
         return horizonS;
     }
+
+    /// <summary>
+    /// How long the governor takes from rest at θ to within <paramref name="nearRad"/> of θ*, either way, s (at most
+    /// <paramref name="horizonS"/>): <see cref="TimeToFloor"/> governs with the target as its floor, which lifts an arm
+    /// below it there at once, so an opening needs the floor at the closed stop instead.
+    /// </summary>
+    public double TimeToPose(double theta, double thetaStar, double thetaMin, double thetaMax, double nearRad, double horizonS = 10.0)
+    {
+        var g = new ArmController(Drive, 1.0) { ThetaR = theta };
+        const double h = 0.01;
+        double star = Math.Clamp(thetaStar, thetaMin, thetaMax);
+        for (double t = 0.0; t < horizonS; t += h)
+        {
+            if (Math.Abs(g.ThetaR - star) <= nearRad)
+                return t;
+            g.Govern(h, star, 0.0, thetaMin, 0.0, thetaMin, thetaMax);
+        }
+        return horizonS;
+    }
 }

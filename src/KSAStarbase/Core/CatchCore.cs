@@ -34,6 +34,9 @@ internal enum ArmFlags
     Guard = 2,
     OutOfReach = 4,
     AtOpen = 8,
+
+    /// <summary>Held open about the hull: an arm cannot reach her (<see cref="CatchCore.ReachHolding"/>).</summary>
+    ReachHold = 16,
 }
 
 /// <summary>The ship as the tower measures it this frame, in the tower part frame.</summary>
@@ -88,7 +91,7 @@ internal struct ArmReadout
 
 /// <summary>
 /// The whole catch for one tower, pure: the two arms' plants and controllers, their clamps, the state machine, the
-/// funnel targets from the measured ship, the feed-forward from AFC's plan (or extrapolation), and the signals the
+/// arms' close on the time to go (<see cref="DueLeadS"/>) from AFC's plan (or extrapolation), and the signals the
 /// machine reads. The game side (CatchController) fills a <see cref="CatchInput"/> once a frame on the main thread
 /// and poses the arms at <see cref="ArmReadout.PoseValue"/>; the offline checks drive it with scripted ships.
 ///
@@ -100,10 +103,6 @@ internal sealed class CatchCore
 {
     public const double SubstepS = 1.0 / 240.0;
     public const int MaxSubsteps = 60;
-    // The rate preview's lead. final.md says 0.3 s; that lags the reference 10-15 cm behind the funnel's rounding
-    // (the rate there falls by a third in 0.3 s), so the lead is the plant's own lag instead.
-    public const double PreviewS = 0.1;
-    public const double PreviewSpanS = 0.05;
     public const double OmegaStarSlewDegPerFrame = 2.0;
     public const double AccelFilterS = 0.2;
     public const double CaptureLateralM = 5.0;
@@ -113,6 +112,13 @@ internal sealed class CatchCore
     public const double RollLimitDeg = 8.0, RollBelowDz = 3.0;
     public const double PinTiltLimitDeg = 2.0, PinTiltBelowDz = 1.0;
     public const double AxisTiltLimitDeg = 5.0;
+
+    /// <summary>
+    /// The axis-tilt abort holds below this catch point height, m: where TRACK began on the old y = x line from 10.5 m, so
+    /// a capture under way does not abort a ship still righting itself in its landing burn (10:50 on 2026-11-29 leaned
+    /// 5.6 deg at a catch point 10 m up, and came in 0.8 deg over).
+    /// </summary>
+    public const double AxisTiltBelowDz = 6.0;
     public const double MissedBelowPinsM = 0.3;
     public const double LongFrameS = 0.1;
     public const double UnexpectedN = 50e3;
@@ -136,8 +142,48 @@ internal sealed class CatchCore
     /// <summary>The hull counts as alongside the arms within this of their band (their inner faces' extent about the datum), m.</summary>
     public const double HullBandMarginM = 1.0;
 
-    /// <summary>In ARMED the arms open for an off-box hull this long before it comes alongside them at its vertical speed, s, and this far, m: time to open.</summary>
+    /// <summary>
+    /// The hull counts as coming alongside the arms once it is within this far of their band, m; and as soon
+    /// (<see cref="HullSoon"/>) within this long along its predicted path, s, which with the hull's speed (capped,
+    /// <see cref="HullLeadMaxM"/>) also sets the centre's lead (<see cref="CentreWeight"/>). An arm holds open for an
+    /// off-box or leaning hull from the time it needs to open that far before the hull arrives (<see cref="HullOpenMarginS"/>).
+    /// </summary>
     public const double HullLeadS = 3.0, HullLeadM = 2.0;
+
+    /// <summary>
+    /// An arm holding open for a hull starts this long before the hull arrives past the time it needs to open that far
+    /// from its standoff, s, along the hull's predicted path (the trusted plan, or the measured state braking with its
+    /// filtered acceleration).
+    /// </summary>
+    public const double HullOpenMarginS = 0.5;
+
+    /// <summary>The hull's predicted path is sampled this often for the hold-open, s.</summary>
+    public const double HullPathStepS = 0.1;
+
+    /// <summary>
+    /// The speed part of the centre's lead (<see cref="CentreWeight"/>) is capped at this, m: 3 s at a bellyflop's 46 m/s
+    /// was 140 m, which moved the arms over to a ship still hundreds of metres up that slows to a third of that before its
+    /// hull reaches them. The hold-open is not capped: it goes by the ship's predicted path, which a braking ship already
+    /// shortens, and a 50 m cap left a ship still at 27 m/s 1.9 s, where a 6-8 m opening takes 2.4-3 s.
+    /// </summary>
+    public const double HullLeadMaxM = 50.0;
+
+    /// <summary>
+    /// A ship leaning more than this counts for the arms by its catch point's own vertical (the axis does not say where
+    /// the hull will pass them), deg; the measured axis counts whole from <see cref="CentreFullTiltDeg"/>. In ARMED the
+    /// arms otherwise wait about the target and move their centre over to the measured hull only within the hold-open's
+    /// lead of it (<see cref="CentreWeight"/>): in the 2026-11-29 catches they followed a bellyflopping hull from 400 m
+    /// up (its axis projected down to them, its floor about a hull lying flat) through 50-86 deg of travel, and then
+    /// could not close in time.
+    /// </summary>
+    public const double CentreTiltDeg = 20.0, CentreFullTiltDeg = 10.0;
+
+    /// <summary>
+    /// A ship leaning more than this is in her flip, not leaning into the arms, deg: the hold-open for a leaning hull
+    /// (her measured axis, before it is alongside) waits until she is below it. In the 2026-11-29 catches the hull lay
+    /// 40-90 deg over from 330 m down to 130 m, still braking at 40 m/s, and would have held the arms open from there.
+    /// </summary>
+    public const double FlipTiltDeg = 30.0;
 
     /// <summary>The sensor is read as blind once it shows no rail load for this long while the geometry has both pins resting on the rails, s.</summary>
     public const double SensorBlindS = 0.5;
@@ -147,6 +193,191 @@ internal sealed class CatchCore
 
     /// <summary>In CLOSE the arm follows a closing floor this far behind, s of the floor's rate.</summary>
     public const double CloseLeadS = 0.15;
+
+    /// <summary>
+    /// The snug (<see cref="PadSpringSpec"/>) starts in CLOSE once the lower pin is within this of its strip top, m: the
+    /// pads, 4 m under the rail top, then meet the hull 5.4 m under the pins and about 9 m over her centre of mass.
+    /// </summary>
+    public const double SnugAboveStripM = 1.0;
+
+    /// <summary>The snug starts only for a catch point within these of the target across and along the arms, m (each arm reaches an upright hull 1.48-1.76 m off at the pads' touch).</summary>
+    public const double SnugLateralM = 1.2, SnugAlongM = 0.8;
+
+    /// <summary>
+    /// The snug starts only for a ship leaning at most this, and with her pin line at most this off the rails, deg. A
+    /// leaning hull still gets its room to right itself (the floor keeps the seated pose), so the lean only keeps the far
+    /// pad off her until she is upright; past 12 deg of roll the pins are off the rails' faces at the snug's gap.
+    /// </summary>
+    public const double SnugTiltDeg = 5.0, SnugRollDeg = 12.0;
+
+    /// <summary>Before CONTACT the snug lets go (the arms back out to the floor's gap) past these: the lean and the roll by this much more, the catch point this much further off, deg and m.</summary>
+    public const double SnugEndTiltDeg = 2.0, SnugEndRollDeg = 4.0, SnugEndOffM = 0.3;
+
+    /// <summary>The gap the arms close by goes from the floor's to the snug's, and back, at this, m/s.</summary>
+    public const double SnugRateMps = 0.1;
+
+    /// <summary>
+    /// The cradle the snug holds: about where the ship's pins put her axis when it starts, walked over to the target at
+    /// this, m/s, so a ship off the axis is centred gently (only the offset from the cradle pushes) and not shoved.
+    /// </summary>
+    public const double CradleMps = 0.1;
+
+    /// <summary>
+    /// The snug's hold gives this much past the snug's gap: an arm whose cradle is further than this off the hull follows
+    /// her there, so a hull drifting off an arm never takes a pin off its rail (an upright, centred hull's pin centres are
+    /// 0.12-0.14 m past the rail faces at the snug's gap, and the slack costs the far pin as much again; a 0.1 m slack left
+    /// 6 cm for a hull 0.8 m off the axis), m. The pads' spring reaches as far (its range less the snug gap at the
+    /// defaults): inside it the far pad's spring eases off and the near one pushes her back toward the cradle, 300 kN/m;
+    /// past it the near pad's cap, steady.
+    /// </summary>
+    public const double HoldSlackM = 0.05;
+
+    /// <summary>The pads' spring comes in over this once the snug starts, s, and goes out over <see cref="PadFadeS"/> after SEATED (or a snug let go).</summary>
+    public const double PadShareInS = 0.3, PadFadeS = 1.0;
+
+    /// <summary>
+    /// The stall (2026-11-29, the user: "a detection when a pin has stalled just above the rail, like we already do for
+    /// the cut; a small fall onto the shock absorber won't matter too much"): in CLOSE before CONTACT, with both pins
+    /// this far past their rail faces (over their strips with margin), BOTH pins' undersides within
+    /// <see cref="StallAboveM"/> of their strip tops (the higher pin is the one that falls furthest) and the pins sinking
+    /// slower than <see cref="StallSinkMps"/> for <see cref="StallS"/>, the pins count as on the rails for CONTACT: Held
+    /// follows and AFC cuts the engine, and each pin drops onto its strip at sqrt(2 g 0.3) = 2.4 m/s at most, under AFC's
+    /// own 3 m/s safe drop. A ship leaning along the pin line with one pin low and the other higher is left to the one-pin
+    /// rule (<see cref="OnePinAboveM"/>) and AFC's own stalled-on-catch cut.
+    /// </summary>
+    public const double StallPastFaceM = 0.05, StallAboveM = 0.30, StallSinkMps = 0.05, StallS = 0.5;
+
+    /// <summary>The one-pin stall: one strip bearing (<see cref="CatchStrips.BearingShare"/>) and the other pin within this of its strip top for <see cref="OnePinS"/>, both pins over their strips with margin, m and s.</summary>
+    public const double OnePinAboveM = 0.10, OnePinS = 0.3;
+
+    /// <summary>
+    /// The arms' close on the time to go (2026-11-29, the user: "the arms should just start wide and then come in at their
+    /// own rate with the time to go"; "they come in, they brush the sides of the ship, and then it settles straight onto
+    /// them"). No TRACK state and no closing line by height: in ARMED both arms wait at the standoff, and each falls due
+    /// (<see cref="Due"/>) once the time until the lower pin's underside reaches its strip top (<see cref="StripTau"/>,
+    /// along the trusted plan, else extrapolated) is down to that arm's own travel time to its floor
+    /// (<see cref="TravelS"/>) plus this lead plus <see cref="DueMarginS"/>. From then its gap to the hull goes down
+    /// in that time at a steady rate, easing onto the floor's gap (<see cref="EaseShare"/>) this lead before the pins
+    /// arrive, so each arm comes in at its own rate and reaches the hull as she settles onto the strips, s.
+    /// </summary>
+    public const double DueLeadS = 0.7;
+
+    /// <summary>An arm falls due this much before it needs to (<see cref="DueLeadS"/>), s.</summary>
+    public const double DueMarginS = 0.4;
+
+    /// <summary>
+    /// The close eases onto the floor: the gap's rate comes down to nothing at the floor, at this share of the arms'
+    /// braking at the pads (ArmController.BrakeAccelDeg, 4.5 m/s² at the 21.5 m pad), so the arm settles onto the hull
+    /// rather than arriving at speed for the floor guard to stop.
+    /// </summary>
+    public const double EaseShare = 0.5;
+
+    /// <summary>
+    /// The time to go is never more than braking to rest at the strips from here takes (2 h / |vz|): a plan that says
+    /// later than the ship arrives would make the arms late. Then extrapolated: it says nothing while the pins are over
+    /// <see cref="ExtrapolatedTopM"/> up or the ship leans past <see cref="ExtrapolatedTiltDeg"/> (her flip), m and deg.
+    /// </summary>
+    public const double ExtrapolatedTopM = 40.0, ExtrapolatedTiltDeg = 20.0;
+
+    /// <summary>The time to go is not looked for further than this along a plan, s (infinity past it).</summary>
+    public const double StripTauHorizonS = 30.0;
+
+    /// <summary>The backstop: a scheduled gap is never more than the floor's plus this per metre the lower pin is over its strip top past <see cref="BackstopAboveM"/>, m/m and m.</summary>
+    public const double BackstopPerM = 1.0, BackstopAboveM = 0.3;
+
+    /// <summary>The backstop eases onto the floor's gap over this much of the pins' height, m (as <see cref="EaseShare"/> does the schedule).</summary>
+    public const double BackstopEaseM = 0.5;
+
+    /// <summary>
+    /// The flap floor: while the hull's lowest <see cref="FlapSpanM"/> (the aft flaps) is in the arms' band, no arm face
+    /// comes nearer the hull than its flaps' reach plus <see cref="FlapClearM"/>, m. From that floor to the hull's takes
+    /// about 1.7 s, which sets the last of the close.
+    /// </summary>
+    public const double FlapSpanM = 9.0, FlapClearM = 0.5;
+
+    /// <summary>
+    /// The reach hold (2026-11-29, 15:01: the near arm hugged a hull 2.5-6.7 m across the arms that the far arm could never
+    /// reach, and the ship was lost onto it): once the close is near (the time to go within <see cref="ReachCommitS"/>, the
+    /// pins within <see cref="ReachCommitBelowM"/> of their strips, or an arm's scheduled gap inside the flaps' reach plus
+    /// <see cref="FlapClearM"/>), either arm's rail face, the arm on its closing
+    /// stop, further from the hull's axis at the datum than the pins reach holds both arms at the flaps' reach plus
+    /// <see cref="FlapClearM"/> off the hull, until she is back in reach. It works with the aborts off.
+    /// </summary>
+    public const double ReachCommitS = 1.5, ReachCommitBelowM = 6.0;
+
+    /// <summary>
+    /// The reach hold's wave-off (review 2026-11-29): a ship still reach-held with the pins within this of their strips is
+    /// waved off (<see cref="ReachLost"/>), with the aborts off too: else nothing tells the flight computer, which flies on
+    /// to its plan end and cuts the engine over open arms. A 13:36-like ship that comes back into reach before then is
+    /// still caught. By height only: the time to go (extrapolated, 2 h / v for a braking ship) said 1 s with the pins 18 m
+    /// up at 13:24, leaning 6 deg on her way back into reach, m.
+    /// </summary>
+    public const double ReachWaveOffBelowM = 1.0;
+
+    /// <summary>The reach hold has lasted down to <see cref="ReachWaveOffBelowM"/>: the ship is waved off.</summary>
+    public bool ReachLost;
+
+    /// <summary>
+    /// The first touch (the user, 2026-11-29: "once one bumper makes contact, treat that as the new correct landing
+    /// position, and the other bumper should move in, overriding its schedule"): a pad within the pads' spring range of the
+    /// hull, or the sensor reading this much on a pad, while the arms close (and in reach), the pins within ReachCommitBelowM of
+    /// their strips, her aft flaps past the arms and the pad on the hull above them, closes both to the floor's gap (as fast as the arm goes, easing onto it)
+    /// at once, CLOSE starts, and the snug starts there with its cradle on the hull where she is (no walk back to the
+    /// target), N.
+    /// </summary>
+    public const double TouchN = 1000.0;
+
+    /// <summary>A ship climbing faster than this for this long while the arms close in ARMED ends the close: they wait wide again, m/s and s.</summary>
+    public const double ClimbMps = 0.5, ClimbS = 0.3;
+
+    /// <summary>The schedule per arm: its gap to the hull now (m), its travel time to its floor (s), whether it is due and the time to go when it fell due (s).</summary>
+    public readonly double[] SchedGapM = [double.NaN, double.NaN], TravelS = [double.NaN, double.NaN], DueTau = [double.NaN, double.NaN];
+    public readonly bool[] Due = new bool[2];
+
+    /// <summary>The time until the lower pin's underside reaches its strip top, s (<see cref="DueLeadS"/>).</summary>
+    public double StripTau = double.NaN;
+
+    /// <summary>Both scheduled gaps are at the floor's (and no reach hold): the arms are on the hull.</summary>
+    public bool SchedDone;
+
+    /// <summary>A pad touched the hull (<see cref="TouchN"/>): which arm, and when.</summary>
+    public bool Touched;
+    public int TouchArm = -1;
+    public double TouchedAt = double.NaN;
+
+    /// <summary>The hull's aft flaps are alongside the arms (<see cref="FlapSpanM"/>).</summary>
+    public bool FlapsAlongside;
+
+    /// <summary>Either arm cannot reach the hull: both held off her (<see cref="ReachCommitS"/>).</summary>
+    public bool ReachHolding;
+
+    /// <summary>The arms close on their schedule: an arm due, a pad touched, or the backstop bringing an arm in from the standoff.</summary>
+    public bool Closing => Due[0] || Due[1] || Touched || _backstopIn;
+
+    private readonly double[] _gap0 = new double[2], _tau0 = new double[2], _gapLatch = [double.PositiveInfinity, double.PositiveInfinity];
+    private readonly double[] _rateM = new double[2], _easeS = new double[2];
+
+    // Each arm's angle when it fell due (its own or the standoff's, the more open): its schedule never opens it past that
+    // (review 2026-11-29: 13:24 with the perfect plan, the standoff about a ship swinging 1.5 m toward the starboard arm,
+    // leaning 6 deg, dragged that due arm open from 18.6 to 28.2 deg, too far to get back to her before the pins landed).
+    // Only the floors (the hull's and her flaps') and the hold-opens open it further.
+    private readonly double[] _dueStar = [double.PositiveInfinity, double.PositiveInfinity];
+    private readonly double[] _standoffStar = new double[2], _flapFloor = new double[2], _schedRate = new double[2];
+    private double _riseFor;
+    private bool _touchNow, _backstopIn;
+
+    // The hull the schedule closes about: ARMED's, the catch point's vertical while she is high or leaning, moved over to
+    // her measured axis by CentreWeight as she comes alongside (an axis leaning 13 deg from 79 m up crosses the arms 15 m
+    // off: closing about it swung an arm to its stop for a ship still far above them, 13:28 replayed); each arm keeps the
+    // gap about that and about her catch point's vertical both (a hull righting itself swings its base across the arms
+    // toward that vertical at metres a second: 13:28, 3 m/s from pins 35 m, into an arm already at the flaps' floor).
+    private ShipAxis _about, _aboutUp;
+
+    // The arm angle a gap d off the hull, about both (the more open), and its rate.
+    private double AboutBoth(in ArmFrame f, double d) => Math.Max(f.Target(d, _about, out _), f.Target(d, _aboutUp, out _));
+
+    /// <summary>The snug may start (<see cref="SnugAboveStripM"/>); off only for the checks that compare a catch without it.</summary>
+    public bool SnugEnabled = true;
 
     /// <summary>Pose each arm half the next step ahead (the hull predicted at mid-step); off only for the checks that show why.</summary>
     public bool PredictPose = true;
@@ -169,6 +400,30 @@ internal sealed class CatchCore
     /// <summary>The contact sensor's readings with sliver chunks held over or blended (see <see cref="CatchForceGate"/>).</summary>
     public readonly CatchForceGate Gate = new();
 
+    /// <summary>
+    /// The sprung strips on the rails: their push on the ship this frame, which the game side applies to her body over the
+    /// next one. Both bearing counts as CONTACT's pins on the rails (<see cref="CatchSignals.ContactNow"/>).
+    /// </summary>
+    public readonly CatchStrips Strips;
+
+    /// <summary>The pads' spring: the snug's touch on the hull, applied with the strips' push (<see cref="CatchPads"/>).</summary>
+    public readonly CatchPads Pads;
+
+    /// <summary>The snug holds (<see cref="SnugAboveStripM"/>): the arms close to the snug gap about the cradle; since when.</summary>
+    public bool Snug;
+    public double SnugAt = double.NaN;
+
+    /// <summary>The gap the floor and the schedule's floor are worked out at now, m: the floor's, or the snug's while it holds (ramped).</summary>
+    public double CloseGapM;
+
+    /// <summary>The cradle's centre, tower Y and Z (the vertical the snug holds the arms about).</summary>
+    public double CradleY = double.NaN, CradleZ = double.NaN;
+
+    /// <summary>The pins stalled over the strips (<see cref="StallS"/>, <see cref="OnePinS"/>): CONTACT's pins on the rails until CLOSE is left; and why.</summary>
+    public bool StallContact;
+    public string StallWhy = "";
+    private double _stallFor, _onePinFor;
+
     // The targets the last frame measured, for this frame's substeps.
     private readonly double[] _star = new double[2], _starRate = new double[2], _omegaStar = new double[2];
     private readonly double[] _floor = new double[2], _floorRate = new double[2];
@@ -181,6 +436,10 @@ internal sealed class CatchCore
     private TowerVec3 _lastV;
     private bool _haveLastV;
     private TowerVec3 _accel;
+    private double _lastTilt = double.NaN, _tiltRate;
+
+    // How long the ship has been seen without a break, s: the filtered acceleration settles over a few AccelFilterS.
+    private double _seenFor;
 
     // Readouts.
     public double Dz = double.NaN, Ez = double.NaN, Ey = double.NaN, RollDeg = double.NaN, PinTiltDeg = double.NaN, AxisTiltDeg = double.NaN;
@@ -189,8 +448,19 @@ internal sealed class CatchCore
     public double CEz = double.NaN, CEy = double.NaN;
     public double TimeToFloor = double.NaN, TimeToSeat = double.NaN, PinHeight = double.NaN;
 
-    /// <summary>The ship's hull is alongside the arms' band now, and (with the lead) soon; whether the arms hold open for it this frame.</summary>
+    /// <summary>
+    /// The ship's hull is alongside the arms' band now, and soon (within <see cref="HullLeadM"/> of it in
+    /// <see cref="HullLeadS"/> along its predicted path); whether an arm holds open for it this frame.
+    /// </summary>
     public bool HullAlongside, HullSoon, HoldingOpen;
+
+    /// <summary>
+    /// How far ARMED has moved the arms' centre from the target over to the measured hull, 0 to 1: 0 while the hull's
+    /// base is more than the centre's lead above the arms' band (<see cref="HullLeadS"/> at its speed, at most
+    /// <see cref="HullLeadMaxM"/>) or the ship leans past <see cref="CentreTiltDeg"/>, rising linearly to 1 as the base
+    /// reaches the band; the scheduled close and CLOSE are about the hull whole.
+    /// </summary>
+    public double CentreWeight;
 
     /// <summary>The forces the catch used this frame: the sensor's, with a sliver chunk's replaced by the last whole reading.</summary>
     public CatchForces Forces;
@@ -217,6 +487,9 @@ internal sealed class CatchCore
     public CatchCore(CatchArmsSpec spec)
     {
         Spec = spec;
+        Strips = new CatchStrips(spec.Strips);
+        Pads = new CatchPads(spec.Pads);
+        CloseGapM = spec.GapM;
         for (int i = 0; i < 2; i++)
         {
             Plants[i] = new ArmPlant(spec.Drive, -Math.PI, Math.PI);
@@ -246,6 +519,21 @@ internal sealed class CatchCore
             _pose[i] = phi;
         }
         _snapshotAt = inp.Now;
+        // The pins are on the rails already: the strips under them are spent, and must not lift her off.
+        Strips.Spend(inp.Now, inp.Ship.MassKg, inp.Gravity);
+        EndSnug();
+    }
+
+    // No snug, no stall, no pad push: the floor's gap again.
+    private void EndSnug()
+    {
+        Snug = false;
+        SnugAt = CradleY = CradleZ = double.NaN;
+        CloseGapM = Spec.GapM;
+        StallContact = false;
+        StallWhy = "";
+        _stallFor = _onePinFor = 0.0;
+        Pads.Off();
     }
 
     /// <summary>
@@ -263,9 +551,14 @@ internal sealed class CatchCore
                 Modes[i] = ArmMode.Frozen;
                 Plants[i].Omega = 0.0;
             }
+            // The arms hold where they are: no pads' push on her from a catch no longer driving them.
+            Snug = false;
+            Pads.Off();
             return;
         }
         Machine.Standby(why);
+        Strips.Reset();
+        EndSnug();
         for (int i = 0; i < 2; i++)
         {
             Modes[i] = ArmMode.Off;
@@ -344,6 +637,7 @@ internal sealed class CatchCore
             }
             _lastV = ax.V;
             _haveLastV = true;
+            _seenFor += dt;
             Dz = ax.C.X - datum;
             TowerVec3 atDatum = ax.At(datum);
             Ez = atDatum.Z - inp.TargetZ;
@@ -352,11 +646,18 @@ internal sealed class CatchCore
             PinTiltDeg = CatchGeometry.PinTiltDeg(ax);
             AxisTiltDeg = CatchGeometry.AxisTiltDeg(ax);
             PinHeight = CatchGeometry.PinHeight(ax, point!, datum);
+            // The lean's rate, filtered as the acceleration is: negative for a ship righting itself.
+            if (double.IsFinite(_lastTilt) && dt > 0.0)
+                _tiltRate += ((AxisTiltDeg - _lastTilt) / dt - _tiltRate) * (1.0 - Math.Exp(-dt / AccelFilterS));
+            _lastTilt = AxisTiltDeg;
         }
         else
         {
             _haveLastV = false;
+            _seenFor = 0.0;
             _accel = default;
+            _lastTilt = double.NaN;
+            _tiltRate = 0.0;
             Dz = Ez = Ey = CEz = CEy = RollDeg = PinTiltDeg = AxisTiltDeg = PinHeight = double.NaN;
         }
 
@@ -379,51 +680,61 @@ internal sealed class CatchCore
             : FeedSource.None;
 
         // 4. Targets and signals at the measured ship.
-        double g = Spec.GapM + (now < Machine.BackOffUntil ? BackOffM : 0.0);
-        var funnel = new double[2];
+        // The floor's gap, or the snug's while it holds (ramped either way, so the floor never jumps).
+        double g = CloseGapM + (now < Machine.BackOffUntil ? BackOffM : 0.0);
         var floor = new double[2];
-        ArmReach reachFunnel = ArmReach.None, reachFloor = ArmReach.None;
-        double funnelD = present ? CatchGeometry.Funnel(Dz, r, Spec.GapM, Spec.BlendM, Spec.StandoffM) : Spec.StandoffM;
+        ArmReach reachFloor = ArmReach.None;
+        bool armedInBox = false;
         if (present)
         {
             for (int i = 0; i < 2; i++)
             {
                 ArmFrame f = FrameOf(inp, i);
-                funnel[i] = f.Target(funnelD, ax, out ArmReach rf);
                 floor[i] = FloorAngle(f, ax, point!, r + g, datum, out ArmReach rl);
-                reachFunnel |= rf;
                 reachFloor |= rl;
             }
             signals.InBox = Math.Abs(Ez) <= CaptureLateralM && Math.Abs(Ey) <= CaptureAlongM;
-            // The hull alongside the arms: anywhere from its base to its tip within their band (with the lead, soon).
+            // The hull alongside the arms: anywhere from its base to its tip within their band (soon: along its predicted path).
             double bandLow = datum + Spec.ArmBottomM - HullBandMarginM, bandHigh = datum + Spec.ArmTopM + HullBandMarginM;
             double hullLow = ax.C.X - point!.HullBelowM, hullHigh = ax.C.X + point.HullAboveM;
-            double lead = HullLeadM + Math.Abs(ax.V.X) * HullLeadS;
+            double lead = HullLeadM + Math.Min(HullLeadMaxM, Math.Abs(ax.V.X) * HullLeadS);
             HullAlongside = hullLow < bandHigh && hullHigh > bandLow;
-            HullSoon = hullLow < bandHigh + lead && hullHigh > bandLow - lead;
+            HullSoon = HullComes(ax, point, now, plan, bandLow, bandHigh, HullLeadS);
+            // The arms' centre moves from the target to the hull over the capped lead (the time the arms need to move
+            // before the hull's base reaches their band), whole once the hull is alongside, and only for a ship upright
+            // enough for its axis to say where the hull will pass them.
+            double upright = Math.Clamp((CentreTiltDeg - AxisTiltDeg) / (CentreTiltDeg - CentreFullTiltDeg), 0.0, 1.0);
+            CentreWeight = HullAlongside ? upright : Math.Clamp(1.0 - (hullLow - bandHigh) / lead, 0.0, 1.0) * upright;
             // The wave-off judges the box on the catch point's own lateral place (the axis projected down to the datum
             // from tens of metres up mostly measures the ship's lean in the landing burn, which it rights before it
             // arrives), and, near the arms, on the axis at the datum as well, which there all but is the catch point.
-            // The hold-open below goes by the axis: that is where the hull is when it spans the arm band.
+            // ARMED's centre and hold-open below judge it the same way, and go by the axis only as CentreWeight lets them:
+            // that is where the hull is once it spans the arm band.
             CEz = ax.C.Z - inp.TargetZ;
             CEy = ax.C.Y - inp.TargetY;
             double nearLateral = Spec.StandoffM + r + point.FlapReachM + HullClearM;
-            bool outsideC = !(Math.Abs(CEz) <= CaptureLateralM && Math.Abs(CEy) <= CaptureAlongM)
-                && Math.Abs(CEz) <= nearLateral && Math.Abs(CEy) <= NearAlongM;
+            bool boxC = Math.Abs(CEz) <= CaptureLateralM && Math.Abs(CEy) <= CaptureAlongM;
+            armedInBox = boxC && (Dz >= NearAxisBelowDz || signals.InBox);
+            bool outsideC = !boxC && Math.Abs(CEz) <= nearLateral && Math.Abs(CEy) <= NearAlongM;
             bool outsideAxis = Dz < NearAxisBelowDz && !signals.InBox && Math.Abs(Ez) <= nearLateral && Math.Abs(Ey) <= NearAlongM;
             signals.NearOutsideBox = HullAlongside && (outsideC || outsideAxis);
             signals.Dz = Dz;
             signals.DzRate = ax.V.X;
-            signals.FunnelActive = funnelD < Spec.StandoffM - 1e-9;
-            signals.FloorReached = Dz <= CatchGeometry.FloorDz(Spec.GapM, Spec.BlendM);
+            Schedule(inp, fz, signals.SensorOn, ax, point, r, g, datum, now, plan, floor, armedInBox, dt);
+            signals.Closing = Closing;
+            signals.ReachLost = ReachLost;
+            signals.Touch = _touchNow;
+            signals.OnHull = SchedDone;
+            signals.FloorReached = Dz <= CatchGeometry.FloorDz(Spec.GapM, Spec.BlendM) || SchedDone;
             double w = Math.Max(1.0, ship.MassKg * inp.Gravity);
             signals.ForcesHeld = signals.SensorOn && fz.Held;
             (double h1, double h2) = CatchGeometry.PinHeights(ax, point!, datum);
             double speed = ax.V.Length();
             bool restsByGeometry = h1 <= ContactNearM && h2 <= ContactNearM && speed < ContactStillMps;
             // A sensor that sees no rail load under pins the geometry has resting on the rails is blind (the pair or its
-            // mapping is not what the game gives); without this the catch would wait in CLOSE for a CONTACT that never comes.
-            bool blindNow = signals.SensorOn && Machine.State == CatchState.Close && !Machine.Contact
+            // mapping is not what the game gives); without this the catch would wait in CLOSE for a CONTACT that never comes,
+            // or (CONTACT made by the strips) for a SEATED that never comes.
+            bool blindNow = signals.SensorOn && Machine.State == CatchState.Close
                 && restsByGeometry && speed < StillMps && !(fz.RailContactPort && fz.RailContactStbd);
             _blindFor = blindNow ? _blindFor + dt : 0.0;
             if (_blindFor >= SensorBlindS - 1e-9)
@@ -432,7 +743,17 @@ internal sealed class CatchCore
                 SensorAlarm = "THE SENSOR SEES NO RAIL LOAD: CONTACT AND SEATED GO BY THE GEOMETRY";
                 signals.SensorOn = false;
             }
-            signals.ContactNow = signals.SensorOn ? fz.RailContactPort && fz.RailContactStbd : restsByGeometry;
+            // The strips: their push for the next frame, from the ship as measured and the arms where they are. Both
+            // bearing is the pins on the rails for CONTACT (its three readings, then Held and the engine cut, as on legs):
+            // the plan's end is unchanged (the pins aim for the rail top, the strips fully pressed), so the ship meets the
+            // strips 0.4 m above it with the plan still flying, and the cut lets the spring lower her onto the rails.
+            bool railsLoaded = signals.SensorOn ? fz.RailContactPort && fz.RailContactStbd : restsByGeometry;
+            ArmFrame fp = inp.Port, fs = inp.Stbd;
+            Strips.Step(now, dt, ax, point!, datum, fp, fp.PhiOfValue(inp.PortValue), fs, fs.PhiOfValue(inp.StbdValue), ship.MassKg, inp.Gravity,
+                railsLoaded, signals.ForcesHeld);
+            Stall(now, dt, ship.MassKg * inp.Gravity);
+            signals.ContactNow = railsLoaded || Strips.Caught || StallContact;
+            signals.ContactStall = StallContact && !(railsLoaded || Strips.Caught);
             signals.SeatedNow = fz.Rail >= 0.5 * w && fz.RailPort >= 0.15 * w && fz.RailStbd >= 0.15 * w;
             signals.Still = speed < StillMps;
             signals.HullStill = Math.Sqrt(ax.V.Y * ax.V.Y + ax.V.Z * ax.V.Z) < HullStillMps;
@@ -442,11 +763,11 @@ internal sealed class CatchCore
             bool settling = afterContact && now - Machine.ContactTime < CatchMachine.SettleS;
             signals.UnexpectedContact = signals.SensorOn && !afterContact && !settling && !fz.Held
                 && (fz.Other > UnexpectedN || fz.PadPort > UnexpectedN || fz.PadStbd > UnexpectedN);
-            signals.Reach = (reachFunnel | reachFloor).HasFlag(ArmReach.OutOfReach) && Dz < ReachBelowDz;
+            signals.Reach = reachFloor.HasFlag(ArmReach.OutOfReach) && Dz < ReachBelowDz;
             signals.AlongArm = Math.Abs(Ey) > AlongArmLimitM && Dz < AlongArmBelowDz;
             signals.Roll = RollDeg > RollLimitDeg && Dz < RollBelowDz;
             signals.PinTilt = PinTiltDeg > PinTiltLimitDeg && Dz < PinTiltBelowDz;
-            signals.AxisTilt = AxisTiltDeg > AxisTiltLimitDeg;
+            signals.AxisTilt = AxisTiltDeg > AxisTiltLimitDeg && Dz < AxisTiltBelowDz;
             signals.Missed = PinHeight < -MissedBelowPinsM;
             // At the floor, each rail's face must be inside its pin's reach (pin-line tilt with a tall arm face, a roll, a reach limit).
             if (Dz < RailsBelowDz)
@@ -479,43 +800,93 @@ internal sealed class CatchCore
                 _floorReached = false;
             // Below the commit height the catch goes on: an abort there would open the arms with the pins about to land,
             // and a rail out of the pins' reach is caught by its own check.
-            signals.TimeBudget = !_floorReached && PinHeight > CommitAboveM && ttf > MinBudgetS && ttf > TimeToSeat - BudgetMarginS;
+            // Not on a ship only just seen: extrapolated, her filtered deceleration starts from nothing (three of its time
+            // constants to settle), so she looks to land seconds sooner than she will.
+            signals.TimeBudget = !_floorReached && PinHeight > CommitAboveM && ttf > MinBudgetS && ttf > TimeToSeat - BudgetMarginS
+                && (plan != null || _seenFor >= 3.0 * AccelFilterS);
         }
         else
         {
             TimeToFloor = TimeToSeat = double.NaN;
             HullAlongside = HullSoon = false;
+            CentreWeight = 0.0;
+            Strips.Absent(dt);
+            _stallFor = _onePinFor = 0.0;
+            ResetSchedule();
         }
         signals.LongFrame = dt > LongFrameS;
 
         // ARMED waits at the standoff, held open for an off-box hull coming alongside; an abort before CONTACT opens fully.
+        // The box is judged as the wave-off judges it (the catch point, and near the arms the axis at the datum), and the
+        // hull counts where it will pass the arms: its catch point's vertical while it is high or leaning, moved over to
+        // its measured axis by CentreWeight as it comes alongside.
         var armedStar = new double[2];
         var abortStar = new double[2];
         bool open = true;
-        bool offBox = present && !signals.InBox && HullSoon;
+        bool offBox = present && !armedInBox;
+        ShipAxis measured = present ? ax with { V = default, Omega = default } : default;
         double clearM = r + (point?.FlapReachM ?? CatchPointSpec.DefaultFlapReachM) + HullClearM;
+        var targetAxis = new ShipAxis(new TowerVec3(datum, inp.TargetY, inp.TargetZ), new TowerVec3(1, 0, 0), new TowerVec3(0, 0, 1), default);
+        // A leaning hull's base is where its axis meets the arms, and goes over toward its catch point's vertical as the
+        // ship rights itself: each arm keeps clear of both, so it does not close on the base only to open again for it as
+        // it swings out (10:46 on 2026-11-29: 5 deg over, 5 m off, the base swung 2-3 m across the arms).
+        ShipAxis hull = present ? Blend(Vertical(ax), ax, CentreWeight, datum) : targetAxis, hullUp = present ? Vertical(ax) : targetAxis;
+        // The standoff about the ship once one is in the capture box, so both arms then close the same way; else about the target.
+        bool aboutShip = present && armedInBox && Machine.State != CatchState.Abort;
+        ShipAxis centre = aboutShip ? Blend(targetAxis, ax, CentreWeight, datum) : targetAxis;
+        ShipAxis centreUp = aboutShip ? Blend(targetAxis, Vertical(ax), CentreWeight, datum) : targetAxis;
         HoldingOpen = false;
         for (int i = 0; i < 2; i++)
         {
             ArmFrame f = FrameOf(inp, i);
-            // The standoff about the ship once one is in the capture box, so both arms then close the same way; else about the target.
-            var targetAxis = new ShipAxis(new TowerVec3(datum, inp.TargetY, inp.TargetZ), new TowerVec3(1, 0, 0), new TowerVec3(0, 0, 1), default);
-            if (present && signals.InBox && Machine.State != CatchState.Abort)
-                targetAxis = ax with { V = default };
-            double standoff = Math.Clamp(f.Target(Spec.StandoffM, targetAxis, out _), f.PhiMin, f.PhiMax);
+            double standoff = Math.Clamp(Math.Max(f.Target(Spec.StandoffM, centre, out _), f.Target(Spec.StandoffM, centreUp, out _)), f.PhiMin, f.PhiMax);
             double phiNow = f.PhiOfValue(i == 0 ? inp.PortValue : inp.StbdValue);
             // Opening moves an arm away from a ship on its inner side, and toward one beyond it: an arm opens only for a ship inside it.
-            bool inside = !present || ShipInside(f, phiNow, ax);
+            bool inside = !present || ShipInside(f, phiNow, hull);
             armedStar[i] = standoff;
-            if (offBox && inside && WithinArm(f, phiNow, ax, clearM))
+            _standoffStar[i] = standoff;
+            // Every arm face the hull's reach plus a metre off its axis: |Ez| + R + flapReach + 1 from the target, or fully
+            // open. Alongside, about the hull as measured. Before that, about where her catch point will be as her hull
+            // comes alongside (along the trusted plan; extrapolated, the nearer of that and where she is now, since a ship
+            // steering in swings across by metres in a second or two), held open from as long before then as this arm
+            // needs to open that far, and only for a ship still off the box there. A lead capped in metres left a ship
+            // still at 27 m/s 1.9 s for the 2.4 s a 6 m opening takes; one uncapped, about the hull now, held the arms open
+            // from 130 m up for a ship AFC was steering into the box (10:46 on 2026-11-29, 8 m off at 40 m/s, braking).
+            double clear = standoff;
+            if (offBox && inside && WithinArm(f, phiNow, hull, clearM))
             {
-                // Every arm face the hull's reach plus a metre off its axis: |Ez| + R + flapReach + 1 from the target, or fully open.
-                double clear = Math.Min(f.Target(clearM, ax, out _), f.PhiMax);
-                if (clear > standoff)
+                double c = Math.Min(Math.Max(f.Target(clearM, hull, out _), f.Target(clearM, hullUp, out _)), f.PhiMax);
+                if (HullAlongside)
+                    clear = Math.Max(clear, c);
+                else if (ArrivesWithin(i, f, inp, ax, point!, now, plan, standoff, f.PhiMax, out double tA, out TowerVec3 cA) && OffBoxAt(cA, inp))
                 {
-                    armedStar[i] = clear;
-                    HoldingOpen = true;
+                    // The hull as now (its lean, CentreWeight's blend), moved over to where her catch point will be then.
+                    ShipAxis moved = ax with { C = cA, V = default, Omega = default }, thereUp = Vertical(moved);
+                    double cThere = Math.Min(Math.Max(f.Target(clearM, Blend(thereUp, moved, CentreWeight, datum), out _), f.Target(clearM, thereUp, out _)), f.PhiMax);
+                    if (plan == null)
+                        cThere = Math.Min(cThere, c);
+                    if (cThere > clear && tA <= OpenTime(i, f, standoff, cThere))
+                        clear = cThere;
                 }
+            }
+            // The measured axis itself, in the box or not, once the hull is alongside, or soon for a ship leaning past
+            // CentreFullTiltDeg that is not righting itself in time (where CentreWeight no longer moves the centre over to
+            // her): a catch point on the target with the hull leaning 18 deg across the arms had them wait about the target
+            // and met them 2 m inside her hull. A ship coming out of her flip (past FlipTiltDeg, or righting herself before
+            // she arrives at her filtered rate) counts by her catch point's vertical as before. Inside the arm by her axis or by her catch point's vertical: a hull
+            // leaning across an arm reaches the arms beyond its face (18 deg, 10 m out) and sweeps in toward her catch
+            // point as she comes down, so the arm opens wide for it ahead of time, and not only once her axis is inside.
+            if (present && (ShipInside(f, phiNow, measured) || ShipInside(f, phiNow, hullUp)) && WithinArm(f, phiNow, measured, clearM))
+            {
+                double c = Math.Min(f.Target(clearM, measured, out _), f.PhiMax);
+                if (c > clear && (HullAlongside || (AxisTiltDeg > CentreFullTiltDeg && AxisTiltDeg < FlipTiltDeg
+                    && ArrivesWithin(i, f, inp, ax, point!, now, plan, standoff, c, out double tA, out _) && AxisTiltDeg + _tiltRate * tA > CentreFullTiltDeg)))
+                    clear = c;
+            }
+            if (clear > standoff)
+            {
+                armedStar[i] = clear;
+                HoldingOpen = true;
             }
             abortStar[i] = inside ? f.PhiMax : standoff;
             // An arm the limiter holds short (an interlock band) is as open as it can be.
@@ -547,7 +918,20 @@ internal sealed class CatchCore
             SensorBlind = false;
             SensorAlarm = "";
             _blindFor = 0.0;
+            // A new attempt latches the next ship afresh (this frame's push, already worked out, stands).
+            if (after != before)
+                Strips.Reset();
         }
+        // The stall is CLOSE's own: a ship that rose out of it, or a catch past it, starts afresh.
+        if (after != CatchState.Close)
+        {
+            StallContact = false;
+            StallWhy = "";
+            _stallFor = _onePinFor = 0.0;
+        }
+        UpdateSnug(inp, present, ax, point, datum, after, reachFloor, floor, dt);
+        Machine.CradledNow = Touched && Snug && !ReachHolding && !Machine.Contact;
+        ShipAxis cradleAxis = new(new TowerVec3(datum, CradleY, CradleZ), new TowerVec3(1, 0, 0), new TowerVec3(0, 0, 1), default);
 
         // 6. The targets for the next frame, by state.
         for (int i = 0; i < 2; i++)
@@ -557,27 +941,58 @@ internal sealed class CatchCore
             double star, starRate = 0.0, omegaStar = 0.0, fl, flRate = 0.0;
             switch (after)
             {
+                // The floor (R + gap about the measured hull) only once the hull is alongside the arms: about a ship still
+                // above them, or lying flat in its bellyflop, it drove the arms fully open from 300 m up (2026-11-29).
+                // The arms wait at the standoff (held open wider for a hull off the box or leaning in), each closing on its
+                // own schedule once due (SchedStar), with the flaps' floor while they pass.
+                case CatchState.Armed when present:
+                {
+                    bool holdOpen = armedStar[i] > _standoffStar[i] + 1e-9;
+                    double sched = holdOpen ? armedStar[i] : SchedStar(f, r, i);
+                    double schedRate = holdOpen ? 0.0 : SchedRate(i, sched);
+                    fl = HullAlongside ? Math.Max(floor[i], _flapFloor[i]) : f.PhiMin;
+                    flRate = HullAlongside ? Rate(f, ax, point!, datum, r + g) : 0.0;
+                    // Never onto the floor itself: CloseLeadS behind it as it closes, as in CLOSE, so the floor guard stays out of it.
+                    double lead = HullAlongside ? fl + Math.Max(0.0, -flRate) * CloseLeadS : f.PhiMin;
+                    star = Math.Max(sched, lead);
+                    starRate = omegaStar = sched >= lead ? schedRate : flRate;
+                    break;
+                }
                 case CatchState.Armed:
                     star = armedStar[i];
-                    fl = present ? floor[i] : f.PhiMin;
+                    fl = f.PhiMin;
                     break;
                 case CatchState.Abort:
                     star = abortStar[i];
-                    fl = present ? floor[i] : f.PhiMin;
+                    fl = present && HullAlongside ? floor[i] : f.PhiMin;
                     break;
-                case CatchState.Track:
-                    star = funnel[i];
-                    fl = floor[i];
-                    if (Feed != FeedSource.None)
-                    {
-                        starRate = Rate(f, ax, point!, datum, r, funnelOnly: true);
-                        omegaStar = Preview(f, ax, point!, datum, r, now, plan);
-                    }
-                    flRate = Rate(f, ax, point!, datum, r + g, funnelOnly: false);
+                // CLOSE before the arm's schedule is at the floor (CLOSE on the old floor height): it goes on closing on it.
+                case CatchState.Close when present && !Snug && !Machine.Contact && SchedGapM[i] > g + 1e-6:
+                {
+                    fl = Math.Max(floor[i], _flapFloor[i]);
+                    flRate = Rate(f, ax, point!, datum, r + g);
+                    double lead = fl + Math.Max(0.0, -flRate) * CloseLeadS, sched = SchedStar(f, r, i);
+                    star = Math.Max(lead, sched);
+                    starRate = omegaStar = sched >= lead ? SchedRate(i, sched) : flRate;
                     break;
+                }
                 case CatchState.Close:
                     fl = floor[i];
-                    flRate = starRate = omegaStar = Rate(f, ax, point!, datum, r + g, funnelOnly: false);
+                    flRate = starRate = omegaStar = Rate(f, ax, point!, datum, r + g);
+                    if (Snug)
+                    {
+                        // The snug's hold: the cradle about where she came in, but never more closed than the floor (the
+                        // arm yields to a hull coming at it, and never pushes but by the spring) and never more open than
+                        // HoldSlackM past the hull (it follows one drifting off it, so the pin stays on its rail).
+                        double cradle = f.Target(r + g, cradleAxis, out _);
+                        double slack = FloorAngle(f, ax, point!, r + g + HoldSlackM, datum, out _);
+                        double hold = Math.Min(cradle, slack);
+                        // On the floor, CloseLeadS behind it as it closes (below), so a hull that stops at once costs that margin.
+                        double lead = fl + Math.Max(0.0, -flRate) * CloseLeadS;
+                        star = Math.Max(lead, hold);
+                        starRate = omegaStar = star > lead ? (hold < cradle ? Rate(f, ax, point!, datum, r + g + HoldSlackM) : 0.0) : flRate;
+                        break;
+                    }
                     // A floor that closes (the hull moving off this arm, as in the swing about the first pin to land)
                     // can stop at once: the arm follows it CloseLeadS behind, so the stop costs that margin and not the
                     // floor guard.
@@ -601,8 +1016,10 @@ internal sealed class CatchCore
                 flags |= ArmFlags.Floor;
             if (Controllers[i].GuardActive)
                 flags |= ArmFlags.Guard;
-            if ((reachFunnel | reachFloor).HasFlag(ArmReach.OutOfReach) && present && after is CatchState.Track or CatchState.Close)
+            if (reachFloor.HasFlag(ArmReach.OutOfReach) && present && (after == CatchState.Close || (after == CatchState.Armed && Machine.Closing)))
                 flags |= ArmFlags.OutOfReach;
+            if (ReachHolding && present && after is CatchState.Armed or CatchState.Close)
+                flags |= ArmFlags.ReachHold;
             if (Plants[i].Theta >= f.PhiMax - 1e-6)
                 flags |= ArmFlags.AtOpen;
             Arms[i].Flags = flags;
@@ -612,6 +1029,476 @@ internal sealed class CatchCore
         // 7. Clamp, approach and release, then the poses.
         Advance(inp, fz, dt, present, ax, point, r, datum, setpoint, signals.HullStill, signals.SensorOn);
         Pose(inp, present, ax, r);
+
+        // 8. The pads' push for the next frame, at the arms as posed: in while the snug holds, out over PadFadeS after
+        // SEATED or a snug let go, and none outside CLOSE and CLAMP.
+        double share = Pads.Share;
+        if (after == CatchState.Close && Snug)
+            share = Math.Min(1.0, share + dt / PadShareInS);
+        else if (after is CatchState.Close or CatchState.Clamp)
+            share = Math.Max(0.0, share - dt / PadFadeS);
+        else
+            share = 0.0;
+        if (present)
+            Pads.Step(ax, point!, inp.Port, inp.Port.PhiOfValue(Arms[0].PoseValue), Modes[0] is ArmMode.Position or ArmMode.Approach ? Plants[0].Omega : 0.0,
+                inp.Stbd, inp.Stbd.PhiOfValue(Arms[1].PoseValue), Modes[1] is ArmMode.Position or ArmMode.Approach ? Plants[1].Omega : 0.0, share);
+        else
+            Pads.Off();
+    }
+
+    /// <summary>
+    /// The snug, after the machine's step: starts in CLOSE before CONTACT at a pad's first touch (<see cref="TouchN"/>,
+    /// its cradle latched where her pins put her axis and kept there), or once the lower pin is within
+    /// <see cref="SnugAboveStripM"/> of its strip top with both arms in reach and on their floor, the catch point within
+    /// <see cref="SnugLateralM"/> and <see cref="SnugAlongM"/> of the target and the ship upright and aligned enough;
+    /// latches the cradle where her pins put her axis; lets go before CONTACT if any of that is lost by more than its
+    /// margin; ends with CLOSE. An arm still closing onto its floor (one late from ARMED, 13:24) only goes on closing, to the
+    /// snug's gap instead of the floor's. The gap the arms close by ramps to the snug's and back at
+    /// <see cref="SnugRateMps"/>. The cradle walks to the target at <see cref="CradleMps"/>, and comes along at once with a
+    /// ship moving toward the target (each way across and along the arms), so the hold only ever resists her moving off
+    /// it: in 13:36 AFC brought the ship back to the axis at 0.4 m/s in her last metres, which a cradle walking at 0.1 m/s
+    /// would have pushed against with the near pad's cap.
+    /// </summary>
+    private void UpdateSnug(in CatchInput inp, bool present, in ShipAxis ax, CatchPointSpec? point, double datum, CatchState after, ArmReach reach,
+        double[] floor, double dt)
+    {
+        double snugGap = Math.Min(Spec.Pads.SnugGapM, Spec.GapM);
+        if (after != CatchState.Close || !present || point == null)
+        {
+            Snug = false;
+            SnugAt = CradleY = CradleZ = double.NaN;
+        }
+        else
+        {
+            double overStrip = PinHeight - Spec.Strips.StrokeM;
+            bool outOfReach = reach.HasFlag(ArmReach.OutOfReach);
+            if (!Snug)
+            {
+                // Only before CONTACT: the snug is the pads on her before the pins bear (one started holds on to SEATED). After
+                // a pad's first touch, where she is is the centre: no height or offset gates, only the reach and her lean.
+                bool place = Touched ? !ReachHolding
+                    : overStrip <= SnugAboveStripM && Math.Abs(CEz) <= SnugLateralM && Math.Abs(CEy) <= SnugAlongM && !ReachHolding
+                        && Math.Max(SchedGapM[0], SchedGapM[1]) <= Spec.GapM + 1e-6;
+                if (SnugEnabled && !Machine.Contact && place && Modes[0] == ArmMode.Position && Modes[1] == ArmMode.Position && !outOfReach
+                    && AxisTiltDeg <= SnugTiltDeg && RollDeg <= SnugRollDeg)
+                {
+                    Snug = true;
+                    SnugAt = inp.Now;
+                    ShipAxis seated = CatchGeometry.SeatedPose(ax, point, datum);
+                    CradleY = seated.C.Y;
+                    CradleZ = seated.C.Z;
+                }
+            }
+            else if (!Machine.Contact && (outOfReach || ReachHolding || AxisTiltDeg > SnugTiltDeg + SnugEndTiltDeg || RollDeg > SnugRollDeg + SnugEndRollDeg
+                || (!Touched && (Math.Abs(CEz) > SnugLateralM + SnugEndOffM || Math.Abs(CEy) > SnugAlongM + SnugEndOffM))))
+            {
+                Snug = false;
+                SnugAt = CradleY = CradleZ = double.NaN;
+            }
+        }
+        if (Snug)
+        {
+            CloseGapM = Math.Max(snugGap, CloseGapM - SnugRateMps * dt);
+            // A ship moving toward the target takes the cradle with her, each way (past it, the cradle stops on it).
+            ShipAxis seated = CatchGeometry.SeatedPose(ax, point!, datum);
+            CradleY = Toward(CradleY, seated.C.Y, inp.TargetY);
+            CradleZ = Toward(CradleZ, seated.C.Z, inp.TargetZ);
+            double dy = inp.TargetY - CradleY, dz = inp.TargetZ - CradleZ, d = Math.Sqrt(dy * dy + dz * dz);
+            // After a pad's first touch the centre is where she came in: the cradle stays there (and still follows her toward the target).
+            double step = Touched ? 0.0 : CradleMps * dt;
+            if (d <= step)
+            {
+                CradleY = inp.TargetY;
+                CradleZ = inp.TargetZ;
+            }
+            else
+            {
+                CradleY += dy * step / d;
+                CradleZ += dz * step / d;
+            }
+        }
+        else if (after == CatchState.Close || (after == CatchState.Armed && Machine.Closing))
+            CloseGapM = Math.Min(Spec.GapM, CloseGapM + SnugRateMps * dt);
+        else
+            CloseGapM = Spec.GapM;
+    }
+
+    // The cradle's place on one axis with the hull at h: the hull's own where she is nearer the target on the cradle's
+    // side, the target where she is past it, else the cradle's.
+    private static double Toward(double cradle, double hull, double target)
+    {
+        double c = cradle - target, h = hull - target;
+        if (Math.Sign(h) != Math.Sign(c))
+            return target;
+        return Math.Abs(h) < Math.Abs(c) ? hull : cradle;
+    }
+
+    /// <summary>
+    /// The stall (<see cref="StallS"/>, <see cref="OnePinS"/>), in CLOSE before CONTACT with the strips on: both pins over
+    /// their strips with <see cref="StallPastFaceM"/> past their rail faces, and either the higher pin (so both) within
+    /// <see cref="StallAboveM"/> of its strip top with the pins sinking slower than <see cref="StallSinkMps"/>, or one strip
+    /// bearing and the other pin within <see cref="OnePinAboveM"/> of its top. Latches <see cref="StallContact"/>.
+    /// </summary>
+    private void Stall(double now, double dt, double weightN)
+    {
+        if (Machine.State != CatchState.Close || Machine.Contact || !Spec.Strips.Enabled || StallContact)
+        {
+            if (Machine.State != CatchState.Close || Machine.Contact)
+                _stallFor = _onePinFor = 0.0;
+            return;
+        }
+        StripSide a = Strips.Sides[0], b = Strips.Sides[1];
+        bool over = a.Over && b.Over && a.PastM >= StallPastFaceM && b.PastM >= StallPastFaceM;
+        // The higher pin bounds the drop: with both within StallAboveM neither falls further than that onto its strip.
+        double high = Math.Max(a.HeightM, b.HeightM), sink = Math.Max(a.U, b.U);
+        double w = Strips.Latched ? Strips.WeightN : weightN;
+        bool stalled = over && high <= StallAboveM && sink < StallSinkMps;
+        bool onePin = over && ((a.Fn >= CatchStrips.BearingShare * w && b.HeightM <= OnePinAboveM) || (b.Fn >= CatchStrips.BearingShare * w && a.HeightM <= OnePinAboveM));
+        _stallFor = stalled ? _stallFor + dt : 0.0;
+        _onePinFor = onePin ? _onePinFor + dt : 0.0;
+        if (_stallFor >= StallS - 1e-9)
+        {
+            StallContact = true;
+            StallWhy = $"THE PINS STALLED {Math.Max(0.0, high):0.00} M OVER THE STRIPS";
+        }
+        else if (_onePinFor >= OnePinS - 1e-9)
+        {
+            StallContact = true;
+            StallWhy = $"ONE PIN ON ITS STRIP, THE OTHER STALLED {Math.Max(0.0, Math.Max(a.HeightM, b.HeightM)):0.00} M OVER ITS OWN";
+        }
+    }
+
+    // No ship, or no capture: nothing due, nothing touched, the gaps open again.
+    private void ResetSchedule()
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            Due[i] = false;
+            DueTau[i] = TravelS[i] = SchedGapM[i] = double.NaN;
+            _gapLatch[i] = double.PositiveInfinity;
+            _schedRate[i] = 0.0;
+            _flapFloor[i] = double.NegativeInfinity;
+            _dueStar[i] = double.PositiveInfinity;
+        }
+        StripTau = double.NaN;
+        Touched = _touchNow = _backstopIn = SchedDone = ReachHolding = ReachLost = FlapsAlongside = false;
+        TouchArm = -1;
+        TouchedAt = double.NaN;
+        _riseFor = 0.0;
+    }
+
+    /// <summary>
+    /// The arms' schedule (<see cref="DueLeadS"/>) for this frame, before the machine's step: the time to go, each arm's
+    /// travel time and due, the flap floor, the reach hold, the first touch, and each arm's scheduled gap and its rate.
+    /// </summary>
+    private void Schedule(in CatchInput inp, in CatchForces fz, bool sensorOn, in ShipAxis ax, CatchPointSpec point, double r, double g, double datum, double now,
+        ICatchPlan? plan, double[] floor, bool inBox, double dt)
+    {
+        CatchState st = Machine.State;
+        _touchNow = false;
+        if (st is not (CatchState.Armed or CatchState.Close))
+        {
+            ResetSchedule();
+            return;
+        }
+        double hp = PinHeight - Spec.Strips.StrokeM;
+        StripTau = StripTime(now, ax, point, datum, plan);
+        double tau = StripTau;
+        bool sinking = ax.V.X < -1e-3 && AxisTiltDeg <= ExtrapolatedTiltDeg;
+        if (plan == null && (hp > ExtrapolatedTopM || AxisTiltDeg > ExtrapolatedTiltDeg))
+            tau = double.PositiveInfinity;
+        else if (sinking)
+            tau = Math.Min(tau, 2.0 * Math.Max(0.0, hp) / -ax.V.X);
+        StripTau = tau;
+        // A climb ends the close in ARMED: the arms wait wide again, and stay so while she climbs (no arm falls due, no
+        // backstop: review 2026-11-29, a climb from pins 1-4 m over the strips had the backstop bring the arms straight back
+        // in, Capturing until she was 8 m up, the arms opening only 1 m per metre she climbed).
+        _riseFor = ax.V.X > ClimbMps ? _riseFor + dt : 0.0;
+        bool climbing = st == CatchState.Armed && _riseFor >= ClimbS - 1e-9;
+        if (climbing && Closing)
+        {
+            double rise = _riseFor;
+            ResetSchedule();
+            _riseFor = rise;
+            StripTau = tau;
+        }
+        // The aft flaps: the hull's lowest FlapSpanM in the arms' band (with its margin).
+        double bandLow = datum + Spec.ArmBottomM - HullBandMarginM, bandHigh = datum + Spec.ArmTopM + HullBandMarginM;
+        double cosT = Math.Max(0.5, ax.A.X);
+        double baseX = ax.C.X - point.HullBelowM * cosT, flapTop = baseX + FlapSpanM * cosT;
+        FlapsAlongside = flapTop > bandLow && baseX < bandHigh;
+        double standoffGap = Spec.StandoffM - r;
+        _about = Blend(Vertical(ax), ax, CentreWeight, datum);
+        _aboutUp = Vertical(ax);
+        ShipAxis aboutMoving = _about with { V = ax.V, Omega = CentreWeight >= 1.0 ? ax.Omega : default }, upMoving = _aboutUp with { V = ax.V };
+        for (int i = 0; i < 2; i++)
+        {
+            ArmFrame f = FrameOf(inp, i);
+            _flapFloor[i] = FlapsAlongside ? AboutBoth(f, r + point.FlapReachM + FlapClearM) : f.PhiMin;
+            bool driven = Modes[i] is ArmMode.Position or ArmMode.Approach;
+            double th = driven ? Controllers[i].ThetaR : f.PhiOfValue(i == 0 ? inp.PortValue : inp.StbdValue);
+            double om = driven ? Controllers[i].OmegaR : 0.0;
+            TravelS[i] = Controllers[i].TimeToFloor(th, om, Math.Max(floor[i], f.PhiMin), f.PhiMin, f.PhiMax, FloorNearRad, 8.0);
+            // Only for a ship in the capture box (as ARMED judges it): one off it is ARMED's to hold open for and wave off.
+            if (!Due[i] && !climbing && inBox && double.IsFinite(tau) && tau <= TravelS[i] + DueLeadS + DueMarginS)
+            {
+                Due[i] = true;
+                DueTau[i] = tau;
+                _dueStar[i] = Math.Max(th, double.IsFinite(_standoffStar[i]) ? _standoffStar[i] : th);
+                _gap0[i] = Math.Max(g, f.PadGap(th, _about, r));
+                _tau0[i] = tau;
+                // The gap's excess over the floor's, G, goes down at m from now and eases to nothing over the last B
+                // seconds before DueLeadS at a = m / B: m (T - B / 2) = G with T the time to DueLeadS. Too late for
+                // that, the parabola alone from where it would have been.
+                double a = EaseShare * ArmController.BrakeAccel * Spec.PadAlongM;
+                double big = _gap0[i] - g, span = Math.Max(1e-3, tau - DueLeadS), disc = span * span - 2.0 * big / a;
+                _rateM[i] = disc >= 0.0 ? a * (span - Math.Sqrt(disc)) : a * span;
+                _easeS[i] = disc >= 0.0 ? _rateM[i] / a : span;
+            }
+        }
+        // The reach hold: each arm's rail face, the arm on its closing stop, within the pins' reach of the hull's axis at
+        // the datum, judged once the close is near.
+        bool reachBad = false;
+        for (int i = 0; i < 2; i++)
+        {
+            ArmFrame f = FrameOf(inp, i);
+            reachBad |= f.RailDistance(f.PhiMin, ax.At(datum)) > point.PinCentreOut - RailOverlapM;
+        }
+        // Near: soon, low, or an arm about to come within the flaps' reach of her (its last scheduled gap).
+        double flapGap = point.FlapReachM + FlapClearM;
+        bool committed = tau <= ReachCommitS || hp <= ReachCommitBelowM || Math.Min(_gapLatch[0], _gapLatch[1]) < flapGap;
+        ReachHolding = !Machine.Contact && committed && reachBad;
+        ReachLost = ReachHolding && hp <= ReachWaveOffBelowM;
+        // The first touch: a pad on the hull (by the geometry, or the sensor's push) while the arms close and can reach her,
+        // only near the end (the pins within ReachCommitBelowM of their strips), with her aft flaps past the arms and the
+        // pad on the hull above them (review 2026-11-29: a knock on a pad with the flaps alongside, pins 30 m up, was taken
+        // for the touch: CLOSE, the snug and Cradled 3 s early, the flap floor dropped). A push anywhere else is not a touch
+        // (with the sensor on it is an unexpected contact, signals.UnexpectedContact, as before).
+        if (!Touched && !Machine.Contact && !ReachHolding && (st == CatchState.Close || Closing) && hp <= ReachCommitBelowM && !FlapsAlongside)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                ArmFrame f = FrameOf(inp, i);
+                double phi = Plants[i].Theta;
+                TowerVec3 pad = f.PadCentre(phi);
+                double along = TowerVec3.Dot(pad - ax.C, ax.A);
+                if (along < -point.HullBelowM + FlapSpanM || along > point.HullAboveM)
+                    continue;
+                if (f.PadGap(phi, ax, r) <= Spec.Pads.RangeM || (sensorOn && fz.PadOf(i) > TouchN))
+                {
+                    Touched = _touchNow = true;
+                    TouchArm = i;
+                    TouchedAt = now;
+                    break;
+                }
+            }
+        }
+        bool done = true;
+        _backstopIn = false;
+        double ease = EaseShare * ArmController.BrakeAccel * Spec.PadAlongM, fastest = ArmController.SpeedShare * Spec.Drive.CatchRateRad * Spec.PadAlongM;
+        for (int i = 0; i < 2; i++)
+        {
+            double gap, rate = 0.0;   // the gap's rate, m/s, as the time to go runs down at 1 s/s
+            if (Touched)
+            {
+                // Overriding its schedule, from where it was as fast as the arm goes, easing onto the floor's gap.
+                double ex = Math.Max(0.0, (double.IsFinite(_gapLatch[i]) ? _gapLatch[i] : g) - g);
+                double v = Math.Min(fastest, Math.Sqrt(2.0 * ease * ex));
+                double next = Math.Max(0.0, ex - v * dt);
+                gap = g + next;
+                rate = next > 0.0 ? -v : 0.0;
+            }
+            else if (Due[i])
+            {
+                double x = tau - DueLeadS, m = _rateM[i], b = Math.Max(1e-3, _easeS[i]);
+                double excess = x <= 0.0 ? 0.0 : x < b ? m * x * x / (2.0 * b) : m * (x - 0.5 * b);
+                gap = g + Math.Min(_gap0[i] - g, excess);
+                rate = x <= 0.0 || excess >= _gap0[i] - g ? 0.0 : x < b ? -m * x / b : -m;
+            }
+            else
+                gap = standoffGap;
+            // The backstop, eased onto the floor over its last BackstopEaseM so the arm meets her at no speed.
+            double over = Math.Max(0.0, hp - BackstopAboveM), be = BackstopEaseM;
+            double back = g + BackstopPerM * (over < be ? over * over / (2.0 * be) : over - 0.5 * be);
+            if (back < gap && !climbing && (inBox || Due[i] || Touched))
+            {
+                gap = back;
+                rate = ax.V.X < 0.0 && over > 0.0 ? BackstopPerM * ax.V.X * Math.Min(1.0, over / be) : 0.0;
+            }
+            // Never open again while she sinks (a climb ends the close, above).
+            if (gap > _gapLatch[i])
+            {
+                gap = _gapLatch[i];
+                rate = 0.0;
+            }
+            _gapLatch[i] = gap;
+            ArmFrame f = FrameOf(inp, i);
+            if (ReachHolding)
+            {
+                // Held open about the hull (never about the target, which may be inside her), with a floor there too.
+                gap = Math.Max(gap, point.FlapReachM + FlapClearM);
+                rate = 0.0;
+                _flapFloor[i] = Math.Max(_flapFloor[i], AboutBoth(f, r + gap));
+            }
+            SchedGapM[i] = gap;
+            done &= gap <= g + 1e-6;
+            _backstopIn |= gap < standoffGap - 1e-6;
+            // The target's rate in angle: the gap's own rate and the hull's motion, 20 ms on.
+            const double e = 0.02;
+            double d1 = r + Math.Max(g, gap + rate * e);
+            double a0 = f.Target(r + gap, aboutMoving, out _), u0 = f.Target(r + gap, upMoving, out _);
+            double a1 = a0 >= u0 ? f.Target(d1, aboutMoving.Advanced(e), out _) : f.Target(d1, upMoving.Advanced(e), out _);
+            _schedRate[i] = Due[i] || Touched || gap < standoffGap - 1e-6 ? (a1 - Math.Max(a0, u0)) / e : 0.0;
+        }
+        SchedDone = done && !ReachHolding;
+    }
+
+    // The scheduled angle: no more closed than the scheduled gap about the hull (both ways, _aboutUp), and no more open than the
+    // standoff (an arm not yet due waits there); held open about the hull while either arm cannot reach her.
+    // The scheduled angle's rate: none opening it past the angle it fell due at (_dueStar), where the angle is held.
+    private double SchedRate(int i, double sched) => sched >= _dueStar[i] - 1e-9 ? Math.Min(0.0, _schedRate[i]) : _schedRate[i];
+
+    private double SchedStar(in ArmFrame f, double r, int i)
+    {
+        if (ReachHolding)
+            return Math.Min(f.PhiMax, AboutBoth(f, r + SchedGapM[i]));
+        if (!Due[i] && !Touched && !(SchedGapM[i] < Spec.StandoffM - r - 1e-6))
+            return _standoffStar[i];
+        // Touched, the cradle is where she is: about her measured hull only (the vertical through her catch point is
+        // not where a leaning hull meets the pads).
+        double cap = Math.Min(_standoffStar[i], _dueStar[i]);
+        if (Touched)
+            return Math.Min(cap, f.Target(r + SchedGapM[i], _about, out _));
+        return Math.Min(cap, AboutBoth(f, r + SchedGapM[i]));
+    }
+
+    // Seconds until the lower pin's underside reaches its strip top (the stroke over the datum): along the trusted plan
+    // (past its end, the creep from its last point), or extrapolated with the filtered acceleration (a ship that would
+    // stop above then creeps); infinity past StripTauHorizonS along a plan.
+    private double StripTime(double now, in ShipAxis ax, CatchPointSpec point, double datum, ICatchPlan? trusted)
+    {
+        double lift = PinHeight - (ax.C.X - datum);
+        double hT = Spec.Strips.StrokeM;
+        double h0 = ax.C.X + lift - datum;
+        if (h0 <= hT)
+            return 0.0;
+        if (trusted != null)
+        {
+            double end = trusted.ValidUntil;
+            double lastT = now, lastH = h0;
+            for (int k = 1; ; k++)
+            {
+                double t = Math.Min(now + 0.05 * k, end);
+                if (t - now > StripTauHorizonS)
+                    return double.PositiveInfinity;
+                if (!trusted.CatchPoint(t, out TowerVec3 c, out _))
+                    break;
+                double hh = c.X + lift - datum;
+                if (hh <= hT)
+                    return lastT - now + (t - lastT) * (lastH - hT) / Math.Max(1e-9, lastH - hh);
+                lastT = t;
+                lastH = hh;
+                if (t >= end)
+                    break;
+            }
+            return Math.Max(0.0, lastT - now) + Math.Max(0.0, lastH - hT) / CreepMps;
+        }
+        double v0 = ax.V.X, a = _accel.X, dh = h0 - hT;
+        double tx = double.PositiveInfinity;
+        if (Math.Abs(a) < 1e-6)
+        {
+            if (v0 < 0.0)
+                tx = dh / -v0;
+        }
+        else
+        {
+            double disc = v0 * v0 - 2.0 * a * dh;
+            if (disc >= 0.0)
+            {
+                double sq = Math.Sqrt(disc);
+                double t1 = (-v0 - sq) / a, t2 = (-v0 + sq) / a;
+                if (t1 > 0.0)
+                    tx = t1;
+                if (t2 > 0.0 && t2 < tx)
+                    tx = t2;
+            }
+        }
+        if (double.IsFinite(tx))
+            return tx;
+        double tStop = a > 0.0 && v0 < 0.0 ? -v0 / a : 0.0;
+        double hStop = dh + v0 * tStop + 0.5 * a * tStop * tStop;
+        return tStop + Math.Max(0.0, hStop) / CreepMps;
+    }
+
+    /// <summary>
+    /// Whether the hull (base to tip) comes within <see cref="HullLeadM"/> of the arms' band within
+    /// <paramref name="horizonS"/>: along the trusted plan, or else extrapolated with the filtered acceleration, so a ship
+    /// braking in its landing burn counts by where it will be and not by its speed alone (Predict; past the plan's end, its
+    /// last point).
+    /// </summary>
+    private bool HullComes(in ShipAxis ax, CatchPointSpec point, double now, ICatchPlan? plan, double bandLow, double bandHigh, double horizonS)
+        => double.IsFinite(HullArrival(ax, point, now, plan, bandLow, bandHigh, horizonS, out _));
+
+    // The first time within horizonS (0 now) the hull comes within HullLeadM of the band, and the catch point predicted
+    // there; infinity if it does not.
+    private double HullArrival(in ShipAxis ax, CatchPointSpec point, double now, ICatchPlan? plan, double bandLow, double bandHigh, double horizonS,
+        out TowerVec3 c)
+    {
+        double low = bandLow - HullLeadM, high = bandHigh + HullLeadM;
+        int n = Math.Max(1, (int)Math.Ceiling(horizonS / HullPathStepS));
+        for (int k = 0; k <= n; k++)
+        {
+            double t = horizonS * k / n;
+            c = ax.C;
+            // Along the plan when trusted; else extrapolated, braking with the filtered acceleration up the tower but at
+            // the velocity alone across it: the lateral acceleration of a ship steering in swings about over seconds.
+            if (k > 0 && plan != null && Predict(ax, now, t, plan, out ShipAxis at))
+                c = at.C;
+            else if (k > 0)
+                c = ax.C + ax.V * t + new TowerVec3(0.5 * _accel.X * t * t, 0.0, 0.0);
+            if (c.X - point.HullBelowM < high && c.X + point.HullAboveM > low)
+                return t;
+        }
+        c = ax.C;
+        return double.PositiveInfinity;
+    }
+
+    // Whether the hull comes alongside arm i within the time the arm needs to open from its standoff to phi, plus
+    // HullOpenMarginS: when (tA, 0 now) and with the catch point where (cA). The time is from the
+    // standoff at rest, not from where the arm is: an arm already opening needs less, and a horizon that shrank with it
+    // would let it go back to the standoff and start again.
+    private bool ArrivesWithin(int i, in ArmFrame f, in CatchInput inp, in ShipAxis ax, CatchPointSpec point, double now, ICatchPlan? plan, double standoff,
+        double phi, out double tA, out TowerVec3 cA)
+    {
+        double datum = f.DatumX;
+        tA = HullArrival(ax, point, now, plan, datum + Spec.ArmBottomM - HullBandMarginM, datum + Spec.ArmTopM + HullBandMarginM,
+            OpenTime(i, f, standoff, phi), out cA);
+        return double.IsFinite(tA);
+    }
+
+    // How long before the hull arrives arm i starts opening from its standoff to phi: the time that takes from rest, and HullOpenMarginS.
+    private double OpenTime(int i, in ArmFrame f, double standoff, double phi)
+        => Controllers[i].TimeToPose(standoff, phi, f.PhiMin, f.PhiMax, FloorNearRad) + HullOpenMarginS;
+
+    // A catch point outside the capture box (on its own place, as ARMED's wave-off judges a ship still above the arms).
+    private static bool OffBoxAt(TowerVec3 c, in CatchInput inp)
+        => !(Math.Abs(c.Z - inp.TargetZ) <= CaptureLateralM && Math.Abs(c.Y - inp.TargetY) <= CaptureAlongM);
+
+    // The vertical through the ship's catch point: where its hull will pass the arms, as far as a ship still high or leaning says.
+    private static ShipAxis Vertical(in ShipAxis ax) => new(ax.C, new TowerVec3(1, 0, 0), new TowerVec3(0, 0, 1), default);
+
+    // The axis w of the way from a to b: through the point w of the way between where each meets the datum, along the
+    // direction w of the way between theirs (the arms' targets read an axis only where it crosses their own heights).
+    private static ShipAxis Blend(in ShipAxis a, in ShipAxis b, double w, double datum)
+    {
+        if (w <= 0.0)
+            return a with { V = default, Omega = default };
+        if (w >= 1.0)
+            return b with { V = default, Omega = default };
+        TowerVec3 pa = a.At(datum), pb = b.At(datum);
+        TowerVec3 dir = a.A + (b.A - a.A) * w;
+        double len = dir.Length();
+        return new ShipAxis(pa + (pb - pa) * w, len > 1e-9 ? dir * (1.0 / len) : a.A, b.Pin, default);
     }
 
     // The ship's axis on the inner side of the arm's inner face, at the top and the bottom of its band.
@@ -627,7 +1514,7 @@ internal sealed class CatchCore
     {
         double dz = ax.C.X - datum;
         double phi = f.Target(d, ax, out reach);
-        if (Machine.State is CatchState.Close or CatchState.Track)
+        if (Machine.State == CatchState.Close || (Machine.State == CatchState.Armed && Machine.Closing))
         {
             // The pose it settles to, blended in from 3 m to 1 m above (whole in CLOSE), so the floor never jumps.
             double w = Machine.State == CatchState.Close ? 1.0 : Math.Clamp((SeatedBlendFromDz - dz) / (SeatedBlendFromDz - SeatedBlendToDz), 0.0, 1.0);
@@ -644,30 +1531,12 @@ internal sealed class CatchCore
         return phi;
     }
 
-    // The rate of an arm's target within the frame from the measured velocity, rad/s.
-    private double Rate(in ArmFrame f, in ShipAxis ax, CatchPointSpec point, double datum, double d, bool funnelOnly)
+    // The rate of an arm's floor within the frame from the measured velocity, rad/s.
+    private double Rate(in ArmFrame f, in ShipAxis ax, CatchPointSpec point, double datum, double d)
     {
         const double e = 0.02;
         ShipAxis later = ax.Advanced(e);
-        if (funnelOnly)
-        {
-            double r = point.BodyRadiusM;
-            double a0 = f.Target(CatchGeometry.Funnel(ax.C.X - datum, r, Spec.GapM, Spec.BlendM, Spec.StandoffM), ax, out _);
-            double a1 = f.Target(CatchGeometry.Funnel(later.C.X - datum, r, Spec.GapM, Spec.BlendM, Spec.StandoffM), later, out _);
-            return (a1 - a0) / e;
-        }
         return (FloorAngle(f, later, point, d, datum, out _) - FloorAngle(f, ax, point, d, datum, out _)) / e;
-    }
-
-    // The funnel target's rate along the predicted path PreviewS ahead: from the plan, or extrapolated from the measured state.
-    private double Preview(in ArmFrame f, in ShipAxis ax, CatchPointSpec point, double datum, double r, double now, ICatchPlan? plan)
-    {
-        double t1 = PreviewS - PreviewSpanS, t2 = PreviewS + PreviewSpanS;
-        if (!(Predict(ax, now, t1, plan, out ShipAxis a1) && Predict(ax, now, t2, plan, out ShipAxis a2)))
-            return 0.0;
-        double p1 = f.Target(CatchGeometry.Funnel(a1.C.X - datum, r, Spec.GapM, Spec.BlendM, Spec.StandoffM), a1, out _);
-        double p2 = f.Target(CatchGeometry.Funnel(a2.C.X - datum, r, Spec.GapM, Spec.BlendM, Spec.StandoffM), a2, out _);
-        return (p2 - p1) / (t2 - t1);
     }
 
     private bool Predict(in ShipAxis ax, double now, double ahead, ICatchPlan? plan, out ShipAxis at)
@@ -700,7 +1569,10 @@ internal sealed class CatchCore
     /// <summary>
     /// Seconds until the pins seat: until they cross the datum + 0.3 m, from the plan when one is trusted (with the
     /// creep after its end) or else extrapolated with the filtered acceleration (a ship that would stop above
-    /// creeps down), plus the 0.3 m creep at 0.3 m/s.
+    /// creeps down), plus the 0.3 m creep at 0.3 m/s. It aims at the rail top with the strips on too: the budget only
+    /// aborts, and the arms reaching their floor after the pins pass the strip tops (a stroke higher) costs a part-pressed
+    /// strip's force step, at most the spring's 1.4 W, or at the stroke's end the rigid rail landing of before the strips;
+    /// still a catch, where timing the budget to the strip tops waved off the hard-decel and 4 m/s cases.
     /// </summary>
     private double SeatTime(double now, in ShipAxis ax, CatchPointSpec point, double datum, ICatchPlan? trusted)
     {
@@ -714,6 +1586,9 @@ internal sealed class CatchCore
             for (int k = 0; ; k++)
             {
                 double t = Math.Min(now + 0.05 * k, end);
+                // A plan with no end whose ship never comes down: no seat in sight (it looped forever before).
+                if (t - now > StripTauHorizonS)
+                    return double.PositiveInfinity;
                 if (!trusted.CatchPoint(t, out TowerVec3 c, out TowerVec3 v))
                     break;
                 last = c.X + lift - datum;
@@ -767,7 +1642,6 @@ internal sealed class CatchCore
         switch (after)
         {
             case CatchState.Armed:
-            case CatchState.Track:
             case CatchState.Close:
             case CatchState.Abort:
                 for (int i = 0; i < 2; i++)

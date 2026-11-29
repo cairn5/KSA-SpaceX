@@ -35,7 +35,7 @@ internal static class TowerDeclarationFile
     private static readonly HashSet<string> ActuatorKeys = new(StringComparer.Ordinal)
     {
         "part", "name", "label", "subpart", "kind", "axisX", "axisY", "axisZ", "pivotX", "pivotY", "pivotZ", "rides",
-        "min", "max", "rate", "accel", "contactRate", "displayBase", "unit",
+        "min", "max", "rate", "accel", "contactRate", "displayBase", "unit", "returns",
     };
 
     private static readonly HashSet<string> InterlockKeys = new(StringComparer.Ordinal)
@@ -438,6 +438,7 @@ internal static class TowerDeclarationFile
         if (e.Keys.ContainsKey("displayBase"))
             displayBase = Number(e, "displayBase", problems);
 
+        bool returns = Bool(e, "returns", false, problems);
         if (problems.Count == 0 && draft.Actuators.Exists(x => x.Spec.Name == name))
             problems.Add("the name of an earlier actuator of this tower");
         if (problems.Count == 0 && draft.Actuators.Exists(x => x.Spec.SubpartId == subpart))
@@ -455,7 +456,7 @@ internal static class TowerDeclarationFile
             unit = kind == ActuatorKind.Translate ? "m" : "deg";
         string shown = Text(e, "label");
         return new ActuatorSpec(name, shown.Length > 0 ? shown : name, subpart, kind, axis, pivot, Text(e, "rides"), -1,
-            min, max, rate, accel, contactRate, displayBase, unit);
+            min, max, rate, accel, contactRate, displayBase, unit) { Returns = returns };
     }
 
     // Parents first, in file order otherwise. An actuator that rides one that is not there, or that rides round in a loop, is left out with the actuators that ride on it.

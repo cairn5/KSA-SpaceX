@@ -1,9 +1,12 @@
 """Carriage and chopstick arms ("Mechazilla") of Starbase Pad A's tower, the original ~36 m arms (Flights 1-11).
 
-Three moving subparts, parented to the tower part root:
+Five moving subparts, parented to the tower part root:
     Carriage            rides the rails on the tower's two front faces; translates on world Z.
     ChopstickPort       +Y arm, hinged on a vertical axis at (hinge_x, +hinge_y); rides the carriage.
     ChopstickStarboard  -Y arm, its mirror image (its own mesh).
+    CatchStripPort      the sprung catch strip on the port rail (KSAStarbase.dll's CatchStrips): modelled raised
+                        STRIP_S above the rail top, translates down to flush on world Z; rides the port arm.
+    CatchStripStarboard its mirror image on the starboard rail (its own mesh); rides the starboard arm.
 
 Shapes from the photos (research/dl/img/fullstack.jpg; Commons "Tower_and_Booster.jpg" for the arm profile,
 "Starbase launch tower arm, detail" for the root and the white rams, "Construction of Starbase launch tower arm"
@@ -82,6 +85,13 @@ PAD_PROUD = 0.08         #   vehicle station (hinge_to_booster out from the hing
 PAD_DZ = -4.0            #   its innermost point PAD_PROUD in front of the rail face, so it stays the first
                          #   surface on a 4.5 m hull for an along-arm miss up to ~0.9 m
                          #   (sqrt(e^2 + 5.05^2) - 5.05 <= 0.08); 4 m below the datum is plain hull
+STRIP_S = 0.40           # sprung catch strip (KSAStarbase.dll CatchStrips, [[catchArms]] stripStrokeM): its top
+STRIP_HALF = 4.0         #   STRIP_S above the rail top at rest, over the rail's width at the vehicle station
+STRIP_T = 0.12           #   +/- STRIP_HALF along the arm (the DLL's footprint, CatchStrips.FootprintAlongM), on
+STRIP_RATE = 1.0         #   pistons down into the rail. MESH ONLY, NO _ColPrim_: the spring is a force on the ship
+                         #   (a strip collider would arrest her rigidly at first touch), the rail's collider is the
+                         #   hard stop, and with no collider Bundle's arm measures and AFC's keep-outs are unchanged.
+                         #   The catch poses it under the pins; it goes back up by itself (returns) at STRIP_RATE m/s
 
 # Carriage (tower-local offsets from the tower centre, along a face normal)
 SKATE_N = (6.37, 6.60)   # skate cheeks either side of the rail heads (tower.py: head a+0.25..a+0.45; the
@@ -135,11 +145,13 @@ def build(sb, ctx):
     root = ctx["tower_root"]
 
     carriage = _build_carriage(sb, S, Z, coll, root)
-    arms = {}
+    arms, strips = {}, {}
     for side, name, mesh_id in ((1, "Chopstick port", "ChopstickPort"),
                                 (-1, "Chopstick starboard", "ChopstickStarboard")):
         arms[side] = _build_arm(sb, S, Z, side, name, mesh_id, coll, root, carriage)
-    return {"carriage": carriage, "chopstick_port": arms[1], "chopstick_starboard": arms[-1]}
+        strips[side] = _build_strip(sb, S, Z, side, coll, root, arms[side])
+    return {"carriage": carriage, "chopstick_port": arms[1], "chopstick_starboard": arms[-1],
+            "catch_strip_port": strips[1], "catch_strip_starboard": strips[-1]}
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -532,3 +544,35 @@ def _build_arm(sb, S, Z, side, name, mesh_id, coll, root, carriage):
     # catch pad: a sphere, so a cylindrical hull gets one contact from it
     sb.collider("Sphere", f"{tag}CatchPad", arm, p(pad_x, pad_y, pad_z), (2 * PAD_R, 2 * PAD_R, 2 * PAD_R))
     return arm
+
+
+def _build_strip(sb, S, Z, side, coll, root, arm):
+    """The sprung catch strip on this arm's rail ("a rail within the rail", reports/catch-shock-strips-design.md T5):
+    a dark rubber-topped plate across the rail's width at the vehicle station +/- STRIP_HALF, modelled raised STRIP_S
+    above the rail top, on stainless pistons down into the rail. Its own mesh (no trailing digit), no collider: the
+    DLL pushes the ship from a pure function (CatchStrips) and poses this under the pins, so it is only for the eye.
+    Translates down STRIP_S to flush with the rail, riding the arm; returns to rest by itself."""
+    hx = S["hinge_x"]
+    y_in = S["arm_gap_parked"] / 2.0               # the rail's inner edge (port coordinates; mirrored by `side`)
+    pad_x = hx + S["hinge_to_booster"]             # the vehicle station
+
+    def p(x, y, z):
+        return Vector((x, side * y, z))
+
+    sx0, sx1 = pad_x - STRIP_HALF, pad_x + STRIP_HALF
+    sy0, sy1 = y_in + 0.02, y_in + RAIL_W - 0.02
+    top = Z + STRIP_S
+    mb = sb.MeshBuilder()
+    mb.box(p(0.5 * (sx0 + sx1), 0.5 * (sy0 + sy1), top - STRIP_T / 2), (sx1 - sx0, sy1 - sy0, STRIP_T), mat="black")   # strip
+    mb.box(p(0.5 * (sx0 + sx1), 0.5 * (sy0 + sy1), top - STRIP_T - 0.04), (sx1 - sx0 - 0.2, sy1 - sy0 - 0.2, 0.08),
+           mat="steel_dark")                                                                  # its backing plate
+    for x in _frange(sx0 + 0.6, sx1 - 0.6, 1.7):                                              # pistons into the rail
+        for y in (sy0 + 0.25, sy1 - 0.25):
+            mb.tube(p(x, y, Z - 0.1), p(x, y, top - STRIP_T - 0.08), 0.09, seg=8, mat="stainless", smooth=False)
+    origin = p(pad_x, 0.5 * (sy0 + sy1), top)
+    tag = "Port" if side > 0 else "Starboard"
+    strip = _to_object(mb, sb.SUB + "CatchStrip" + tag, "Catch strip " + tag.lower(), coll, root, origin)
+    sb.actuator(strip, "translate", (0, 0, 1), lo=-STRIP_S, hi=0.0, rate=STRIP_RATE, pivot=origin, rides=arm, returns=True)
+    strip["ksa_note"] = ("mesh only, no collider: the catch strip's spring is a force on the ship (KSAStarbase.dll "
+                         "CatchStrips); the catch poses this under the pins")
+    return strip

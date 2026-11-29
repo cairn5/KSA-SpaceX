@@ -22,6 +22,16 @@ What it does:
     polyline stays within tol of the true curve (never more than it had), and the modifier's Steps go down
     to the fewest whose circle stays within tol of the true one at the piece's largest radius, but not under
     MIN_STEPS nor over max_steps (when given), and never up.
+  * material: every material of the pieces (slots and the modifiers' Material inputs) becomes this one (pieces
+    carried from another engine's workbench: the Vac wears the SL's powerhead pieces in its own set).
+  * uv_band=(v0, v1): each piece's UVs are squeezed into that V band of the engine's set (U kept), through
+    its modifier's UV Offset / UV Scale, or on a plain mesh's own UV map. quiet_band() finds the band of the
+    engine's layout that only the powerhead uses, so the bell's heat glow (its _TFI map) stays off them.
+  * max_depth: a piece reaching more than this far below the mount (the engine's -x) is left out (the Vac:
+    nothing that hangs over the SL-only bell below the stitch ridge).
+  * The pieces' curves that aren't their children (a revolve's profile) are parented to them, so they move
+    with them; each carried object is marked with the engine it went to (ksa_carried_to), and a re-run
+    replaces only what went to that engine (one workbench's pieces can ride several engines).
   * dry=True: reports what it would do and leaves the ship as it was.
 """
 import math
@@ -34,6 +44,7 @@ from mathutils import Matrix, Vector
 HERE = os.path.dirname(os.path.abspath(__file__))
 MIN_STEPS = 6
 MARK = "ksa_from_workbench"
+TO = "ksa_carried_to"
 
 
 # ---- finding the pieces ----------------------------------------------------------------------------
@@ -179,6 +190,68 @@ def cap(obj, tol, max_steps=None, dry=False):
     return report
 
 
+# ---- UVs -------------------------------------------------------------------------------------------
+def quiet_band(eng, depth, pad=6.0 / 1024.0, margin=0.01):
+    """The widest V band of eng's evaluated UV layout that only faces less than depth below the mount (its
+    local -x) cover: no bell face within pad of it. (v0, v1) inside margin, or None."""
+    import numpy as np
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = eng.evaluated_get(dg)
+    me = ev.to_mesh()
+    me.calc_loop_triangles()
+    n = len(me.loop_triangles)
+    loops = np.zeros(n * 3, np.int64); me.loop_triangles.foreach_get("loops", loops)
+    verts = np.zeros(n * 3, np.int64); me.loop_triangles.foreach_get("vertices", verts)
+    uv = np.zeros(len(me.loops) * 2); me.uv_layers[0].data.foreach_get("uv", uv)
+    co = np.zeros(len(me.vertices) * 3); me.vertices.foreach_get("co", co)
+    ev.to_mesh_clear()
+    v = uv.reshape(-1, 2)[loops, 1].reshape(n, 3)
+    d = -co.reshape(-1, 3)[verts, 0].reshape(n, 3)
+    N = 2048
+    lo = np.clip(np.floor((v.min(1) - pad) * N).astype(int), 0, N - 1)
+    hi = np.clip(np.ceil((v.max(1) + pad) * N).astype(int), 0, N - 1)
+    risk, used = np.zeros(N + 1), np.zeros(N + 1)
+    deep = d.max(1) >= depth
+    np.add.at(risk, lo[deep], 1); np.add.at(risk, hi[deep] + 1, -1)
+    np.add.at(used, lo[~deep], 1); np.add.at(used, hi[~deep] + 1, -1)
+    ok = (np.cumsum(used)[:N] > 0) & (np.cumsum(risk)[:N] == 0)
+    best, i = None, 0
+    while i < N:
+        if ok[i]:
+            j = i
+            while j < N and ok[j]:
+                j += 1
+            if best is None or j - i > best[1] - best[0]:
+                best = (i, j)
+            i = j
+        else:
+            i += 1
+    if best is None or (best[1] - best[0]) / N <= 2 * margin:
+        return None
+    return best[0] / N + margin, best[1] / N - margin
+
+
+def squeeze_uv(obj, v0, v1):
+    """Put obj's UVs' V range [0, 1] into [v0, v1]: its modifiers' UV Offset / UV Scale, else its own UV map."""
+    k = v1 - v0
+    done = False
+    for m in obj.modifiers:
+        if m.type != 'NODES' or m.node_group is None:
+            continue
+        ins = {it.name: prop for it, prop in _inputs(m)}
+        if "UV Offset" in ins and "UV Scale" in ins:
+            o, s = list(ins["UV Offset"].value), list(ins["UV Scale"].value)
+            o[1], s[1] = v0 + o[1] * k, s[1] * k
+            ins["UV Offset"].value, ins["UV Scale"].value = o, s
+            done = True
+    if not done and obj.type == 'MESH' and obj.data.uv_layers:
+        for lay in obj.data.uv_layers:
+            for d in lay.data:
+                d.uv = (d.uv[0], v0 + d.uv[1] * k)
+        done = True
+    return done
+
+
 # ---- carrying --------------------------------------------------------------------------------------
 _SUFFIX = re.compile(r"^(.*)\.\d{3}$")
 
@@ -198,11 +271,13 @@ def _dedupe(new_ids, collection):
     return swapped
 
 
-def carry(wb_path, engine_name, ship_eng, install=None, tol=0.0006, max_steps=None, dry=False):
+def carry(wb_path, engine_name, ship_eng, install=None, tol=0.0006, max_steps=None, dry=False,
+          material=None, uv_band=None, max_depth=None):
     install = install or Matrix.Identity(4)
     joined, names = find(wb_path, engine_name)
     report = {"workbench": wb_path, "pieces": joined, "objects": names, "replaced": [], "caps": {}}
-    old = [o for o in bpy.data.objects if o.get(MARK) == os.path.basename(wb_path)]
+    old = [o for o in bpy.data.objects if o.get(MARK) == os.path.basename(wb_path)
+           and o.get(TO, ship_eng.name) == ship_eng.name]
     report["replaced"] = [o.name for o in old]
     if dry or not joined:
         report["dry_run"] = dry
@@ -247,8 +322,21 @@ def carry(wb_path, engine_name, ship_eng, install=None, tol=0.0006, max_steps=No
             keep.add(k)
             stack.extend(k.children)
             stack.extend(_curves_read(k))
+    # (from the stored transforms: appended objects aren't in the scene yet, so their matrix_world isn't
+    # kept up to date)
+    def world(o):
+        own = o.matrix_basis.copy()
+        return world(o.parent) @ o.matrix_parent_inverse @ own if o.parent is not None else own
+    rels = {o: (o.matrix_parent_inverse @ o.matrix_basis if o.parent is not None else o.matrix_basis.copy()) for o in pieces}
+    for o in pieces:                                # a revolve's profile rides its piece
+        for c in _curves_read(o):
+            if c in keep and c.parent not in keep:
+                w = world(c)
+                c.matrix_basis = world(o).inverted() @ w
+                c.parent = o
+                c.matrix_parent_inverse.identity()
     for o in pieces:
-        rel = (o.parent.matrix_world.inverted() @ o.matrix_world) if o.parent is not None else o.matrix_world.copy()
+        rel = rels[o]
         o.parent = ship_eng
         o.matrix_parent_inverse.identity()
         o.matrix_basis = install @ rel
@@ -258,6 +346,7 @@ def carry(wb_path, engine_name, ship_eng, install=None, tol=0.0006, max_steps=No
     for o in new_objs:
         if o in keep:
             o[MARK] = os.path.basename(wb_path)
+            o[TO] = ship_eng.name
             if not o.users_collection:
                 coll.objects.link(o)
             if o.type == 'CURVE':
@@ -270,6 +359,40 @@ def carry(wb_path, engine_name, ship_eng, install=None, tol=0.0006, max_steps=No
             if d.users == 0:
                 getattr(bpy.data, k).remove(d)
     report["dropped"] = dropped
+    bpy.context.view_layer.update()
+    if max_depth is not None:                       # pieces hanging below max_depth: left out
+        inv = ship_eng.matrix_world.inverted()
+        dg = bpy.context.evaluated_depsgraph_get()
+        report["left_out"] = {}
+        for o in list(pieces):
+            ev = o.evaluated_get(dg)
+            me = ev.to_mesh()
+            low = -min(((inv @ (o.matrix_world @ v.co)).x for v in me.vertices), default=0.0)
+            ev.to_mesh_clear()
+            if low > max_depth:
+                report["left_out"][o.name] = round(low, 4)
+                group = [o] + list(o.children_recursive) + _curves_read(o)
+                pieces.remove(o)
+                for k in group:
+                    if k.name in bpy.data.objects:
+                        bpy.data.objects.remove(k, do_unlink=True)
+        for k in ("meshes", "curves"):
+            for d in set(getattr(bpy.data, k)) - before[k]:
+                if d.users == 0:
+                    getattr(bpy.data, k).remove(d)
+    for o in pieces:
+        if material is not None:
+            if o.type == 'MESH':
+                for i in range(len(o.data.materials)):
+                    o.data.materials[i] = material
+            for m in o.modifiers:
+                if m.type == 'NODES' and m.node_group is not None:
+                    for it, prop in _inputs(m):
+                        if it.socket_type == 'NodeSocketMaterial':
+                            prop.value = material
+        if uv_band is not None:
+            squeeze_uv(o, *uv_band)
+    report["uv_band"] = [round(x, 4) for x in uv_band] if uv_band else None
     bpy.context.view_layer.update()
     for o in pieces:
         report["caps"][o.name] = cap(o, tol, max_steps)

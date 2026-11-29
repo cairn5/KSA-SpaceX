@@ -62,6 +62,8 @@ internal static class TowerActuators
         // Time warp (and pause, and the editor's speed 0): the limiter holds, the commands wait for 1x.
         bool held = Math.Abs(Universe.GetSimulationSpeed() - 1.0) > 1e-9;
         HeldByWarp = held;
+        // The catch strips' pushes age by a tick, and none is applied off 1x.
+        StripForcePatch.NextFrame(held);
 
         _awakeNext.Clear();
         _live.Clear();
@@ -116,6 +118,11 @@ internal static class TowerActuators
                 LaunchTowers.TakeOver(s, TowerOwner.Manual);
             }
         }
+        // An actuator that returns (a catch strip) goes back to rest in any tick nothing drives it: its command, set
+        // directly, so the tower stays with whoever holds it.
+        for (int i = 0; i < s.Spec.Actuators.Length; i++)
+            if (s.Spec.Actuators[i].Returns && !s.Motion.Driven[i] && s.Motion.Command[i] != 0.0)
+                TowerLimiter.SetCommand(s.Spec, s.Motion, i, 0.0);
 
         s.Held = held;
         // Only a tower that has somewhere to go pays for the look at the other craft.
@@ -152,7 +159,9 @@ internal static class TowerActuators
         TowerKinematics.Compose(spec.Actuators, s.Pivots, s.Applied, d);
         for (int i = 0; i < n; i++)
         {
-            Part sub = s.Subparts[i];
+            // A catch strip the prefab does not have yet (TowerState.Bind) has nothing to pose.
+            if (s.Subparts[i] is not { } sub)
+                continue;
             TowerVec3 position = d[i].Apply(TowerState.ToTower(sub.PositionParentAsmbSafe));
             doubleQuat rest = sub.Asmb2ParentAsmbSafe;
             TowerQuat turned = TowerQuat.Then(new TowerQuat(rest.X, rest.Y, rest.Z, rest.W), d[i].R);
@@ -172,8 +181,9 @@ internal static class TowerActuators
 
         // The vehicle-frame values of a part are caches that the first reader fills. Fill them here on the main
         // thread, so the workers that refit the compound and draw the part only read them.
-        foreach (Part sub in s.Subparts)
-            Warm(sub);
+        foreach (Part? sub in s.Subparts)
+            if (sub != null)
+                Warm(sub);
         foreach (Part rider in s.Riders)
             Warm(rider);
         for (int i = 0; i < colliders.Length; i++)
@@ -229,6 +239,7 @@ internal static class TowerActuators
         _lastSim = double.NaN;
         _lastSystem = Universe.CurrentSystem;
         HeldByWarp = false;
+        StripForcePatch.Clear();
         TowerSeat.Reset();
         CatchManager.ResetWorldState();
     }

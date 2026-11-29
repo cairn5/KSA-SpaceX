@@ -25,7 +25,9 @@ using KSA;
 /// Checks (PROBLEMs): the pad stands proud of the rail face; the two arms mirror; the pad centre, mapped through the
 /// prefab with KSA's own Euler convention, is where the DLL's arm frame puts it at the rest angle (the DLL's
 /// conventions: arm +Y up = tower +X, port on +Z, display angle from tower +Y); the pins mirror and stand out of the
-/// hull; every chosen key is one the DLL reads.
+/// hull; every chosen key is one the DLL reads; a named catch strip is a translate riding its arm with no collider (the
+/// strip is a force on the ship: its mesh is for the eye, and the corridor's keep-outs skip a colliderless subpart, so
+/// AfcCatchPoints.toml does not change with it). A strip the export does not have yet is a note, not a PROBLEM.
 static partial class StarbaseActuators
 {
     public const string AfcCatchFileName = "AfcCatchPoints.toml";
@@ -41,8 +43,16 @@ static partial class StarbaseActuators
     // The [[catchArms]] keys KSAStarbase.dll reads (CatchDeclarationFile.ArmsKeys), for the record's chosen settings.
     static readonly HashSet<string> ArmsSettingKeys = new(StringComparer.Ordinal)
     {
-        "standoffM", "gapM", "blendM", "inertia", "torque", "damping", "catchRate", "actuatorLagS", "clampN", "clampMaxN",
+        "standoffM", "gapM", "blendM", "closeSlope", "inertia", "torque", "damping", "catchRate", "actuatorLagS", "clampN", "clampMaxN",
         "clampGain", "clampFilterS", "clampMaxDeltaM", "clampMaxDeltaRate", "contactHz", "clampRampS",
+        "stripStrokeM", "stripSupport", "stripDampingRatio", "stripRampM", "stripFriction", "stripFadeS",
+    };
+
+    // The [[catchArms]] keys that name an actuator (the sprung strips' translates, for the eye), with the arm each rides.
+    static readonly Dictionary<string, string> ArmsActuatorKeys = new(StringComparer.Ordinal)
+    {
+        ["stripPort"] = "port",
+        ["stripStbd"] = "starboard",
     };
 
     record ArmGeometry(double DatumUpM, double RailFaceM, double PadAlongM, double PadUpM, double PadOffsetM, double PadRadiusM,
@@ -107,6 +117,22 @@ static partial class StarbaseActuators
         {
             if (p.Name is "port" or "starboard")
                 continue;
+            if (ArmsActuatorKeys.TryGetValue(p.Name, out string? armKey) && p.Value.ValueKind == JsonValueKind.String)
+            {
+                // A strip: a translate riding its arm. One the export does not have yet is only a note: the DLL runs the
+                // strip's spring with nothing to show it (CatchRegistry.Set), so the catch file and the arms are unchanged.
+                string strip = p.Value.GetString()!, arm = armKey == "port" ? portName : stbdName;
+                Act? s = acts.FirstOrDefault(x => x.Part == part && x.Name == strip);
+                if (s == null)
+                    Console.WriteLine($"  note: catchArms of {part}: {p.Name} '{strip}' is no actuator of the export yet; the DLL runs that strip force-only");
+                else if (s.Kind != "translate" || s.Rides != arm)
+                    problems.Add($"catchArms of {part}: {p.Name} '{strip}' must be a translate actuator riding {arm}");
+                else if (assets.Root!.Elements("SubPart").FirstOrDefault(e => (string?)e.Attribute("Id") == s.Subpart) is { } sx
+                    && (sx.Descendants("Box").Any() || sx.Descendants("Sphere").Any()))
+                    problems.Add($"catchArms of {part}: {p.Name} '{strip}' has a collider (the strip is a force on the ship, its mesh only for the eye)");
+                Kv(sb, p.Name, strip);
+                continue;
+            }
             if (!ArmsSettingKeys.Contains(p.Name) || p.Value.ValueKind != JsonValueKind.Number)
             {
                 problems.Add($"catchArms of {part}: '{p.Name}' is no catch setting KSAStarbase reads");

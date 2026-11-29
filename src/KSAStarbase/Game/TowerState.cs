@@ -36,8 +36,11 @@ internal sealed class TowerState
     public readonly TowerSpec Spec;
     public readonly Part Part;
 
-    /// <summary>The subpart each actuator moves, by actuator index. Empty when the part did not bind.</summary>
-    public readonly Part[] Subparts;
+    /// <summary>
+    /// The subpart each actuator moves, by actuator index; null for a catch strip the prefab does not have (its spring
+    /// still pushes, with nothing to show it). Empty when the part did not bind.
+    /// </summary>
+    public readonly Part?[] Subparts;
 
     /// <summary>The subparts below the moved ones, if any: their cached vehicle-frame values go stale with their parent's, so a pose clears and refills them too.</summary>
     public readonly Part[] Riders;
@@ -84,7 +87,7 @@ internal sealed class TowerState
     public int[] CaughtArms = [];
     public int[] CaughtFrozen = [];
 
-    private TowerState(TowerSpec spec, Part part, Part[] subparts, Part[] riders, TowerVec3[] pivots, string refused)
+    private TowerState(TowerSpec spec, Part part, Part?[] subparts, Part[] riders, TowerVec3[] pivots, string refused)
     {
         Spec = spec;
         Part = part;
@@ -133,7 +136,7 @@ internal sealed class TowerState
             return Refuse(part, spec, where, "it carries a part animation, which would undo the poses");
 
         ReadOnlySpan<Part> subParts = part.SubParts;
-        var bound = new Part[spec.Actuators.Length];
+        var bound = new Part?[spec.Actuators.Length];
         for (int i = 0; i < spec.Actuators.Length; i++)
         {
             ActuatorSpec actuator = spec.Actuators[i];
@@ -146,6 +149,14 @@ internal sealed class TowerState
                 found ??= subParts[k];
                 count++;
             }
+            // A catch strip the prefab was built without (its declaration came first): the tower binds without it, and the
+            // catch runs the strip's spring with nothing to show it.
+            if (count == 0 && CatchRegistry.IsStrip(spec.PartId, actuator.Name))
+            {
+                Log.WarnOnce($"bind-strip:{spec.PartId}:{actuator.Name}",
+                    $"Catch strip {actuator.Name} of {where} has no subpart '{actuator.SubpartId}' in the prefab, so it is not shown; its spring still works.");
+                continue;
+            }
             if (count != 1 || found == null)
                 return Refuse(part, spec, where, count == 0
                     ? $"it has no subpart '{actuator.SubpartId}' for actuator {actuator.Name}"
@@ -156,15 +167,16 @@ internal sealed class TowerState
         }
 
         var riders = new List<Part>();
-        foreach (Part moved in bound)
-            AddDescendants(moved, riders, 0);
+        foreach (Part? moved in bound)
+            if (moved != null)
+                AddDescendants(moved, riders, 0);
 
-        TowerVec3[] pivots = TowerKinematics.Pivots(spec.Actuators, i => ToTower(bound[i].PositionParentAsmbSafe));
+        TowerVec3[] pivots = TowerKinematics.Pivots(spec.Actuators, i => bound[i] is { } b ? ToTower(b.PositionParentAsmbSafe) : TowerVec3.Zero);
         for (int i = 0; i < spec.Actuators.Length; i++)
         {
             ActuatorSpec actuator = spec.Actuators[i];
             // Bundle puts each moving object's origin on its pivot, so a declared pivot away from the rest position is most likely an axis or frame mistake.
-            double off = actuator.Pivot is TowerVec3 declared ? (declared - ToTower(bound[i].PositionParentAsmbSafe)).Length() : 0.0;
+            double off = actuator.Pivot is TowerVec3 declared && bound[i] is { } b ? (declared - ToTower(b.PositionParentAsmbSafe)).Length() : 0.0;
             if (actuator.Kind == ActuatorKind.Hinge && off > 0.01)
                 Log.WarnOnce($"pivot:{spec.PartId}:{actuator.Name}",
                     $"Actuator {actuator.Name} of {where} declares its pivot {off:0.###} m from its subpart's rest position. The declared pivot is used.");

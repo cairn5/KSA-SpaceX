@@ -9,8 +9,9 @@ namespace KSAStarbase;
 /// The CATCH section of the STARBASE TOWER window, for a tower with [[catchArms]]: the ship, ARM / DISARM / ABORT /
 /// RELEASE / FORCE RELEASE (two clicks), the clamp setpoint and CLAMP, the feed-forward source, and a DUMMY TARGET for
 /// the first game test; then the state, its reason and alarm, NO-OPEN, the ship's errors, the time budget, each arm's
-/// angle, speed, torque, pad gap, mode and flags, the sensor, the CONTACT and SEATED lamps and the plan's age. The
-/// window only presses buttons; the tick does the rest.
+/// angle, speed, torque, pad gap, mode and flags, the sensor, the CONTACT and SEATED lamps and the plan's age; and the
+/// STRIPS (each strip's compression and push, the fade, the push applied) with STRIP TEST. The window only presses
+/// buttons; the tick does the rest.
 /// </summary>
 internal static class CatchWindow
 {
@@ -150,6 +151,8 @@ internal static class CatchWindow
         CatchReport report = m.ReportAt(Universe.GetElapsedSeconds());
         if (report == CatchReport.Held && !AfcBridge.HasContact)
             ImGui.TextColored(in WarnInk, "CONTACT: CUT THE ENGINES (AFC IS NOT THERE TO BE TOLD).");
+        if (report == CatchReport.Cradled)
+            ImGui.TextColored(in WarnInk, AfcBridge.HasCradled ? "CRADLED: A PAD TOUCHED, THE HULL IS THE NEW CENTRE (AFC TOLD)." : "CRADLED: A PAD TOUCHED, THE HULL IS THE NEW CENTRE (THIS AFC DOES NOT READ IT).");
         if (report == CatchReport.WaveOff && !AfcBridge.HasContact)
             ImGui.TextColored(in WarnInk, "WAVE OFF: THE CATCH WAS ABANDONED.");
         if (c.Detached && m.Drives)
@@ -178,6 +181,12 @@ internal static class CatchWindow
         ImGui.Text(Fmt("      catch point off the target: e_z {0:+0.00;-0.00} m   e_y {1:+0.00;-0.00} m (ARMED's capture box)", core.CEz, core.CEy));
         ImGui.Text(Fmt("roll {0:0.0} deg   pin tilt {1:0.0} deg   axis tilt {2:0.0} deg", core.RollDeg, core.PinTiltDeg, core.AxisTiltDeg));
         ImGui.Text(Fmt("time to floor {0:0.00} s   to seat {1:0.00} s ({2})", core.TimeToFloor, core.TimeToSeat, core.SeatSource.ToString().ToUpperInvariant()));
+        string Due(int i) => core.Due[i] ? Fmt("due at {0:0.00} s, gap {1:0.00} m", core.DueTau[i], core.SchedGapM[i]) : Fmt("waits ({0:0.00} s travel)", core.TravelS[i]);
+        ImGui.Text(Fmt("strips in {0:0.00} s   port {1}   stbd {2}{3}{4}{5}", core.StripTau, Due(0), Due(1),
+            core.Touched ? (core.TouchArm == 0 ? "   PORT PAD TOUCHED" : "   STBD PAD TOUCHED") : "", core.FlapsAlongside ? "   FLAPS ALONGSIDE" : "",
+            core.ReachHolding ? "   REACH HOLD" : ""));
+        if (core.ReachHolding)
+            ImGui.TextColored(in WarnInk, "REACH HOLD: AN ARM CANNOT REACH THE HULL, SO BOTH HOLD OFF HER.");
         string plan = double.IsFinite(c.PlanAge) ? Fmt("plan {0:0.00} s old{1}", c.PlanAge, core.PlanTrusted ? "" : ", NOT TRUSTED") : "no plan";
         ImGui.Text(Fmt("FF {0}, {1}{2}", core.Feed.ToString().ToUpperInvariant(), plan, c.PlanNote.Length > 0 ? " (" + c.PlanNote + ")" : ""));
         for (int i = 0; i < 2; i++)
@@ -206,6 +215,48 @@ internal static class CatchWindow
                 core.Gate.HeldCount, core.Gate.BlendedCount));
         if (core.GuardHits > 0)
             ImGui.TextColored(in WarnInk, Fmt("FLOOR GUARD took over {0} substeps.", core.GuardHits));
+        Strips(c);
+        Pads(c);
+    }
+
+    // The snug and the pads' spring: the gap the arms close by, the cradle, each pad's gap and push; the stall.
+    private static void Pads(CatchController c)
+    {
+        CatchCore core = c.Core;
+        CatchPads p = core.Pads;
+        string snug = core.Snug ? Fmt("SNUG {0:0.0} s", core.Machine.Time - core.SnugAt) : "NOT SNUG";
+        string Side(int i) => Fmt("gap {0:0.000} m, F {1:0.0} kN", p.Sides[i].GapM, p.Sides[i].Fn / 1000.0);
+        ImGui.Text(Fmt("PADS: {0}, closing to {1:0.000} m   port {2}   stbd {3}   share {4:0.00}{5}", snug, core.CloseGapM, Side(0), Side(1), p.Share,
+            p.Spec.Enabled ? "" : "   SPRING OFF"));
+        if (core.StallContact)
+            ImGui.TextColored(in WarnInk, "STALL: " + core.StallWhy + ": CONTACT, THE ENGINE IS TO BE CUT.");
+    }
+
+    // The sprung strips: each one's compression and push, the fade, and what the force patch applies.
+    private static void Strips(CatchController c)
+    {
+        CatchStrips st = c.Core.Strips;
+        if (!st.Spec.Enabled)
+        {
+            ImGui.TextDisabled(TowerPatches.StripsApplied ? "STRIPS OFF (stripStrokeM 0): CONTACT ON THE RAILS." : "STRIPS OFF: THEIR FORCE PATCH IS NOT ON. CONTACT ON THE RAILS.");
+            return;
+        }
+        double w = st.Latched ? st.WeightN : double.NaN;
+        string Side(int i) => Fmt("x {0:0.000} m, F {1:0} kN{2}", st.Sides[i].X, st.Sides[i].Fn / 1000.0,
+            st.Latched ? Fmt(" ({0:0.00} W)", st.Sides[i].Fn / w) : "");
+        ImGui.Text(Fmt("STRIPS: port {0}   stbd {1}   fade {2:0.00}{3}", Side(0), Side(1), st.Fade, st.Caught ? "   BOTH BEARING" : ""));
+        StripForce? applied = StripForcePatch.Current;
+        string push = "";
+        if (applied != null && ReferenceEquals(applied.Owner, c))
+        {
+            double fx = applied.ForceBody.X, fy = applied.ForceBody.Y, fz = applied.ForceBody.Z;
+            push = Fmt("   applying {0:0} kN", Math.Sqrt(fx * fx + fy * fy + fz * fz) / 1000.0);
+        }
+        string shown = c.StripPort >= 0 && c.StripStbd >= 0 ? "" : "   FORCE ONLY (NO STRIP ACTUATORS)";
+        ImGui.Text(Fmt("      k {0:0.00} MN/m  c {1:0.00} MN s/m  latched {2:0} t{3}{4}", st.K / 1e6, st.C / 1e6, st.MassKg / 1000.0, push, shown));
+        ImGui.Checkbox(Fmt("STRIP TEST: +{0:0.0} W UP THROUGH THE CENTRE OF MASS##KSAStarbaseStripTest", StripForcePatch.TestShare), ref StripForcePatch.Test);
+        if (StripForcePatch.Test)
+            ImGui.TextColored(in WarnInk, "STRIP TEST ON: AFC SHOULD READ +0.1 g ON TOP OF WHAT IT FLIES. TURN IT OFF BEFORE A CATCH.");
     }
 
     private static void Dummy(CatchController c)

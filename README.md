@@ -309,6 +309,10 @@ blender -b model/KSAStarship.blend --python tools/blender/init_textures.py -- --
 
 A new set: a material whose custom properties say `ksa_texture_set` (its name) and
 `ksa_texture_size`, set as the "KSA Part UV" material on what it covers; then `init_textures.py`.
+A flat set (one colour, nothing baked) also says `ksa_flat_diffuse` (8-bit sRGB) and `ksa_flat_pbr`
+(AO, roughness, metal), and `init_textures.py` fills it in: `SkirtLiner` (256, matte black) is one, on
+the inside of the aft skirt (`tools/blender/skirt_liner.py`: a 4 cm lip at the skirt's bottom edge, the
+inner wall and the engine bay's ceiling a subpart of their own).
 
 In video memory a 2048 set is about 16 MB as BC7/BC5 with mips (64 MB as uncompressed RGBA), the
 whole ship about 60 MB.

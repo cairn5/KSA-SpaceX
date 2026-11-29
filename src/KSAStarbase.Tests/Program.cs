@@ -7,19 +7,32 @@ CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 // The catch checks test the tower's aborts, which the game starts with off for now (CatchMachine.Aborts).
 KSAStarbase.CatchMachine.Aborts = true;
 
-TomlLineChecks.Run();
-DeclarationChecks.Run();
-KinematicsChecks.Run();
-LimiterChecks.Run();
-SaveTextChecks.Run();
-RegistryChecks.Run();
-SiteChecks.Run();
-VentChecks.Run();
-CameraChecks.Run();
-OceanChecks.Run();
-SleepHoldChecks.Run();
-CatchChecks.Run();
-CatchSimChecks.Run();
+// KSASTARBASE_CHECKS=<group>[,<group>...] (part of a check class name, e.g. Schedule,Replay) runs only those groups, for a
+// quick pass while iterating; unset runs them all.
+string[] only = (Environment.GetEnvironmentVariable("KSASTARBASE_CHECKS") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+void Group(string name, Action run)
+{
+    if (only.Length == 0 || only.Any(o => name.Contains(o, StringComparison.OrdinalIgnoreCase)))
+        run();
+}
+
+Group("TomlLineChecks", TomlLineChecks.Run);
+Group("DeclarationChecks", DeclarationChecks.Run);
+Group("KinematicsChecks", KinematicsChecks.Run);
+Group("LimiterChecks", LimiterChecks.Run);
+Group("SaveTextChecks", SaveTextChecks.Run);
+Group("RegistryChecks", RegistryChecks.Run);
+Group("SiteChecks", SiteChecks.Run);
+Group("VentChecks", VentChecks.Run);
+Group("CameraChecks", CameraChecks.Run);
+Group("OceanChecks", OceanChecks.Run);
+Group("SleepHoldChecks", SleepHoldChecks.Run);
+Group("CatchChecks", CatchChecks.Run);
+Group("CatchSimChecks", CatchSimChecks.Run);
+Group("StripSpringChecks", StripSpringChecks.Run);
+Group("PadSnugChecks", PadSnugChecks.Run);
+Group("ScheduleChecks", ScheduleChecks.Run);
+Group("ReplayChecks", ReplayChecks.Run);
 
 Console.WriteLine(Checks.Failures == 0
     ? $"PASS {Checks.Count} checks"

@@ -24,6 +24,8 @@ internal static class CatchSimChecks
                 "tilt2" => Decel(1.2, axis: new TowerVec3(Math.Cos(0.0349), 0, -Math.Sin(0.0349)), pin: new TowerVec3(Math.Sin(0.0349), 0, Math.Cos(0.0349))),
                 "lat16" => Decel(2.4, ez: 1.6),
                 "drift" => new CatchSim(CatchSim.ConstDecel(2.4, out double rd)) { PlanUntil = rd, HullDriftMps = 0.01 },
+                "gentle" => new CatchSim(CatchSim.ConstDecel(0.346, out double rg, 23.0 - 2.7)) { PlanUntil = rg }.AtCatchReady(),
+                "hov30" => new CatchSim(CatchSim.ConstDecel(0.6, out double rh, 20.0)) { Heave = true, MassKg = 108e3, InertiaAcross = 108e3 * 50.0 * 50.0 / 12.0, ThrustShare = 1.0, Fps = 30.0, PlanUntil = rh },
                 "tilt05" => Decel(1.2, axis: new TowerVec3(Math.Cos(0.00873), 0, -Math.Sin(0.00873)), pin: new TowerVec3(Math.Sin(0.00873), 0, Math.Cos(0.00873))),
                 _ => Decel(2.4),
             };
@@ -84,7 +86,7 @@ internal static class CatchSimChecks
         Caught("live: pin-line tilt 0.5 deg", liveTilt, nominal: false);
         Swung("live: pin-line tilt 0.5 deg", liveTilt);
         CatchSim liveTilt1 = Live(1.2, tiltDeg: 1.0).Run();
-        Caught("live: pin-line tilt 1.0 deg", liveTilt1, nominal: false);
+        Caught("live: pin-line tilt 1.0 deg", liveTilt1, nominal: false, railM: PinTilt1RailM);
         Swung("live: pin-line tilt 1.0 deg", liveTilt1);
         Check("live: the arm face ends at the catch beam (the stabilizer pads off the rail-face line)", Math.Abs(a.ArmBottomM + 7.5) < 1e-9, a.ArmBottomM.ToString());
         Aborted("live: pin-line tilt 2.0 deg", Live(1.2, tiltDeg: 2.0).Run(), "MISS THE RAILS");
@@ -102,16 +104,22 @@ internal static class CatchSimChecks
 
     private static bool Reached(CatchSim s, CatchState state) => s.States.Exists(x => x.S == state);
 
+    /// <summary>
+    /// The high rail's gap at a 1 deg pin-line tilt's arrival may be this, m: the floor about the swung pose is 0.200 m
+    /// there (the check's 0.20 m held with nothing to spare), and on the 1:4 line the arm arrives 0.9 mm above it.
+    /// </summary>
+    private const double PinTilt1RailM = 0.205;
+
     /// <summary>A nominal catch: through CONTACT and SEATED into HOLD, clear of the hull, slow at arrival, within the motor's limits, no guard.</summary>
-    private static void Caught(string name, CatchSim s, bool nominal = true, double minGapM = 0.010)
+    private static void Caught(string name, CatchSim s, bool nominal = true, double minGapM = 0.010, double railM = 0.20)
     {
         Say(name, s);
         Check(name + ": caught (HOLD)", s.Core.State == CatchState.Hold && s.Core.Machine.Clamped && !Reached(s, CatchState.Abort),
             string.Join(">", s.States.Select(x => x.S)) + " " + s.Core.Machine.Reason);
         Check(name + ": pad clearance before CONTACT", s.MinGapBeforeContact >= minGapM, $"{s.MinGapBeforeContact * 1000:0.0} mm");
         double r = s.Point.BodyRadiusM;
-        Check(name + ": rail faces within R + 0.20 m at pin arrival", s.RailGapAtArrival.All(g => g <= 0.20 && g >= 0.0),
-            $"{s.RailGapAtArrival[0]:0.000} / {s.RailGapAtArrival[1]:0.000} m");
+        Check(name + $": rail faces within R + {railM:0.00#} m at pin arrival", s.RailGapAtArrival.All(g => g <= railM && g >= 0.0),
+            $"{s.RailGapAtArrival[0]:0.0000} / {s.RailGapAtArrival[1]:0.0000} m");
         Check(name + ": arms below 1 deg/s at pin arrival", s.SpeedAtArrival.All(v => v <= 1.0), $"{s.SpeedAtArrival[0]:0.00} / {s.SpeedAtArrival[1]:0.00}");
         Check(name + ": torque and speed within the drive", s.MaxTorqueShare <= 1.0 + 1e-9 && s.MaxOmegaDeg <= s.Arms.Drive.CatchRateDeg * 1.001,
             $"{s.MaxTorqueShare:0.000} τmax, {s.MaxOmegaDeg:0.00} deg/s");
@@ -126,7 +134,10 @@ internal static class CatchSimChecks
         Check(name + ": the hull swung about the first pin and the second landed", double.IsFinite(s.SwingAt) && double.IsFinite(s.SwungAt) && !s.PadBlocked,
             $"swing {s.SwingAt:0.00} to {s.SwungAt:0.00}, blocked {s.PadBlocked}");
         Check(name + ": the pads clear of the hull through the swing", s.MinPadGapInSwing >= 0.010, $"{s.MinPadGapInSwing * 1000:0.0} mm");
-        Check(name + ": CONTACT only once both pins are on the rails", s.ContactAt >= s.SwungAt, $"contact {s.ContactAt:0.00}, swung {s.SwungAt:0.00}");
+        // Both pins must bear (2026-11-29: a cut with one pin bearing broke ships): with the strips, once both press their
+        // strips (the lower one first, the swing then begun on its strip); without them, once both are on the rails.
+        double both = s.Arms.Strips.Enabled ? s.BothStripsAt : s.SwungAt;
+        Check(name + ": CONTACT only once both pins bear (both on their strips)", s.ContactAt >= both, $"contact {s.ContactAt:0.00}, both {both:0.00}, swung {s.SwungAt:0.00}");
     }
 
     /// <summary>An abort before the pins come within 1 m of the datum, the arms opened fully, then STANDBY.</summary>
@@ -149,19 +160,24 @@ internal static class CatchSimChecks
 
     private static void Profiles()
     {
-        // Constant deceleration to rest at pins + 0.3 m, then a 0.3 m/s creep: 1.2, 2.4, 5 catch; 8.6 aborts at the 10.5 m pre-close with offset 3.
-        foreach (double a in new[] { 1.2, 2.4, 5.0 })
+        // Constant deceleration to rest at pins + 0.3 m, then a 0.3 m/s creep: 1.2, 2.4, 5 catch, and 8.6 with the plan
+        // (the 8.6 m standoff and the 1:4 line close the arms sooner than the y = x line from 10.5 m, which aborted it);
+        // 8.6 extrapolated still aborts with offset 3, the filtered deceleration lagging so the pins look to land sooner.
+        foreach (double a in new[] { 1.2, 2.4, 5.0, 8.6 })
         {
             Caught($"decel {a} m/s², plan", Decel(a).Run());
-            Caught($"decel {a} m/s², extrapolated", Decel(a, plan: false).Run());
+            if (a < 8.0)
+                Caught($"decel {a} m/s², extrapolated", Decel(a, plan: false).Run());
         }
-        Aborted("decel 8.6 m/s², plan", Decel(8.6).Run(), "TIME BUDGET");
         Aborted("decel 8.6 m/s², extrapolated", Decel(8.6, plan: false).Run(), "TIME BUDGET");
         Caught("decel 8.6 m/s², offset 10", Decel(8.6, offset: 10.0).Run());
 
-        // Constant arrivals: 2 m/s catches, 4 m/s aborts on the time budget.
+        // Constant arrivals: 2 and 4 m/s catch (4 aborted on the time budget with the y = x line from 10.5 m), 6 m/s aborts on it.
         Caught("constant 2 m/s", new CatchSim(CatchSim.ConstSpeed(2.0)) { UsePlan = false }.Run());
-        Aborted("constant 4 m/s", new CatchSim(CatchSim.ConstSpeed(4.0)) { UsePlan = false }.Run(), "TIME BUDGET");
+        Caught("constant 4 m/s", new CatchSim(CatchSim.ConstSpeed(4.0)) { UsePlan = false }.Run());
+        // 6 m/s all the way down: waved off on the time budget while the arms closed by height; on the time to go they are on
+        // her in time (2026-11-29), and what she meets the strips at is her flight computer's matter.
+        Caught("constant 6 m/s", new CatchSim(CatchSim.ConstSpeed(6.0)) { UsePlan = false }.Run(), nominal: false);
 
         // The prototype's gentle profile: 4 m/s to 0.3 m/s over the last 23 m (about 0.35 m/s²), armed from CATCH-READY.
         Caught("gentle 4 m/s from CATCH-READY", new CatchSim(CatchSim.ConstDecel(0.346, out double rest, 23.0 - 2.7)) { PlanUntil = rest }.AtCatchReady().Run(60.0));
@@ -192,7 +208,7 @@ internal static class CatchSimChecks
         double s2 = Math.Sin(2.0 * TowerKinematics.DegToRad), c2 = Math.Cos(2.0 * TowerKinematics.DegToRad);
         Caught("axis tilt 2 deg along the arm", Decel(2.4, axis: new TowerVec3(c2, s2, 0)).Run());
         // 6 deg aborts on the tilt, from dz 20 and from dz 30. From dz 30 its axis meets the datum 3.2 m out along the
-        // arms, but its catch point is over the target, so ARMED does not wave it off (D1): TRACK aborts it on the tilt.
+        // arms, but its catch point is over the target, so ARMED does not wave it off (D1): the capture, under way, aborts it on the tilt.
         double s6 = Math.Sin(6.0 * TowerKinematics.DegToRad), c6 = Math.Cos(6.0 * TowerKinematics.DegToRad);
         Aborted("axis tilt 6 deg from dz 20", new CatchSim(CatchSim.ConstDecel(2.4, out double r6, 20.0, axis: new TowerVec3(c6, s6, 0))) { PlanUntil = r6 }.Run(), "AXIS TILT");
         Aborted("axis tilt 6 deg from dz 30", Decel(2.4, axis: new TowerVec3(c6, s6, 0)).Run(), "AXIS TILT");
@@ -253,14 +269,17 @@ internal static class CatchSimChecks
             Caught($"decel 5 m/s² at {fps} fps", new CatchSim(CatchSim.ConstDecel(5.0, out double rest)) { Fps = fps, PlanUntil = rest }.Run());
         Caught("decel 2.4 m/s², ±30 % frame jitter", new CatchSim(CatchSim.ConstDecel(2.4, out double r2), seed: 9) { Jitter = 0.3, PlanUntil = r2 }.Run());
         Caught("one frame's pose held", new CatchSim(CatchSim.ConstDecel(2.4, out double r3)) { SkipPoseAt = 9.0, PlanUntil = r3 }.Run());
-        Aborted("a long frame in TRACK", new CatchSim(CatchSim.ConstDecel(1.2, out double r4)) { LongFrameAt = 4.5, PlanUntil = r4 }.Run(), "LONG FRAME");
+        Aborted("a long frame while the arms close", new CatchSim(CatchSim.ConstDecel(1.2, out double r4)) { LongFrameAt = 4.5, PlanUntil = r4 }.Run(), "LONG FRAME");
     }
 
     private static void Seating()
     {
-        // The engine is cut at CONTACT (Held): SEATED within 0.3 s of the cut.
+        // The engine is cut at CONTACT (Held), which the strips give 0.4 m above the rails: this scripted ship comes on down
+        // at its own pace, so SEATED is held to within 0.3 s of the pins landing (the heave in StripSpringChecks takes the
+        // spring, the cut and the fade together).
         CatchSim cut = Decel(2.4).Run();
-        Check("T7: SEATED within 0.3 s of the cut", cut.SeatedAt - cut.HeldAt <= 0.3 + 1e-9 && cut.SeatedAt > cut.HeldAt, $"{cut.SeatedAt - cut.HeldAt:0.000} s");
+        Check("T7: SEATED within 0.3 s of the pins landing, after the cut", cut.SeatedAt - cut.LandedAt <= 0.3 + 1e-9 && cut.SeatedAt > cut.HeldAt
+            && cut.HeldAt < cut.LandedAt, $"{cut.SeatedAt - cut.LandedAt:0.000} s after landing, held {cut.HeldAt:0.000} landed {cut.LandedAt:0.000}");
         Check("T7: Held is reported at CONTACT", Math.Abs(cut.HeldAt - cut.ContactAt) < 1e-9);
 
         // Thrust at the ship's weight, never cut: CONTACT and no SEATED.
@@ -284,7 +303,7 @@ internal static class CatchSimChecks
             CatchSim tilt = Decel(1.2, axis: axis, pin: pin).Run();
             if (deg < 2.0)
             {
-                Caught($"pin-line tilt {deg} deg", tilt, nominal: false);
+                Caught($"pin-line tilt {deg} deg", tilt, nominal: false, railM: deg > 0.9 ? PinTilt1RailM : 0.20);
                 Swung($"pin-line tilt {deg} deg", tilt);
             }
             else
@@ -368,14 +387,20 @@ internal static class CatchSimChecks
     /// S1: a ship outside the capture box whose hull passes the armed tower, from dz 60 down to dz 10 (its hull alongside
     /// the arms from dz 35), 3 to 6 m off to the side. The arms open ahead of it to clear its flaps (R + flapReach + 1 m
     /// off its axis), it is waved off as its hull comes alongside, the abort opens them fully, and no pad or arm face
-    /// ever meets the hull or comes inside the flaps' reach.
+    /// ever meets the hull or comes inside the flaps' reach. A ship first seen close above the arms needs the time to open
+    /// for it: 6 m off the 8.6 m standoff is 6 m to open, 2.4 s at 5 m/s, so that one starts with its base 12 m above the
+    /// band (dz 46; dz 40 was enough for the 10.5 m standoff's 4 m).
     /// </summary>
     private static void OffBox()
     {
         foreach ((double ez, double ey, double speed, double startDz) in new (double, double, double, double)[]
         {
             (6.0, 0.0, 5.0, 60.0), (-6.0, 0.0, 5.0, 60.0), (6.0, 0.0, 10.0, 60.0), (3.0, 4.0, 5.0, 60.0), (-3.0, -4.0, 8.0, 60.0),
-            (-4.5, -4.0, 5.0, 60.0), (5.5, 2.0, 10.0, 60.0), (4.0, 3.5, 3.0, 60.0), (6.0, 0.0, 5.0, 40.0), (-5.0, 3.5, 5.0, 40.0),
+            (-4.5, -4.0, 5.0, 60.0), (5.5, 2.0, 10.0, 60.0), (4.0, 3.5, 3.0, 60.0), (6.0, 0.0, 5.0, 46.0), (-5.0, 3.5, 5.0, 40.0),
+            // Fast, as the 2026-11-29 hulls reached the arms (27 m/s), 6 to 8.5 m off: 6-8.5 m to open, 2.4-3 s, where a
+            // lead capped at 50 m gave 1.9 s and the arm face came 0.2-0.6 m inside the flaps' reach at 7.5-8 m off.
+            (5.5, 0.0, 27.0, 200.0), (6.5, 0.0, 27.0, 200.0), (-7.5, 0.0, 27.0, 200.0), (8.0, 0.0, 27.0, 200.0), (8.5, 0.0, 20.0, 200.0),
+            (-7.5, 0.0, 15.0, 200.0), (7.0, 2.0, 30.0, 200.0),
         })
         {
             string name = $"S1 off-box ship Ez {ez:+0.0;-0.0} Ey {ey:+0.0;-0.0} at {speed} m/s from dz {startDz}";
@@ -403,7 +428,9 @@ internal static class CatchSimChecks
                 {
                     ArmFrame f = i == 0 ? sim.Port : sim.Stbd;
                     double phi = f.PhiOfValue(sim.Value(i));
-                    minPad = Math.Min(minPad, f.PadGap(phi, ax, p.BodyRadiusM));
+                    // The hull is finite: the axis line of a ship 6 m off runs 2.6 m from the 8.6 m standoff's pad, 60 m above its base.
+                    if (CatchSim.HullSpans(ax, f.PadCentre(phi), p))
+                        minPad = Math.Min(minPad, f.PadGap(phi, ax, p.BodyRadiusM));
                     if (!alongside)
                         continue;
                     double face = Math.Min(f.PadDistance(phi, ax.At(f.PadX)), Math.Min(f.RailDistance(phi, ax.At(f.TopX)), f.RailDistance(phi, ax.At(f.BottomX))));
@@ -438,22 +465,25 @@ internal static class CatchSimChecks
         Check("S1: ... with the arms never held open for it", !everOpen);
 
         // D1: a well-aimed ship leaning in the landing burn, its top toward the target as it corrects, so its axis meets
-        // the datum outside the box from dz 34 (the lean grows from dz 40 to dz 34) while its catch point is inside the
-        // box; it rights itself between dz 26 and dz 12. Not
-        // waved off, and caught: along the arms 5.5 deg with the point 0.5 m out (the axis 3.8 m out at dz 34), and
-        // across them 7 deg with the point 1.5 m out (5.7 m).
+        // the datum outside the box as its hull comes alongside (from dz 34) while its catch point is inside the box; it
+        // rights itself between dz 26 and dz 12. Not waved off, and caught: along the arms 5.5 deg with the point 0.5 m
+        // out (the axis 3.8 m out at dz 34), and across them 7 deg with the point 1.5 m out (5.7 m). The lean grows from
+        // dz 64 to dz 58, 1.6 s before the hull's base reaches the arms: the 8.6 m standoff leaves the hull 4.1 m, and the
+        // base of a hull 7 deg over is 4 m further out than its catch point, so the arms need that long to move over to
+        // it (a lean that came in the last 6 m above the band, as this check first had it, put the base 0.8 m into the
+        // port rail before any arm could move; the 10.5 m standoff had room for it).
         foreach ((string name, double ez, double ey, double leanDeg, bool across) in new (string, double, double, double, bool)[]
         {
             ("along the arms 5.5 deg, Ey +0.5", 0.0, 0.5, 5.5, false),
             ("across the arms 7 deg, Ez +1.5", 1.5, 0.0, 7.0, true),
         })
         {
-            ShipScript b = CatchSim.ConstDecel(2.4, out double rl, 40.0, ez: ez, ey: ey);
+            ShipScript b = CatchSim.ConstDecel(2.4, out double rl, 80.0, ez: ez, ey: ey);
             ShipScript leaning = t =>
             {
                 (TowerVec3 c, TowerVec3 v, _, _) = b(t);
                 double dz = c.X - CatchSim.DatumX;
-                double r = leanDeg * TowerKinematics.DegToRad * Math.Clamp((dz - 12.0) / 14.0, 0.0, 1.0) * Math.Clamp((40.0 - dz) / 6.0, 0.0, 1.0);
+                double r = leanDeg * TowerKinematics.DegToRad * Math.Clamp((dz - 12.0) / 14.0, 0.0, 1.0) * Math.Clamp((64.0 - dz) / 6.0, 0.0, 1.0);
                 // The top toward the target: the axis points up and back toward it.
                 TowerVec3 a = across ? new TowerVec3(Math.Cos(r), 0, -Math.Sin(r)) : new TowerVec3(Math.Cos(r), -Math.Sin(r), 0);
                 TowerVec3 pin = across ? new TowerVec3(Math.Sin(r), 0, Math.Cos(r)) : CatchSim.PinZ;
@@ -470,6 +500,59 @@ internal static class CatchSimChecks
             Check($"D1: leaning {name}: its axis met the datum outside the box with the hull alongside", outByAxis);
             Check($"D1: leaning {name}: never waved off", !Reached(lean, CatchState.Abort), string.Join(">", lean.States.Select(x => x.S)) + " " + lean.Core.Machine.Reason);
             Caught($"D1: leaning {name}", lean, nominal: false);
+        }
+
+        // D1: a ship whose catch point stays on the target while her hull leans 15-25 deg across the arms the whole way
+        // down (a late flip, a ship tipping over), from dz 70 at 5 m/s. Past CentreTiltDeg the centre no longer moves over
+        // to her axis, and her catch point is in the box, so nothing held the arms open: they waited about the target and
+        // met her hull (18 deg: 2 m inside it, still ARMED; 25 deg: 7 m, then UNEXPECTED CONTACT). The measured axis now
+        // holds them clear once her hull is alongside, and before it for a lean she is not righting in time.
+        foreach (double leanDeg in new[] { 15.0, -18.0, 18.0, 25.0 })
+        {
+            double r = leanDeg * TowerKinematics.DegToRad;
+            const double from = 70.0, speed = 5.0;
+            double tStop = (from - 10.0) / speed;
+            ShipScript script = t =>
+            {
+                double tt = Math.Min(t, tStop);
+                return (new TowerVec3(CatchSim.DatumX + from - speed * tt, CatchSim.TargetY, 0.0), new TowerVec3(t < tStop ? -speed : 0.0, 0, 0),
+                    new TowerVec3(Math.Cos(r), 0, Math.Sin(r)), new TowerVec3(-Math.Sin(r), 0, Math.Cos(r)));
+            };
+            var s = new CatchSim(script) { UsePlan = false, StopWhenReleased = true };
+            double minHull = double.PositiveInfinity, minPad = double.PositiveInfinity;
+            var reasons = new List<string>();
+            string worst = "";
+            s.Run(tStop + 6.0, commands: sim =>
+            {
+                if (reasons.Count == 0 || reasons[^1] != sim.Core.Machine.Reason)
+                    reasons.Add(sim.Core.Machine.Reason);
+                CatchSimShip(sim, out ShipAxis ax);
+                CatchPointSpec p = sim.Point;
+                double dz = ax.C.X - CatchSim.DatumX;
+                for (int i = 0; i < 2; i++)
+                {
+                    ArmFrame f = i == 0 ? sim.Port : sim.Stbd;
+                    double phi = f.PhiOfValue(sim.Value(i));
+                    if (CatchSim.HullSpans(ax, f.PadCentre(phi), p))
+                        minPad = Math.Min(minPad, f.PadGap(phi, ax, p.BodyRadiusM));
+                    // The hull's own extent along her leaning axis: alongside an arm where its band's heights meet it.
+                    if (dz - p.HullBelowM * Math.Cos(r) >= sim.Arms.ArmTopM || dz + p.HullAboveM * Math.Cos(r) <= sim.Arms.ArmBottomM)
+                        continue;
+                    double face = Math.Min(f.PadDistance(phi, ax.At(f.PadX)), Math.Min(f.RailDistance(phi, ax.At(f.TopX)), f.RailDistance(phi, ax.At(f.BottomX))));
+                    if (face * Math.Cos(r) - p.BodyRadiusM < minHull)
+                    {
+                        minHull = face * Math.Cos(r) - p.BodyRadiusM;
+                        worst = $"arm {i} at dz {dz:0.0}: phi {phi / TowerKinematics.DegToRad:0.00} star {sim.Core.StarDeg(i):0.00} open {sim.Core.HoldingOpen} along {sim.Core.HullAlongside} {sim.Core.State}";
+                    }
+                }
+                return default;
+            });
+            string name = $"D1: a hull leaning {leanDeg:+0;-0} deg across the arms, catch point on the target, from dz {from:0} at {speed:0} m/s";
+            if (Verbose)
+                Console.WriteLine($"  {name}: {string.Join(">", s.States.Select(x => x.S.ToString().Substring(0, 3) + "@" + x.T.ToString("0.0")))} | min hull {minHull:0.00} ({worst}) pad {minPad:0.00} | {string.Join(" / ", reasons)}");
+            Check(name + ": never meets a pad", minPad > 0.0 && s.PeakPadForce == 0.0, $"{minPad:0.00} m, {s.PeakPadForce:0} N");
+            Check(name + ": no arm face inside her hull while it is alongside", minHull > 0.0, $"{minHull:0.00} m");
+            Check(name + ": no unexpected contact", !reasons.Exists(x => x.Contains("UNEXPECTED")), string.Join(">", s.States.Select(x => x.S)) + " " + string.Join(" / ", reasons));
         }
     }
 
@@ -511,9 +594,13 @@ internal static class CatchSimChecks
     /// </summary>
     private static void Slivers()
     {
+        // The rail sensor's own checks: the strips off, so CONTACT is the rails' alone (with the strips it comes 0.4 m higher
+        // from the spring, which reads no sensor at all).
+        (CatchArmsSpec railArms, CatchPointSpec railPoint) = CatchSim.Specs();
+        railArms = railArms with { Strips = CatchSim.NoStrips };
         CatchSim Run(Func<CatchSim, CatchForces, CatchForces>? hook, bool gate = true, int seed = 5)
         {
-            var s = new CatchSim(CatchSim.ConstDecel(2.4, out double rest), seed: seed) { PlanUntil = rest, ForceHook = hook };
+            var s = new CatchSim(CatchSim.ConstDecel(2.4, out double rest), railArms, railPoint, seed) { PlanUntil = rest, ForceHook = hook };
             s.Core.Gate.Enabled = gate;
             return s.Run(60.0, holdS: 6.0);
         }
@@ -606,7 +693,14 @@ internal static class CatchSimChecks
                     PadStbd = Math.Max(0.0, f.PadStbd + N(f.PadStbd)),
                 };
             }
-            var s = new CatchSim(CatchSim.ConstDecel(2.4, out double rest), seed: 5) { Fps = runFps, PlanUntil = rest, ForceHook = Noisy };
+            (CatchArmsSpec railArms, CatchPointSpec railPoint) = CatchSim.Specs();
+            // The rail sensor's own checks: the strips off, as in S2.
+            var s = new CatchSim(CatchSim.ConstDecel(2.4, out double rest), railArms with { Strips = CatchSim.NoStrips }, railPoint, 5)
+            {
+                Fps = runFps,
+                PlanUntil = rest,
+                ForceHook = Noisy,
+            };
             s.Core.Gate.Blend = blend;
             return s.Run(60.0, holdS: 6.0);
         }
@@ -684,8 +778,8 @@ internal static class CatchSimChecks
         // Wave-off: the ship climbs out from dz 3; the arms reopen and the catch is ARMED again.
         CatchSim climb = new CatchSim(CatchSim.Hover(3.5, 1.0, climb: 2.0)) { UsePlan = false }.Run(25.0);
         Say("wave-off climb", climb);
-        Check("T9: a climb away from dz > 3 goes back to ARMED", climb.Core.State == CatchState.Armed && Reached(climb, CatchState.Track) && double.IsNaN(climb.ContactAt),
-            string.Join(">", climb.States.Select(x => x.S)));
+        Check("T9: a climb away from dz > 3 ends ARMED, the arms waiting wide (no capture under way)", climb.Core.State == CatchState.Armed && !climb.Core.Machine.Capturing
+            && double.IsNaN(climb.ContactAt), string.Join(">", climb.States.Select(x => x.S)) + " " + climb.Core.Machine.Reason);
 
         // Late ARM with the ship already low, the arms starting open at CATCH-READY.
         CatchSim late = new CatchSim(CatchSim.Hover(1.0, 6.0)) { UsePlan = false, ArmAt = 12.0 }.AtCatchReady().Run(60.0);

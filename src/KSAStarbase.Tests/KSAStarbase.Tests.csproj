@@ -17,6 +17,8 @@
     <!-- A copy of mod/KSAStarbaseTowers.toml as it was when these checks were written: the exact-value checks read
          this. The live file beside it is read too, for the checks that hold whatever its numbers are. -->
     <None Include="Fixtures/KSAStarbaseTowers.toml" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The in-game catch flights of 2026-11-29, AFC's 6-DOF logs trimmed to their last 25 s (ReplayChecks). -->
+    <None Include="Fixtures/catch-flight-*.csv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../mod/KSAStarbaseTowers.toml" Link="Live/KSAStarbaseTowers.toml" CopyToOutputDirectory="PreserveNewest" />
     <!-- The vent plume template the mod ships, held equal to the vent settings' defaults (VentChecks). -->
     <None Include="../../mod/KSAStarshipVents.xml" Link="Live/KSAStarshipVents.xml" CopyToOutputDirectory="PreserveNewest" />

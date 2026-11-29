@@ -33,7 +33,15 @@ static partial class StarbaseActuators
     const double WaveOffLateM = 80.0;         // a wave-off is late (climb first) with the burn lit or the CoM under this
     const double WaveOffHoverUpM = 40.0;      // a late wave-off climbs to rest with its CoM this far above the catch point
     const double WaveOffHoverOutM = 30.0;     // ...and this far out on the open side
+    // The funnel's radius at the catch point (the CoM's distance from the catch's vertical, as AFC bounds it): 3 m, and
+    // no capture box written (2026-11-29, r5-afc-design c2, the user: "we are over-constrained: forcing into a narrow
+    // funnel rather than moving the starship to where it needs to be and then moving the arms closed"). The capture box
+    // was AFC's only for its capture check (CatchCorridor.CaptureChecked), which shrank the 2 m funnel to about 1.6 m at
+    // the catch point and 2.25 m where the hull meets the arms: the plans rode that wall down and crept in over the arms.
+    // Without it the 3 m funnel is 3.7 m at the arms, inside the 12 m standoff's 3.5 m CoM gap plus AFC's 0.25 m cap on
+    // the arm boxes' growth. Not near the 0.5 m that, with the 3 deg upright window, made late plans carry phantom velocity.
     const double FunnelRadiusM = 3.0, FunnelSlope = 0.02, FunnelNeckM = 40.0, FunnelTopM = 300.0, FunnelRadiusTopM = 90.0;
+    static readonly bool WriteCaptureBox = false;   // AFC reads the capture box only to narrow the funnel at the arms
     static readonly double UprightTiltDeg = 0.0;      // no upright window: the plan already ends upright (2026-11-29: the 3 deg window made the late plans carry phantom velocity)
     const double UprightRampM = 30.0;
     const double ApproachDecelMs2 = 0.0, ApproachEndSpeedMs = 1.0;   // no speed envelope: the ground landing has none
@@ -94,13 +102,13 @@ static partial class StarbaseActuators
         else
             problems.Add($"catch corridor of {part}: no site record with a divertPad at its pad '{pad}' (the wave-off ground point)");
 
-        double standoff = tower.GetProperty("catchArms").TryGetProperty("standoffM", out var so) ? so.GetDouble() : 10.5;   // CatchDeclarationFile's default
+        double standoff = tower.GetProperty("catchArms").TryGetProperty("standoffM", out var so) ? so.GetDouble() : 12.0;   // CatchDeclarationFile's default (CatchArmsSpec.DefaultStandoffM)
         double3 openCar = open.Transform(toCar);
         double bandBottom = gp.ArmBottomM - HullBandMarginM, bandTop = gp.ArmTopM + HullBandMarginM;
 
-        f.AppendLine("# AFC's approach corridor and wave-off (StarbaseCatch*.cs constants, the capture box copied from KSAStarbase's");
-        f.AppendLine("# CatchCore). open: tower +Y, from the tower toward the catch axis and the arm tips, carriage frame. Funnel heights");
-        f.AppendLine("# are of the ship's fitting above the catch point; the capture band is about the catch point (below it negative)");
+        f.AppendLine("# AFC's approach corridor and wave-off (StarbaseCatch*.cs constants; no capture box, so AFC does not narrow the funnel");
+        f.AppendLine("# at the arms). open: tower +Y, from the tower toward the catch axis and the arm tips, carriage frame. Funnel heights");
+        f.AppendLine("# are of the ship's fitting above the catch point");
         Kv(f, "openX", openCar.X); Kv(f, "openY", openCar.Y); Kv(f, "openZ", openCar.Z);
         Kv(f, "overflyM", OverflyM);
         Kv(f, "waveOffM", waveOffM);
@@ -113,10 +121,13 @@ static partial class StarbaseActuators
         Kv(f, "funnelNeckM", FunnelNeckM);
         Kv(f, "funnelTopM", FunnelTopM);
         Kv(f, "funnelRadiusTopM", FunnelRadiusTopM);
-        Kv(f, "captureAlongM", CaptureAlongM);
-        Kv(f, "captureAcrossM", CaptureAcrossM);
-        Kv(f, "captureBandBottomM", bandBottom);
-        Kv(f, "captureBandTopM", bandTop);
+        if (WriteCaptureBox)
+        {
+            Kv(f, "captureAlongM", CaptureAlongM);
+            Kv(f, "captureAcrossM", CaptureAcrossM);
+            Kv(f, "captureBandBottomM", bandBottom);
+            Kv(f, "captureBandTopM", bandTop);
+        }
         if (UprightTiltDeg > 0.0)
         {
             Kv(f, "uprightTiltDeg", UprightTiltDeg);
@@ -259,7 +270,7 @@ static partial class StarbaseActuators
         double hullBelowPins = ShipHullBelowM + OffsetBelowPinsM;          // the tail under the fitting (the pins' underside)
         double lever = ShipCoMBelowPinsM * Math.Sin(UprightTiltDeg * Math.PI / 180.0);
         (double atArms, double etaBand) = CaptureCheck(TowerFunnel, bandTop, UprightTiltDeg);   // eta: the tail at the band top, for the notes
-        // No capture-box check on the funnel: AFC narrows it at the arms in flight (CatchCorridor.CaptureChecked), and a 3 m miss along the arms is caught (2026-11-29).
+        // No capture-box check on the funnel, and none written: AFC no longer narrows it at the arms (2026-11-29, see FunnelRadiusM).
 
         // The ship, upright on the catch axis: the hanging hull (with the flaps) and the line it comes down.
         double r = ShipHullRadiusM + ShipFlapReachM;
@@ -393,9 +404,12 @@ static partial class StarbaseActuators
                 var wall = new FunnelWall(N(t, "funnelRadiusM"), N(t, "funnelSlope"), N(t, "funnelNeckM"), N(t, "funnelTopM"), N(t, "funnelRadiusTopM"));
                 if (!(wall.NeckM < wall.TopM) || !(wall.C >= 0.0))
                     problems.Add($"{where}: the funnel does not flare (c {wall.C:0.######})");
-                double bottom = N(t, "captureBandBottomM"), top = N(t, "captureBandTopM");
-                if (!(top > bottom))
-                    problems.Add($"{where}: captureBandTopM is not above captureBandBottomM");
+                if (t.ContainsKey("captureBandBottomM") || t.ContainsKey("captureBandTopM"))
+                {
+                    double bottom = N(t, "captureBandBottomM"), top = N(t, "captureBandTopM");
+                    if (!(top > bottom))
+                        problems.Add($"{where}: captureBandTopM is not above captureBandBottomM");
+                }
                 double3 up = V3(t, "up"), open = V3(t, "open");
                 if (!(Len(double3.Cross(double3.Normalize(up), double3.Normalize(open))) > 0.2))
                     problems.Add($"{where}: open is not across up");

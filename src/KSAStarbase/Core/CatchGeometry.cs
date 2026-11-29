@@ -113,6 +113,15 @@ internal readonly struct ArmFrame
         return new TowerVec3(PadX, y, z);
     }
 
+    /// <summary>The pad sphere's centre's velocity in the tower frame with the arm at φ turning at <paramref name="omega"/> rad/s (the centre's derivative in φ times ω).</summary>
+    public TowerVec3 PadVelocity(double phi, double omega)
+    {
+        double c = Math.Cos(phi), s = Math.Sin(phi);
+        double dy = -Spec.PadAlongM * s - Spec.PadOffsetM * c;
+        double dz = Sigma * (Spec.PadAlongM * c - Spec.PadOffsetM * s);
+        return new TowerVec3(0.0, dy * omega, dz * omega);
+    }
+
     /// <summary>The angle that puts a surface offset <paramref name="a"/> at distance <paramref name="d"/> from the axis point.</summary>
     public double SolveLine(double d, double a, TowerVec3 p, out bool saturated)
     {
@@ -177,25 +186,26 @@ internal readonly struct ArmFrame
     public double RailGap(double phi, in ShipAxis ship, double r) => RailDistance(phi, ship.At(DatumX)) - r;
 }
 
-/// <summary>The user's y = x funnel and the catch's pin geometry. Pure.</summary>
+/// <summary>The arms' closing funnel and the catch's pin geometry. Pure.</summary>
 internal static class CatchGeometry
 {
     /// <summary>
     /// The target distance from the ship axis to each arm's pad face for the catch point <paramref name="dz"/> above the
-    /// datum: R + s with s = dz on the y = x line, the gap g at the floor, a tangent parabola b long between, capped
-    /// at the standoff.
+    /// datum: R + s with s = g + k (dz - g) on the closing line of slope k (the user's first line was y = x, k = 1), the
+    /// gap g at the floor, a tangent parabola b long between, capped at the standoff. The line's corner stays at dz = g
+    /// whatever the slope, so the floor is reached at g - b/2 (<see cref="FloorDz"/>) and only the line's top moves.
     /// </summary>
-    public static double Funnel(double dz, double r, double g, double b, double standoff)
+    public static double Funnel(double dz, double r, double g, double b, double standoff, double slope = 1.0)
     {
         double s;
         if (dz >= g + b / 2.0)
-            s = dz;
+            s = g + slope * (dz - g);
         else if (dz <= g - b / 2.0)
             s = g;
         else
         {
             double x = dz - (g - b / 2.0);
-            s = g + x * x / (2.0 * b);
+            s = g + slope * x * x / (2.0 * b);
         }
         return Math.Min(standoff, r + s);
     }

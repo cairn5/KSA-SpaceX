@@ -40,6 +40,14 @@ internal sealed record ActuatorSpec(
 
     /// <summary>The value inside the range; a value that is not a number is 0, the rest pose.</summary>
     public double Clamp(double value) => double.IsFinite(value) ? Math.Clamp(value, Min, Max) : 0.0;
+
+    /// <summary>
+    /// Goes back to its rest pose (0) by itself in any tick nothing drives it (<c>returns = true</c>): a catch strip,
+    /// which the catch poses under the pins and which springs back up once they leave it, even when the catch has let go
+    /// of the tower. Its command is set back to 0 directly, not through a preset, which would take the tower from the
+    /// catch.
+    /// </summary>
+    public bool Returns { get; init; }
 }
 
 /// <summary>

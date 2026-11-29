@@ -10,7 +10,9 @@ namespace KSAStarbase;
 /// measures the ship in the tower frame, reads AFC's plan and the contact sensor, steps the core and poses both arms
 /// with <see cref="LaunchTowers.Drive"/>. CONTACT sets the tower's CAUGHT hold, which a takeover keeps. ARM first
 /// commands the tower to its <see cref="ReadyPreset"/> pose (the carriage to the catch height, the QD arm clear) and arms
-/// once the carriage is at rest there; the carriage is not driven after that. Main thread only.
+/// once the carriage is at rest there; the carriage is not driven after that. Each tick it also publishes the catch
+/// strips' push on the ship (<see cref="StripForcePatch"/>), worked out by the core from the ship just measured, and
+/// poses the strips (when the prefab has them) under the pins. Main thread only.
 /// </summary>
 internal sealed class CatchController : ITowerTracker
 {
@@ -24,6 +26,16 @@ internal sealed class CatchController : ITowerTracker
     public readonly CatchCore Core;
     public readonly int Port, Stbd;
     public readonly int[] Frozen;
+
+    /// <summary>The strips' translate actuators, or -1: none declared, or not a translate riding its arm. One the prefab has no subpart for is skipped at each pose.</summary>
+    public readonly int StripPort, StripStbd;
+
+    /// <summary>KSASTARBASE_PAD_SPRING=0: the snug closes the arms as ever, but the pads push nothing.</summary>
+    internal const string PadSpringVariable = "KSASTARBASE_PAD_SPRING";
+
+    /// <summary>The gravity at the tower in the last measurement, m/s² (STRIP TEST's weight).</summary>
+    public double Gravity = 9.81;
+    private readonly double[] _stripPosed = new double[2];
 
     public Vehicle? Ship;
     public CatchPointSpec? Point;
@@ -60,9 +72,24 @@ internal sealed class CatchController : ITowerTracker
     public CatchController(TowerSpec tower, CatchArmsSpec spec)
     {
         Spec = spec;
-        Core = new CatchCore(spec);
+        // Without the force patch nothing would hold the ship up on the strips, and their CONTACT 0.4 m above the rails
+        // would cut her engine for a 2.8 m/s drop: the catch then runs without them, CONTACT on the rails as before.
+        bool strips = spec.Strips.Enabled && StripForcePatch.Applied;
+        if (spec.Strips.Enabled && !StripForcePatch.Applied)
+            Log.WarnOnce("strips-off:" + tower.PartId, $"The catch strips of '{tower.Name}' are off, because their force patch is not on: CONTACT is on the rails, as before them.");
+        CatchArmsSpec core = strips ? spec : spec with { Strips = spec.Strips with { StrokeM = 0.0 } };
+        // The pads' spring rides the strips' patch; KSASTARBASE_PAD_SPRING=0 turns it off (the snug still closes the arms).
+        if (!StripForcePatch.Applied || System.Environment.GetEnvironmentVariable(PadSpringVariable)?.Trim() == "0")
+            core = core with { Pads = core.Pads with { CapN = 0.0 } };
+        Core = new CatchCore(core);
         Port = tower.IndexOf(spec.Port);
         Stbd = tower.IndexOf(spec.Starboard);
+        StripPort = StripIndex(tower, spec.StripPort, spec.Port, strips);
+        StripStbd = StripIndex(tower, spec.StripStarboard, spec.Starboard, strips);
+        if (strips && (StripPort < 0 || StripStbd < 0))
+            Log.InfoOnce("strips-force-only:" + tower.PartId, $"The catch strips of '{tower.Name}' run force-only: "
+                + (spec.StripPort.Length == 0 && spec.StripStarboard.Length == 0 ? "no strip actuators are declared" : "the tower has no strip actuators to show them yet")
+                + " (the next Blender build and Bundle export adds them). The spring on the ship is the same.");
         ClampSetpointN = spec.Clamp.DefaultN;
         var frozen = new List<int>();
         foreach (int arm in new[] { Port, Stbd })
@@ -104,7 +131,7 @@ internal sealed class CatchController : ITowerTracker
     {
         LastDt = dt;
         Detached = false;
-        if (!DummyOn && (!ShipValid() || (!PickedByHand && Core.State is CatchState.Standby or CatchState.Armed)))
+        if (!DummyOn && (!ShipValid() || (!PickedByHand && Core.State is CatchState.Standby or CatchState.Armed && !Core.Machine.Capturing)))
             PickShip(t);
         if (!DummyOn)
             _dummyHave = false;
@@ -116,8 +143,27 @@ internal sealed class CatchController : ITowerTracker
         }
         input.Commands = _pending;
         _pending = default;
+        CatchState before = Core.State;
+        bool snug = Core.Snug, pads = Core.Pads.Bearing;
         Core.Step(input);
+        LogChanges(t, before, snug, pads);
         Apply(t);
+    }
+
+    // One line for each of the catch's state changes, the snug and the pads' first push, so a flight's game log says what
+    // the tower did (2026-11-29: it said nothing, and the replays had to rebuild it).
+    private void LogChanges(TowerHandle t, CatchState before, bool snug, bool pads)
+    {
+        CatchCore c = Core;
+        string at = c.Dz is double dz && double.IsFinite(dz)
+            ? $" (catch point {dz:0.00} m over the rail top, {c.CEz:+0.00;-0.00} m across, {c.CEy:+0.00;-0.00} m along; pins {c.PinHeight:0.00} m up; tilt {c.AxisTiltDeg:0.0}, roll {c.RollDeg:0.0} deg)"
+            : "";
+        if (c.State != before)
+            Log.Info($"Catch on '{t.Spec.Name}': {before.ToString().ToUpperInvariant()} > {c.State.ToString().ToUpperInvariant()}: {c.Machine.Reason}{at}.");
+        if (c.Snug != snug)
+            Log.Info($"Catch on '{t.Spec.Name}': " + (c.Snug ? $"SNUG: the pads close to {c.Spec.Pads.SnugGapM:0.00} m of the hull" : "SNUG LET GO") + at + ".");
+        if (c.Pads.Bearing && !pads)
+            Log.Info($"Catch on '{t.Spec.Name}': the pads push the hull, {c.Pads.Sides[0].Fn / 1000.0:0.0} / {c.Pads.Sides[1].Fn / 1000.0:0.0} kN{at}.");
     }
 
     /// <summary>The tower preset ARM takes the tower to before it arms: the carriage (what the arms ride) at the catch height and the QD arm clear.</summary>
@@ -146,18 +192,111 @@ internal sealed class CatchController : ITowerTracker
         return moves;
     }
 
-    /// <summary>Poses the arms and keeps the CAUGHT hold in step with NO-OPEN.</summary>
+    /// <summary>Poses the arms and the strips, publishes the strips' push, and keeps the CAUGHT hold in step with NO-OPEN.</summary>
     private void Apply(TowerHandle t)
     {
         if (Core.Machine.Drives)
         {
             LaunchTowers.Drive(t, Port, this, Core.Arms[0].PoseValue, Core.Arms[0].PoseVelocity);
             LaunchTowers.Drive(t, Stbd, this, Core.Arms[1].PoseValue, Core.Arms[1].PoseVelocity);
+            PoseStrips(t);
         }
+        PublishStrips(t);
         SyncCaught(t);
         if (!Core.Machine.Drives && !ArmWhenReady && Owns(t))
             LaunchTowers.Release(t, this);
     }
+
+    private static int StripIndex(TowerSpec tower, string strip, string arm, bool on)
+        => on && strip.Length > 0 && CatchRegistry.StripActuatorProblem(tower, strip, arm).Length == 0 ? tower.IndexOf(strip) : -1;
+
+    /// <summary>Whether the strip actuator has a subpart to pose (a prefab built before the strips has none: TowerState.Bind).</summary>
+    public static bool StripShown(TowerHandle t, int index) => index >= 0 && (uint)index < (uint)t.State.Subparts.Length && t.State.Subparts[index] != null;
+
+    // The strips under the pins (or springing back up), when the prefab has them. One nothing drives returns by itself (ActuatorSpec.Returns).
+    private void PoseStrips(TowerHandle t)
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            int index = i == 0 ? StripPort : StripStbd;
+            if (!StripShown(t, index))
+                continue;
+            double value = Core.Strips.Sides[i].Value;
+            double velocity = LastDt > 0.0 ? (value - _stripPosed[i]) / LastDt : 0.0;
+            _stripPosed[i] = value;
+            LaunchTowers.Drive(t, index, this, value, velocity);
+        }
+    }
+
+    /// <summary>
+    /// The strips' push for the next frame, as the force and the torque about the ship's centre of mass in her body
+    /// frame (each strip's force at its pin's underside, turned from the tower frame through CCE), with the pads' spring
+    /// (each pad's horizontal push at the hull's surface nearest it, <see cref="CatchPads"/>) and STRIP TEST's known push.
+    /// None in STANDBY or ABORT, off 1x, for the dummy, or with the ship gone: the snapshot is cleared.
+    /// </summary>
+    private void PublishStrips(TowerHandle t)
+    {
+        bool live = Core.Machine.Drives && Core.State != CatchState.Abort && !DummyOn && Math.Abs(Universe.GetSimulationSpeed() - 1.0) <= 1e-9
+            && Ship is { IsDisposed: false } && Point != null && Ship.Parts is { IsDisposed: false };
+        if (!live)
+        {
+            StripForcePatch.ClearOwn(this);
+            return;
+        }
+        Vehicle ship = Ship!;
+        double3 com = ship.GetPositionCce(), towerCom = t.Vehicle.GetPositionCce();
+        double3 strips = double3.Zero, torque = double3.Zero, towerTorque = double3.Zero;
+        bool any = false;
+        for (int i = 0; i < 2; i++)
+        {
+            StripSide s = Core.Strips.Sides[i];
+            TowerVec3 f = s.Force;
+            if (!(s.Fn > 0.0) || !double.IsFinite(f.X + f.Y + f.Z))
+                continue;
+            double3 at = LaunchTowers.TowerToCce(t, TowerState.ToGame(s.At));
+            double3 fc = TowerDirToCce(t, f);
+            strips += fc;
+            torque += double3.Cross(at - com, fc);
+            towerTorque += double3.Cross(at - towerCom, -fc);
+            any = true;
+        }
+        // The pads' spring: horizontal, at the hull's surface nearest each pad.
+        for (int i = 0; i < 2; i++)
+        {
+            PadSide s = Core.Pads.Sides[i];
+            TowerVec3 f = s.Force;
+            if (!(s.Fn > 0.0) || !double.IsFinite(f.X + f.Y + f.Z))
+                continue;
+            double3 at = LaunchTowers.TowerToCce(t, TowerState.ToGame(s.At));
+            double3 fc = TowerDirToCce(t, f);
+            strips += fc;
+            torque += double3.Cross(at - com, fc);
+            towerTorque += double3.Cross(at - towerCom, -fc);
+            any = true;
+        }
+        double3 force = strips;
+        if (StripForcePatch.Test)
+        {
+            // Through the centre of mass, straight up the tower: AFC should read +0.1 g on top of what it flies.
+            force += TowerDirToCce(t, new TowerVec3(1.0, 0.0, 0.0)) * (StripForcePatch.TestShare * ship.TotalMass * Gravity);
+            any = true;
+        }
+        if (!any)
+        {
+            StripForcePatch.ClearOwn(this);
+            return;
+        }
+        doubleQuat toBody = ship.Body2Cce.Inverse(), towerToBody = t.Vehicle.Body2Cce.Inverse();
+        PartTree? tower = StripForcePatch.Reaction && strips.LengthSquared() > 0.0 && t.Vehicle.Parts is { IsDisposed: false } tt ? tt : null;
+        StripForcePatch.Publish(new StripForce(this, ship.Parts!, F(force.Transform(toBody)), F(torque.Transform(toBody)),
+            tower, F((-strips).Transform(towerToBody)), F(towerTorque.Transform(towerToBody)), StripForcePatch.Frame));
+    }
+
+    private static float3 F(double3 v) => new((float)v.X, (float)v.Y, (float)v.Z);
+
+    // A direction of the tower part's frame in CCE (CceDirToTower's inverse).
+    private static double3 TowerDirToCce(TowerHandle t, TowerVec3 dir)
+        => TowerState.ToGame(dir).Transform(t.Part.Asmb2VehicleAsmb).Transform(t.Vehicle.Asmb2Cce);
 
     public void SyncCaught(TowerHandle t)
     {
@@ -198,7 +337,7 @@ internal sealed class CatchController : ITowerTracker
     /// <summary>The ship the window picks, or null for the nearest one with a declared catch point.</summary>
     public void Pick(TowerHandle t, Vehicle? ship)
     {
-        if (Core.State is not (CatchState.Standby or CatchState.Armed))
+        if (Core.State is not (CatchState.Standby or CatchState.Armed) || Core.Machine.Capturing)
             return;
         if (ship == null)
         {
@@ -230,7 +369,7 @@ internal sealed class CatchController : ITowerTracker
                 bestD = d;
             }
         }
-        if (best != null || Core.State is CatchState.Standby or CatchState.Armed)
+        if (best != null || (Core.State is CatchState.Standby or CatchState.Armed && !Core.Machine.Capturing))
         {
             Ship = best;
             Point = bestPoint;
@@ -298,6 +437,7 @@ internal sealed class CatchController : ITowerTracker
         };
         double r = t.Vehicle.GetPositionCce().Length();
         input.Gravity = r > 1.0 ? t.Vehicle.Parent.Mu / (r * r) : 9.81;
+        Gravity = input.Gravity;
         (input.ArmAllowed, input.ArmRefusal) = ArmCheck(t);
 
         if (DummyOn)
@@ -536,6 +676,9 @@ internal static class CatchManager
             c.Detached = true;
             c.SyncCaught(t);
         }
+        // A catch that is not stepped (the tower taken from it, or STANDBY) pushes nothing.
+        if (!c.Owns(t) || !m.Drives)
+            StripForcePatch.ClearOwn(c);
         if (m.NoOpen && c.Ship is not { IsDisposed: false })
         {
             // The held ship is gone: nothing left to hold, and the latch goes with it.

@@ -11,8 +11,11 @@ namespace KSAStarbase;
 /// the plan AFC flies (schema 1, <see cref="PlanSampler"/>);</item>
 /// <item>into AFC: <c>AdvancedFlightComputer.Api.ExternalContact.Report(Vehicle, int kind, double validForS)</c>, with
 /// <c>ExternalContact.SchemaVersion == 1</c>, kind <see cref="CatchReport.Held"/> (1: held by something else; cut the
-/// engines, stop steering, end the landing) or <see cref="CatchReport.WaveOff"/> (2: the capture was abandoned).
-/// Called every frame while it applies; it lapses after validForS.</item>
+/// engines, stop steering, end the landing) or <see cref="CatchReport.WaveOff"/> (2: the capture was abandoned), and
+/// <see cref="CatchReport.Cradled"/> (3: a pad touched and the catch re-centred on the hull: hold position across, keep
+/// descending, do not cut) only to an AFC whose <c>ExternalContact.KindsKnown</c> is 3 or more (an AFC without that
+/// constant knows 1 and 2, and its contact book drops kind 3 anyway). Called every frame while it applies; it lapses
+/// after validForS.</item>
 /// </list>
 /// Mod load order is not guaranteed, so a missing binding is looked for again every 5 s of real time. Main thread.
 /// </summary>
@@ -21,15 +24,22 @@ internal static class AfcBridge
     public const string TrajectoriesType = "AdvancedFlightComputer.Api.PlannedTrajectories";
     public const string ContactType = "AdvancedFlightComputer.Api.ExternalContact";
     public const int ContactSchema = 1;
+
+    /// <summary>The kinds an AFC without <c>ExternalContact.KindsKnown</c> knows: Held and WaveOff.</summary>
+    public const int KindsKnownWithout = AfcContactKinds.Without;
     public const double ReportValidS = 0.5;
     private const double RetryS = 5.0;
 
     private static Func<Vehicle, ReadOnlyMemory<double>>? _get;
     private static Action<Vehicle, int, double>? _report;
+    private static int _kindsKnown = KindsKnownWithout;
     private static DateTime _nextTry = DateTime.MinValue;
 
     public static bool HasPlans => _get != null;
     public static bool HasContact => _report != null;
+
+    /// <summary>The bound AFC reads Cradled (<c>ExternalContact.KindsKnown</c> 3 or more).</summary>
+    public static bool HasCradled => _report != null && AfcContactKinds.Sends(CatchReport.Cradled, _kindsKnown);
 
     private static void TryBind()
     {
@@ -55,7 +65,10 @@ internal static class AfcBridge
                     if (schema is int v && v == ContactSchema)
                     {
                         _report = (Action<Vehicle, int, double>)Delegate.CreateDelegate(typeof(Action<Vehicle, int, double>), report);
-                        Log.Info("Bound AFC's external contact report: a caught ship's flight computer is told when it is held.");
+                        _kindsKnown = AfcContactKinds.Of(contact);
+                        Log.Info(_kindsKnown >= (int)CatchReport.Cradled
+                            ? "Bound AFC's external contact report: a caught ship's flight computer is told when it is held, and when a pad cradles it."
+                            : "Bound AFC's external contact report: a caught ship's flight computer is told when it is held (this AFC does not read Cradled).");
                     }
                     else
                         Log.WarnOnce("afc-contact-schema", $"AFC's {ContactType} has schema {schema ?? "none"}, and this reads {ContactSchema}: the catch does not report to AFC.");
@@ -85,13 +98,13 @@ internal static class AfcBridge
         }
     }
 
-    /// <summary>Tells AFC how <paramref name="vehicle"/> stands; false when AFC's report is not there.</summary>
+    /// <summary>Tells AFC how <paramref name="vehicle"/> stands; false when AFC's report is not there (or, for Cradled, when this AFC does not read it).</summary>
     public static bool Report(Vehicle vehicle, CatchReport kind)
     {
         if (kind == CatchReport.None)
             return HasContact;
         TryBind();
-        if (_report == null)
+        if (_report == null || !AfcContactKinds.Sends(kind, _kindsKnown))
             return false;
         try
         {
@@ -109,6 +122,7 @@ internal static class AfcBridge
     {
         _get = null;
         _report = null;
+        _kindsKnown = KindsKnownWithout;
         _nextTry = DateTime.MinValue;
     }
 }

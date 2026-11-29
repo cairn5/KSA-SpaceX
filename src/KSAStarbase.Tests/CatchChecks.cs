@@ -43,7 +43,38 @@ internal static class CatchChecks
         CatchArmsSpec a = arms[0];
         CatchPointSpec p = points[0];
         Check("T0: the arms' geometry and the drive defaults", a.Port == "PORT" && a.Starboard == "STBD" && Near(a.RailFaceM, 5.55) && Near(a.PadFaceM, 5.47, 1e-12)
-            && Near(a.StandoffM, 10.5) && a.Drive == ArmDriveSpec.Default && a.Clamp == ClampSpec.Default);
+            && Near(a.StandoffM, 12.0) && Near(a.CloseSlope, 0.25) && a.Drive == ArmDriveSpec.Default && a.Clamp == ClampSpec.Default);
+        notes.Clear();
+        var bare = new List<CatchArmsSpec>();
+        CatchDeclarationFile.Parse(["[[catchArms]]", "part = \"T\"", "port = \"P\"", "starboard = \"S\""], "t", bare, [], notes);
+        // Changed deliberately 2026-11-29 (the user: "the chopsticks start too narrow"; r5 designs): the 12 m standoff, the arms
+        // closing from it on the time to go (the 1:4 line is still read, no longer flown).
+        Check("T0: catch arms without standoffM or closeSlope take the 12 m standoff and the 1:4 line", bare.Count == 1 && notes.Count == 0
+            && Near(bare[0].StandoffM, CatchArmsSpec.DefaultStandoffM) && Near(bare[0].StandoffM, 12.0) && Near(bare[0].CloseSlope, 0.25), string.Join(" | ", notes));
+        Check("strips: catch arms without strip keys take the design's strips (0.40 m, on), with no actuators named", bare[0].Strips == StripSpec.Default
+            && bare[0].Strips.Enabled && bare[0].StripPort == "" && bare[0].StripStarboard == "");
+        var stripArms = new List<CatchArmsSpec>();
+        CatchDeclarationFile.Parse(["[[catchArms]]", "part = \"S1\"", "port = \"P\"", "starboard = \"S\"", "stripPort = \"SP\"", "stripStbd = \"SS\"",
+            "stripStrokeM = 0.3", "stripSupport = 0.9", "stripDampingRatio = 1.5", "stripRampM = 0.02", "stripFriction = 0.5", "stripFadeS = 2"], "t", stripArms, [], notes);
+        Check("strips: every strip key reads", stripArms.Count == 1 && notes.Count == 0 && stripArms[0].Strips == new StripSpec(0.3, 0.9, 1.5, 0.02, 0.5, 2.0)
+            && stripArms[0].StripPort == "SP" && stripArms[0].StripStarboard == "SS", string.Join(" | ", notes));
+        CatchDeclarationFile.Parse(["[[catchArms]]", "part = \"S2\"", "port = \"P\"", "starboard = \"S\"", "stripStrokeM = 0"], "t", stripArms, [], notes);
+        Check("strips: a stroke of 0 reads, and turns them off", stripArms.Count == 2 && notes.Count == 0 && !stripArms[1].Strips.Enabled, string.Join(" | ", notes));
+        foreach (string bad in new[] { "stripSupport = 1.2", "stripStrokeM = 0.6", "stripStrokeM = -0.1", "stripRampM = 0", "stripFadeS = 0", "stripPort = \"P\"",
+            "stripStbd = \"S\"" })
+        {
+            notes.Clear();
+            int had = stripArms.Count;
+            CatchDeclarationFile.Parse(["[[catchArms]]", "part = \"S3\"", "port = \"P\"", "starboard = \"S\"", bad], "t", stripArms, [], notes);
+            Check($"strips: '{bad}' leaves the arms out with a note", stripArms.Count == had && notes.Count == 1, string.Join(" | ", notes));
+        }
+        notes.Clear();
+        CatchDeclarationFile.Parse(["[[catchArms]]", "part = \"T2\"", "port = \"P\"", "starboard = \"S\"", "closeSlope = 1", "standoffM = 10.5"], "t", bare, [], notes);
+        Check("T0: closeSlope and standoffM read (1 and 10.5 m: the first y = x funnel)", bare.Count == 2 && notes.Count == 0 && Near(bare[1].CloseSlope, 1.0)
+            && Near(bare[1].StandoffM, 10.5), string.Join(" | ", notes));
+        CatchDeclarationFile.Parse(["[[catchArms]]", "part = \"T3\"", "port = \"P\"", "starboard = \"S\"", "closeSlope = 0"], "t", bare, [], notes);
+        Check("T0: a closeSlope of 0 leaves the arms out with a note", bare.Count == 2 && notes.Count == 1, string.Join(" | ", notes));
+        notes.Clear();
         Check("T0: the pins, and the catch point 3 m below their underside", Near(p.CatchX, -0.061, 1e-12) && Near(p.PinCentreOut, 4.786, 1e-12)
             && Near(p.PinCentreZ, 0.10) && p.Up == new TowerVec3(1, 0, 0) && p.PinLine == new TowerVec3(0, 1, 0));
 
@@ -91,16 +122,33 @@ internal static class CatchChecks
             CatchPointSpec lp = livePoints[0];
             var keptNotes = new List<string>();
             CatchRegistry.Set(liveArms, livePoints, [liveTower], keptNotes);
-            Check("T0: the registry keeps the live arms on the live tower's two hinges", CatchRegistry.ArmsOf(TowerPart) != null && keptNotes.Count == 0, string.Join(" | ", keptNotes));
+            // The strips' actuators come with the next Blender build and Bundle export (2026-11-29): until then the live
+            // tower has none, and the registry keeps the arms with one note per strip, its spring on (CatchStrips).
+            bool stripsShown = la.StripPort.Length == 0 || liveTower.IndexOf(la.StripPort) >= 0;
+            Check("T0: the registry keeps the live arms on the live tower's two hinges (a strip not in the prefab yet is only noted)",
+                CatchRegistry.ArmsOf(TowerPart) != null && keptNotes.All(n => n.Contains("is not shown") && n.Contains("its spring still works"))
+                && keptNotes.Count == (stripsShown ? 0 : 2), string.Join(" | ", keptNotes));
             CatchRegistry.Reset();
+            Check("T0: the live strips: 0.40 m stroke, 0.95 support, critically damped, 5 cm ramp, mu 0.95, 1 s fade, named for the eye",
+                la.Strips == new StripSpec(0.40, 0.95, 1.0, 0.05, 0.95, 1.0) && la.StripPort == "STRIP-PORT" && la.StripStarboard == "STRIP-STBD",
+                $"{la.Strips} {la.StripPort}/{la.StripStarboard}");
+            // The user's settings: the 12 deg/s catch rate, the 100 kN clamp, and (2026-11-29, changed deliberately from 8.6 m:
+            // the user, "the chopsticks start too narrow, too close together"; the arms now close on the time to go, so a wide
+            // start no longer closes late) the 12 m standoff; the 1:4 closing line is still declared, no longer flown.
             Check("T0: the live arms: rail face 5.55, pad face 5.47 at (21.5, -4), datum at the hinge, the user's settings",
                 la.PartId == TowerPart && la.Port == "PORT" && la.Starboard == "STBD" && Near(la.RailFaceM, 5.55, 1e-9) && Near(la.PadFaceM, 5.47, 1e-9)
                 && Near(la.PadAlongM, 21.5, 1e-9) && Near(la.PadUpM, -4.0, 1e-9) && Near(la.DatumUpM, 0.0, 1e-9) && la.ArmTopM == 0.0 && la.ArmBottomM < -7.0
-                && Near(la.StandoffM, 10.5) && Near(la.Drive.CatchRateDeg, 12.0) && Near(la.Clamp.DefaultN, 100000.0),
+                && Near(la.StandoffM, 12.0) && Near(la.CloseSlope, 0.25) && Near(la.Drive.CatchRateDeg, 12.0) && Near(la.Clamp.DefaultN, 100000.0),
                 $"rail {la.RailFaceM} pad {la.PadFaceM} bottom {la.ArmBottomM}");
             Check("T0: the live pins: the catch point 3 m below their underside, about nose X -0.06", lp.PartId == "KSAStarship_Prefab_NoseA"
                 && Near(lp.OffsetBelowPinsM, 3.0) && Math.Abs(lp.CatchX - -0.061) < 0.005 && Math.Abs(lp.PinCentreOut - 4.786) < 0.005
                 && lp.Up == new TowerVec3(1, 0, 0) && lp.PinLine == new TowerVec3(0, 1, 0), $"catchX {lp.CatchX}");
+            // The user's catch height (2026-11-29): the carriage one carriage height (23.5 m) below the top of its rails
+            // (137.0 m), so the catch datum sits at 107 m (CARRIAGE -13 from the 120 m rest), not 100; still in the QD band.
+            int liveCarriage = liveTower.IndexOf("CARRIAGE");
+            Check("T0: the live CATCH-READY puts the catch datum at 107 m, one carriage height below the top of the rails",
+                liveCarriage >= 0 && liveTower.Preset("CATCH-READY") is { } liveReady && liveReady.Values.Contains((liveCarriage, -13.0))
+                && Near(liveTower.Actuators[liveCarriage].Display(-13.0), 107.0) && liveTower.Interlocks.Length == 1 && liveTower.Interlocks[0].InBand(-13.0));
         }
     }
 
@@ -185,6 +233,23 @@ internal static class CatchChecks
         Check("T1: the funnel is continuous, rising, and never steeper than y = x", smooth);
         Check("T1: the funnel's floor, line and standoff", Near(CatchGeometry.Funnel(-3, 4.5, 0.05, 2, 10.5), 4.55) && Near(CatchGeometry.Funnel(3, 4.5, 0.05, 2, 10.5), 7.5)
             && Near(CatchGeometry.Funnel(8, 4.5, 0.05, 2, 10.5), 10.5) && Near(CatchGeometry.FloorDz(0.05, 2.0), -0.95));
+
+        // The 1:4 line from the 8.6 m standoff (2026-11-29): the same floor and corner, a quarter of the slope, and the
+        // line's top where the gap reaches 4.1 m, the catch point 16.25 m up.
+        bool smooth4 = true;
+        double prev4 = CatchGeometry.Funnel(-5.0, 4.5, 0.05, 2.0, 1e9, 0.25);
+        for (double dz = -5.0 + 0.001; dz <= 30.0; dz += 0.001)
+        {
+            double f = CatchGeometry.Funnel(dz, 4.5, 0.05, 2.0, 1e9, 0.25);
+            smooth4 &= f - prev4 >= -1e-12 && f - prev4 <= 0.25 * 0.001 * (1 + 1e-9);
+            prev4 = f;
+        }
+        Check("T1: a 1:4 funnel is continuous, rising, and never steeper than its slope", smooth4);
+        // (The old line from 8.6 m, which the arms no longer fly: the replays' what-if still draws it.)
+        CatchArmsSpec a86 = a with { StandoffM = 8.6 };
+        Check("T1: the 1:4 funnel's floor, blend top, line and standoff", Near(a86.Funnel(-3, 4.5), 4.55) && Near(a86.Funnel(1.05, 4.5), 4.80)
+            && Near(a86.Funnel(6, 4.5), 4.55 + 0.25 * 5.95) && Near(a86.FunnelTopDz(4.5), 16.25) && Near(a86.Funnel(16.25, 4.5), 8.6) && Near(a86.Funnel(40, 4.5), 8.6),
+            $"{a86.Funnel(1.05, 4.5)} {a86.Funnel(6, 4.5)} {a86.FunnelTopDz(4.5)}");
 
         // The settle pose: the axis vertical through the pins' midpoint, the pins on the datum.
         double r1 = 1.0 * Deg;
@@ -324,6 +389,11 @@ internal static class CatchChecks
         Check("T4: a ramp with feed-forward is followed within 0.02 deg", ramp <= 0.02 * Deg, $"{ramp / Deg:0.0000} deg");
         double tf = c.TimeToFloor(12.55 * Deg, 0.0, -3.385 * Deg, -8 * Deg, 60 * Deg, 0.02 / 21.5);
         Check("T4: from the 10.5 m standoff to the floor takes about 2.4-2.6 s", tf > 2.3 && tf < 2.7, $"{tf:0.00} s");
+        double tf86 = c.TimeToFloor(7.4296 * Deg, 0.0, -3.385 * Deg, -8 * Deg, 60 * Deg, 0.02 / 21.5);
+        Check("T4: from the 8.6 m standoff (7.43 deg, Bundle's pose) to the floor takes about 1.8 s", tf86 > 1.6 && tf86 < 2.0, $"{tf86:0.00} s");
+        double tf12 = c.TimeToFloor(16.6342 * Deg, 0.0, -3.385 * Deg, -8 * Deg, 60 * Deg, 0.02 / 21.5);
+        Check("T4: from the 12 m standoff (16.63 deg, Bundle's pose) to the floor takes about 2.8 s (CatchCore.DueLeadS falls due that much plus 1.1 s out)",
+            tf12 > 2.6 && tf12 < 3.0, $"{tf12:0.00} s");
     }
 
     // A plan buffer: header, then count samples of a path.
@@ -481,17 +551,20 @@ internal static class CatchChecks
         Tick(ship, new CatchCommands { Arm = true });
         Check("T9: ARM -> ARMED", m.State == CatchState.Armed);
         Tick(ship with { InBox = true });
-        Check("T9: ARMED waits for the funnel", m.State == CatchState.Armed);
-        Tick(ship with { InBox = true, FunnelActive = true });
-        Check("T9: in the box and the funnel -> TRACK", m.State == CatchState.Track);
+        Check("T9: ARMED waits wide until an arm is due", m.State == CatchState.Armed && !m.Capturing);
+        Tick(ship with { InBox = true, Roll = true }, frames: 30);
+        Check("T9: ... and no capture abort applies while they wait", m.State == CatchState.Armed);
+        Tick(ship with { InBox = true, Closing = true });
+        Check("T9: an arm due on the time to go: still ARMED (no TRACK state), the capture under way", m.State == CatchState.Armed && m.Capturing
+            && m.Reason == "CLOSING ON THE TIME TO GO", m.State + " " + m.Reason);
 
         // Each held abort needs 0.3 s.
-        var roll = ship with { InBox = true, FunnelActive = true, Roll = true };
+        var roll = ship with { InBox = true, Closing = true, Roll = true };
         Tick(roll, frames: 16);
-        Check("T9: an abort check held under 0.3 s does not abort", m.State == CatchState.Track);
-        Tick(ship with { InBox = true, FunnelActive = true });
+        Check("T9: an abort check held under 0.3 s does not abort", m.State == CatchState.Armed && m.Capturing);
+        Tick(ship with { InBox = true, Closing = true });
         Tick(roll, frames: 16);
-        Check("T9: ... a broken run starts again", m.State == CatchState.Track);
+        Check("T9: ... a broken run starts again", m.State == CatchState.Armed && m.Capturing);
         Tick(roll, frames: 3);
         Check("T9: ROLL held 0.3 s -> ABORT, wave-off reported", m.State == CatchState.Abort && m.Report == CatchReport.WaveOff && m.Reason == "ROLL", m.State + " " + m.Reason);
         Tick(ship with { ArmsOpen = true });
@@ -499,32 +572,32 @@ internal static class CatchChecks
 
         foreach ((string name, CatchSignals bad) in new (string, CatchSignals)[]
         {
-            ("TIME BUDGET", ship with { InBox = true, FunnelActive = true, TimeBudget = true }),
-            ("OUT OF REACH", ship with { InBox = true, FunnelActive = true, Reach = true }),
-            ("PINS WOULD MISS THE RAILS", ship with { InBox = true, FunnelActive = true, RailsMissed = true }),
-            ("ALONG-ARM MISS", ship with { InBox = true, FunnelActive = true, AlongArm = true }),
-            ("PIN LINE TILT", ship with { InBox = true, FunnelActive = true, PinTilt = true }),
-            ("AXIS TILT", ship with { InBox = true, FunnelActive = true, AxisTilt = true }),
+            ("TIME BUDGET", ship with { InBox = true, Closing = true, TimeBudget = true }),
+            ("OUT OF REACH", ship with { InBox = true, Closing = true, Reach = true }),
+            ("PINS WOULD MISS THE RAILS", ship with { InBox = true, Closing = true, RailsMissed = true }),
+            ("ALONG-ARM MISS", ship with { InBox = true, Closing = true, AlongArm = true }),
+            ("PIN LINE TILT", ship with { InBox = true, Closing = true, PinTilt = true }),
+            ("AXIS TILT", ship with { InBox = true, Closing = true, AxisTilt = true }),
         })
         {
             var mm = new CatchMachine();
             double tt = 0;
             mm.Step(tt += dt, dt, ship, new CatchCommands { Arm = true });
-            mm.Step(tt += dt, dt, ship with { InBox = true, FunnelActive = true }, default);
+            mm.Step(tt += dt, dt, ship with { InBox = true, Closing = true }, default);
             for (int i = 0; i < 19; i++)
                 mm.Step(tt += dt, dt, bad, default);
             Check($"T9: {name} held 0.3 s aborts", mm.State == CatchState.Abort && mm.Reason.StartsWith(name, StringComparison.Ordinal), mm.Reason);
         }
         foreach ((string name, CatchSignals now) in new (string, CatchSignals)[]
         {
-            ("LONG FRAME", ship with { InBox = true, FunnelActive = true, LongFrame = true }),
-            ("MISSED THE RAILS", ship with { InBox = true, FunnelActive = true, Missed = true }),
+            ("LONG FRAME", ship with { InBox = true, Closing = true, LongFrame = true }),
+            ("MISSED THE RAILS", ship with { InBox = true, Closing = true, Missed = true }),
         })
         {
             var mm = new CatchMachine();
             double tt = 0;
             mm.Step(tt += dt, dt, ship, new CatchCommands { Arm = true });
-            mm.Step(tt += dt, dt, ship with { InBox = true, FunnelActive = true }, default);
+            mm.Step(tt += dt, dt, ship with { InBox = true, Closing = true }, default);
             mm.Step(tt += dt, dt, now, default);
             Check($"T9: {name} aborts at once", mm.State == CatchState.Abort && mm.Reason == name, mm.Reason);
         }
@@ -532,14 +605,17 @@ internal static class CatchChecks
         // The full sequence, CONTACT latching NO-OPEN.
         m = new CatchMachine();
         t = 0;
-        var go = ship with { InBox = true, FunnelActive = true, SensorOn = true };
+        var go = ship with { InBox = true, Closing = true, SensorOn = true };
         Tick(go, new CatchCommands { Arm = true });
         Tick(go);
-        Tick(go with { FloorReached = true, Dz = -1 });
-        Check("T9: the floor -> CLOSE", m.State == CatchState.Close);
+        Tick(go with { FloorReached = true, OnHull = true, Dz = -1 });
+        Check("T9: the arms on the hull -> CLOSE", m.State == CatchState.Close && m.Reason == "THE ARMS ON THE HULL", m.Reason);
         Tick(go with { FloorReached = true, Dz = 2 });
-        Check("T9: the ship rising above 1 m -> TRACK", m.State == CatchState.Track);
+        Check("T9: the ship rising above 1 m -> ARMED, still closing", m.State == CatchState.Armed && m.Capturing && m.Reason == "SHIP ROSE", m.State + " " + m.Reason);
+        Tick(go with { FloorReached = true, Dz = 0.5 });
+        Check("T9: ... not CLOSE again until she is back down where it began", m.State == CatchState.Armed);
         Tick(go with { FloorReached = true, Dz = -1 });
+        Check("T9: ... and CLOSE again there", m.State == CatchState.Close);
         var unexpected = go with { FloorReached = true, Dz = -2, UnexpectedContact = true };
         Tick(unexpected);
         Check("T9: a first unexpected contact backs off 1 s, no abort", m.State == CatchState.Close && m.BackOffUntil > t);
@@ -605,15 +681,39 @@ internal static class CatchChecks
         Tick(go, new CatchCommands { Arm = true });
         Tick(go);
         Tick(default);
-        Check("T9: the ship lost in TRACK -> ABORT", m.State == CatchState.Abort && m.Reason == "SHIP LOST");
+        Check("T9: the ship lost while the arms close -> ABORT", m.State == CatchState.Abort && m.Reason == "SHIP LOST");
+        m = new CatchMachine();
+        t = 0;
+        Tick(ship, new CatchCommands { Arm = true });
+        Tick(default);
+        Check("T9: no ship while the arms wait wide: ARMED", m.State == CatchState.Armed);
 
-        // The wave-off climb.
+        // The close ends (the core's climb, CatchCore.ClimbMps): the arms wait wide again.
         m = new CatchMachine();
         t = 0;
         Tick(go, new CatchCommands { Arm = true });
         Tick(go);
-        Tick(go with { Dz = 4, DzRate = 1.0 }, frames: 31);
-        Check("T9: climbing over 0.5 m/s for 0.5 s above 3 m -> ARMED", m.State == CatchState.Armed);
+        Tick(go with { Closing = false, Dz = 4, DzRate = 1.0 });
+        Check("T9: the close ended by a climb -> ARMED, waiting wide", m.State == CatchState.Armed && !m.Capturing && m.Reason.StartsWith("SHIP CLIMBED AWAY", StringComparison.Ordinal), m.Reason);
+
+        // A pad's first touch: CLOSE at once, wherever she is; Cradled reported until CONTACT, then Held.
+        m = new CatchMachine();
+        t = 0;
+        Tick(go, new CatchCommands { Arm = true });
+        Tick(go);
+        Tick(go with { Touch = true, Dz = 4 });
+        Check("T9: a pad's first touch -> CLOSE at once", m.State == CatchState.Close && m.Reason.StartsWith("PAD TOUCH", StringComparison.Ordinal), m.State + " " + m.Reason);
+        m.CradledNow = true;
+        Check("T9: ... Cradled reported while the core holds its new centre", m.Report == CatchReport.Cradled);
+        Tick(go with { Dz = 4.5 });
+        Check("T9: ... CLOSE holds 0.5 m up from where it began", m.State == CatchState.Close);
+        Tick(go with { Dz = 3, ContactNow = true }, frames: 3);
+        Check("T9: ... and CONTACT reports Held, not Cradled", m.Contact && m.Report == CatchReport.Held);
+        m = new CatchMachine();
+        t = 0;
+        Tick(go, new CatchCommands { Arm = true });
+        m.CradledNow = true;
+        Check("T9: Cradled only in CLOSE", m.Report == CatchReport.None);
     }
 
     private static void Ownership()
@@ -787,7 +887,7 @@ internal static class CatchChecks
     {
         const double dt = 1.0 / 60.0;
         var ship = new CatchSignals { Ship = true, Dz = 10 };
-        var track = ship with { InBox = true, FunnelActive = true };
+        var track = ship with { InBox = true, Closing = true };
         CatchMachine Into(params CatchSignals[] frames)
         {
             var m = new CatchMachine();
@@ -805,16 +905,16 @@ internal static class CatchChecks
             && a.ReportAt(at + 1.0) == CatchReport.WaveOff && a.ReportAt(at + CatchMachine.WaveOffReportS + 0.05) == CatchReport.None,
             $"{a.State} {a.ReportAt(at + 1.0)} {a.ReportAt(at + 3.1)}");
 
-        // DISARM in TRACK and in CLOSE, and a takeover in TRACK: the capture is abandoned, the ship waved off.
+        // DISARM with the arms closing and in CLOSE, and a takeover with the arms closing: the capture is abandoned, the ship waved off.
         CatchMachine d = Into(track);
         d.Step(d.Time + dt, dt, track, new CatchCommands { Disarm = true });
-        Check("T9: DISARM in TRACK -> STANDBY, the ship waved off", d.State == CatchState.Standby && d.ReportAt(d.Time + 0.1) == CatchReport.WaveOff
+        Check("T9: DISARM with the arms closing -> STANDBY, the ship waved off", d.State == CatchState.Standby && d.ReportAt(d.Time + 0.1) == CatchReport.WaveOff
             && d.ReportAt(d.Time + 3.1) == CatchReport.None);
         CatchMachine dc = Into(track, track with { FloorReached = true, Dz = -1 });
         dc.Step(dc.Time + dt, dt, track with { FloorReached = true, Dz = -1 }, new CatchCommands { Disarm = true });
         Check("T9: DISARM in CLOSE before CONTACT -> STANDBY, the ship waved off", dc.State == CatchState.Standby && dc.ReportAt(dc.Time) == CatchReport.WaveOff);
         CatchMachine k = Into(track);
-        Check("T9: a takeover in TRACK -> STANDBY, the ship waved off", k.Standby("TAKEN OVER") && k.State == CatchState.Standby && k.ReportAt(k.Time) == CatchReport.WaveOff);
+        Check("T9: a takeover with the arms closing -> STANDBY, the ship waved off", k.Standby("TAKEN OVER") && k.State == CatchState.Standby && k.ReportAt(k.Time) == CatchReport.WaveOff);
         CatchMachine armed = Into();
         armed.Step(armed.Time + dt, dt, ship, new CatchCommands { Disarm = true });
         Check("T9: DISARM in ARMED waves nothing off", armed.State == CatchState.Standby && armed.ReportAt(armed.Time) == CatchReport.None);

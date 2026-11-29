@@ -44,6 +44,48 @@ unit = "m"
 
 [[actuator]]
 part = "KSAStarbase_Prefab_TowerA"
+name = "STRIP-PORT"
+label = "PORT STRIP"
+subpart = "KSAStarbase_Subpart_CatchStripPort"
+kind = "translate"
+axisX = 1
+axisY = 0
+axisZ = 0
+pivotX = 120.4
+pivotY = 16.0105
+pivotZ = 21.9945
+rides = "PORT"
+min = -0.4
+max = 0
+rate = 1
+accel = 1
+displayBase = 0
+unit = "m"
+returns = true
+
+[[actuator]]
+part = "KSAStarbase_Prefab_TowerA"
+name = "STRIP-STBD"
+label = "STARBOARD STRIP"
+subpart = "KSAStarbase_Subpart_CatchStripStarboard"
+kind = "translate"
+axisX = 1
+axisY = 0
+axisZ = 0
+pivotX = 120.4
+pivotY = 16.0105
+pivotZ = -21.9945
+rides = "STBD"
+min = -0.4
+max = 0
+rate = 1
+accel = 1
+displayBase = 0
+unit = "m"
+returns = true
+
+[[actuator]]
+part = "KSAStarbase_Prefab_TowerA"
 name = "PORT"
 label = "PORT ARM"
 subpart = "KSAStarbase_Subpart_ChopstickPort"
@@ -132,7 +174,7 @@ values = "CARRIAGE=0;PORT=0;STBD=0;QD=0"
 [[preset]]
 part = "KSAStarbase_Prefab_TowerA"
 name = "CATCH-READY"
-values = "QD=0;CARRIAGE=-20;PORT=-35;STBD=-35"
+values = "QD=0;CARRIAGE=-13;PORT=-35;STBD=-35"
 
 [[preset]]
 part = "KSAStarbase_Prefab_TowerA"
@@ -154,9 +196,18 @@ padOffsetM = 5.97
 padRadiusM = 0.5
 armTopM = 0
 armBottomM = -7.5
-standoffM = 10.5
+standoffM = 12
+closeSlope = 0.25
 catchRate = 12
 clampN = 100000
+stripPort = "STRIP-PORT"
+stripStbd = "STRIP-STBD"
+stripStrokeM = 0.4
+stripSupport = 0.95
+stripDampingRatio = 1
+stripRampM = 0.05
+stripFriction = 0.95
+stripFadeS = 1
 
 [[catchPoint]]
 # the ship's catch pins (KSAStarbase.dll), from the two pin spheres on KSAStarship_Prefab_NoseA in KSAStarshipAssets.xml
