@@ -297,8 +297,8 @@ internal static class ReplayChecks
     /// The snug on the recorded flights (the user, 2026-11-29: "the arm should actually make contact with the booster
     /// slightly below the pins, and then basically hold position"), against the same replay with no snug: a pad on the
     /// hull below the pins before the pins reach the strip tops wherever the ship came within the snug's gates (CatchCore:
-    /// in reach, within 1.2 m across and 0.8 m along, leaning at most 5 deg and rolled at most 12; 10:46 came down 2-4 m
-    /// across the arms, out of their reach, and is only reported), both pads in the flights listed in
+    /// in reach (her pins over both rails at the snug's gap, the pair swung about her), within 0.8 m along, leaning at most
+    /// 5 deg; 10:46 came down 2-4 m across the arms, out of the old arms' reach), both pads in the flights listed in
     /// <see cref="SnugBothBefore"/> (13:20 leaned 1.8-4 deg to the last 0.3 m, so the floor kept the far pad the room to
     /// right herself; 13:24's starboard arm was still closing onto her from ARMED), nothing of the arms on the hull but the
     /// pads' spring (their colliders and every inner face kept off it), the push within its cap, and the hold costing the
@@ -315,8 +315,8 @@ internal static class ReplayChecks
         double bothT = both < 0 ? double.NaN : rp.Frames[both].T, oneT = one < 0 ? double.NaN : rp.Frames[one].T;
         // Within the snug's gates at some frame of CLOSE before CONTACT with the lower pin within a metre of its strip top.
         bool gates = rp.Frames.Exists(f => f.Present && f.StripX != null && f.S == CatchState.Close && !f.Contact && f.T < touchT
-            && Math.Min(f.StripH[0], f.StripH[1]) <= CatchCore.SnugAboveStripM && Math.Abs(f.CEz) <= CatchCore.SnugLateralM && Math.Abs(f.CEy) <= CatchCore.SnugAlongM
-            && f.TiltDeg <= CatchCore.SnugTiltDeg && f.RollDeg <= CatchCore.SnugRollDeg && !f.Flags[0].HasFlag(ArmFlags.OutOfReach) && !f.Flags[1].HasFlag(ArmFlags.OutOfReach));
+            && Math.Min(f.StripH[0], f.StripH[1]) <= CatchCore.SnugAboveStripM && f.SnugInReach && Math.Abs(f.CEy) <= CatchCore.SnugAlongM
+            && f.TiltDeg <= CatchCore.SnugTiltDeg && !f.Flags[0].HasFlag(ArmFlags.OutOfReach) && !f.Flags[1].HasFlag(ArmFlags.OutOfReach));
         Check($"{who}: the snug's gates met before the strips in the flights expected to meet them", gates == !SnugOutOfGates.Contains(rp.Log.Name), $"gates met: {gates}");
         if (gates)
             Check($"{who}: a pad on the hull (its spring pushing) before the pins reach the strip tops", oneT < touchT, $"pad {oneT:0.00} s, strips {touchT:0.00} s");
@@ -536,6 +536,9 @@ internal static class ReplayChecks
         public ArmMode[] Mode;
         public double WeightN, RollDeg, PinTiltDeg;
         public bool Caught, Contact, Held, Latched;
+
+        // The pins within reach of both rails at the snug's gap (the core's SnugInReach: across the arms the pair swings about her).
+        public bool SnugInReach;
 
         // The snug and the pads (PadSnugChecks): the snug holding, each pad's spring push (N), the gap the arms close by,
         // the pads' contact points under the lower pin (m, the lesser), the least gap of every arm face to the hull (the
@@ -757,6 +760,7 @@ internal static class ReplayChecks
             fr.Mode = new ArmMode[2];
             fr.WeightN = mass * CatchSim.G;
             fr.RollDeg = core.RollDeg;
+            fr.SnugInReach = core.SnugInReach;
             fr.PinTiltDeg = core.PinTiltDeg;
             fr.Caught = core.Strips.Caught;
             fr.Latched = core.Strips.Latched;

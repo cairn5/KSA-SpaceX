@@ -13,9 +13,9 @@ namespace KSAStarbase;
 /// part = "KSAStarbase_Prefab_TowerA"   # the tower part; its [[tower]] may be in any mod's file
 /// port = "PORT"                        # the two hinge actuators
 /// starboard = "STBD"
-/// datumUpM = 0       railFaceM = 5.55
-/// padAlongM = 21.5   padUpM = -4.0   padOffsetM = 5.97   padRadiusM = 0.5
-/// armTopM = 0        armBottomM = -7.5
+/// datumUpM = 0       railFaceM = 4.25
+/// padAlongM = 21.5   padUpM = -4.0   padOffsetM = 4.67   padRadiusM = 0.5
+/// armTopM = 0        armBottomM = -7.5   railRootAlongM = 9   railTipAlongM = 35   pairClearM = 1   # the pair rule
 /// standoffM = 12     gapM = 0.05     blendM = 2.0   closeSlope = 0.25
 /// inertia = 7.5e7    torque = 3.18e7 damping = 2e6   catchRate = 12   actuatorLagS = 0.05
 /// clampN = 100000    clampMaxN = 300000   clampGain = 0.8   clampFilterS = 0.25
@@ -56,6 +56,7 @@ internal static class CatchDeclarationFile
         "actuatorLagS", "clampN", "clampMaxN", "clampGain", "clampFilterS", "clampMaxDeltaM", "clampMaxDeltaRate",
         "contactHz", "clampRampS", "stripPort", "stripStbd", "stripStrokeM", "stripSupport", "stripDampingRatio", "stripRampM",
         "stripFriction", "stripFadeS", "snugGapM", "padSpringRangeM", "padSpringK", "padSpringC", "padSpringCapN",
+        "pairClearM", "railRootAlongM", "railTipAlongM",
     };
 
     private static readonly HashSet<string> PointKeys = new(StringComparer.Ordinal)
@@ -168,10 +169,10 @@ internal static class CatchDeclarationFile
         else if (stbd == port)
             problems.Add("the same actuator as port and starboard");
         double datumUp = Num(e, "datumUpM", 0.0, problems);
-        double railFace = Num(e, "railFaceM", 5.55, problems, positive: true);
+        double railFace = Num(e, "railFaceM", 4.25, problems, positive: true);
         double padAlong = Num(e, "padAlongM", 21.5, problems, positive: true);
         double padUp = Num(e, "padUpM", -4.0, problems);
-        double padOffset = Num(e, "padOffsetM", 5.97, problems, positive: true);
+        double padOffset = Num(e, "padOffsetM", 4.67, problems, positive: true);
         double padRadius = Num(e, "padRadiusM", 0.5, problems, positive: true);
         double top = Num(e, "armTopM", 0.0, problems);
         double bottom = Num(e, "armBottomM", -7.5, problems);
@@ -229,6 +230,11 @@ internal static class CatchDeclarationFile
         // The snug only closes in from the floor's gap, never out past it.
         if (double.IsFinite(pads.SnugGapM) && double.IsFinite(gap) && pads.SnugGapM > gap)
             problems.Add("a snugGapM above its gapM");
+        double pairClear = Num(e, "pairClearM", CatchArmsSpec.DefaultPairClearM, problems, nonNegative: true);
+        double railRoot = Num(e, "railRootAlongM", 9.0, problems, nonNegative: true);
+        double railTip = Num(e, "railTipAlongM", 35.0, problems, positive: true);
+        if (double.IsFinite(railRoot) && double.IsFinite(railTip) && railTip <= railRoot)
+            problems.Add("a railTipAlongM that is not past its railRootAlongM");
         string label = part.Length > 0 ? $"the catch arms of '{part}'" : "catch arms";
         if (problems.Count > 0)
         {
@@ -244,6 +250,9 @@ internal static class CatchDeclarationFile
             StripPort = stripPort,
             StripStarboard = stripStbd,
             Pads = pads,
+            PairClearM = pairClear,
+            RailRootAlongM = railRoot,
+            RailTipAlongM = railTip,
         };
     }
 

@@ -140,7 +140,7 @@ internal readonly struct ArmFrame
         double rho = Math.Sqrt(ly * ly + lz * lz);
         double beta = Math.Atan2(lz, ly);
         double rr = d + Spec.PadRadiusM;
-        for (int i = 0; i < 6; i++)
+        for (int i = 0; i < 8; i++)
         {
             double e = Qu(phi, p) - Spec.PadAlongM;
             double across = Math.Sqrt(Math.Max(0.0, rr * rr - e * e)) - Spec.PadOffsetM;
@@ -156,12 +156,17 @@ internal readonly struct ArmFrame
     /// hull straight along <paramref name="ship"/>: the most open of the pad (at its height) and the rail line (at the
     /// arm's top and bottom). The distance is divided by the cosine of the axis tilt, so a leaning hull keeps its
     /// clearance. The angle is not clamped to the arm's range: <paramref name="reach"/> says when it is outside.
+    /// With <paramref name="padOnHull"/> the pad's surface is put at <paramref name="d"/> from the axis line itself (the
+    /// distance <see cref="PadGap"/> measures, see <see cref="PadTarget"/>) rather than at the clearance: for a pad pressed
+    /// on her, where a tilt across the pad (a hull rocking on her pin line) would otherwise lift it off her by d (1/cos - 1),
+    /// 6 mm at 3 deg, against a pad interference of a tenth of a millimetre.
     /// </summary>
-    public double Target(double d, in ShipAxis ship, out ArmReach reach)
+    public double Target(double d, in ShipAxis ship, out ArmReach reach, bool padOnHull = false)
     {
         double cosTilt = Math.Max(0.5, ship.A.X);
         double dh = d / cosTilt;
-        double pad = SolvePad(dh, ship.At(PadX), out bool s1);
+        bool s1;
+        double pad = padOnHull ? PadTarget(d, ship, out s1) : SolvePad(dh, ship.At(PadX), out s1);
         double top = SolveLine(dh, Spec.RailFaceM, ship.At(TopX), out bool s2);
         double bottom = SolveLine(dh, Spec.RailFaceM, ship.At(BottomX), out bool s3);
         double phi = Math.Max(pad, Math.Max(top, bottom));
@@ -170,6 +175,29 @@ internal readonly struct ArmFrame
             reach |= ArmReach.OutOfReach;
         if (phi > PhiMax)
             reach |= ArmReach.AtOpen;
+        return phi;
+    }
+
+    /// <summary>
+    /// The angle that puts the pad sphere's surface at distance <paramref name="d"/> from the axis line itself, as
+    /// <see cref="PadGap"/> measures it. The pad's centre and the axis point at its height are level, so the centre's
+    /// horizontal offset h from the axis has a 3D distance from the line of |h| sqrt(1 - (A . ĥ)²): the tilt counts only
+    /// as far as it leans toward the pad (all of it for a lean toward the pad, as the clearance takes it, none across it).
+    /// ĥ turns with the arm, so a few rounds settle it.
+    /// </summary>
+    public double PadTarget(double d, in ShipAxis ship, out bool saturated)
+    {
+        TowerVec3 p = ship.At(PadX);
+        double centre = d + Spec.PadRadiusM;
+        double phi = SolvePad(d, p, out saturated);
+        for (int k = 0; k < 3; k++)
+        {
+            TowerVec3 h = PadCentre(phi) - p;
+            double hl = Math.Sqrt(h.Y * h.Y + h.Z * h.Z);
+            double toward = hl > 1e-9 ? (ship.A.Y * h.Y + ship.A.Z * h.Z) / hl : 0.0;
+            double across = Math.Sqrt(Math.Max(0.25, 1.0 - toward * toward));
+            phi = SolvePad(centre / across - Spec.PadRadiusM, p, out saturated);
+        }
         return phi;
     }
 
@@ -184,6 +212,31 @@ internal readonly struct ArmFrame
 
     /// <summary>The rail's inner face distance from the axis at the datum, less the hull radius: the rail's gap.</summary>
     public double RailGap(double phi, in ShipAxis ship, double r) => RailDistance(phi, ship.At(DatumX)) - r;
+
+    /// <summary>The point of the arm's inner face <paramref name="along"/> out from the hinge and <paramref name="offset"/> from the hinge line (on the far side from the ship), at angle φ, at the datum's height.</summary>
+    public TowerVec3 FacePoint(double phi, double along, double offset)
+    {
+        double c = Math.Cos(phi), s = Math.Sin(phi);
+        return new TowerVec3(DatumX, HingeY + along * c - offset * s, HingeZ + Sigma * (along * s + offset * c));
+    }
+
+    /// <summary>
+    /// How far past this arm's rail face (toward the arm, away from the ship) the ship's pin centre on this side reaches
+    /// with the arm at φ, m: positive while the pin is over the rail. The pin's reach out from the axis (at the datum)
+    /// across the arm is its reach turned by the pin line's angle to the arm's normal in the horizontal; the rail face is
+    /// <see cref="RailDistance"/> from the same point. It holds whatever the pair's swing and the ship's roll: the pin
+    /// line's angle to the arm's normal is what takes a pin off its rail (the rail runs along the arm).
+    /// </summary>
+    public double PinPastFace(double phi, in ShipAxis ship, CatchPointSpec p)
+    {
+        TowerVec3 n = Inward(phi);
+        double py = ship.Pin.Y, pz = ship.Pin.Z, lp = Math.Sqrt(py * py + pz * pz);
+        double cos = lp > 1e-9 ? Math.Abs(n.Y * py + n.Z * pz) / lp : 0.0;
+        return p.PinCentreOut * cos - RailDistance(phi, ship.At(DatumX));
+    }
+
+    /// <summary>The unit across the arm toward the ship at angle φ, in the tower's horizontal (Y, Z).</summary>
+    public TowerVec3 Inward(double phi) => new(0.0, Math.Sin(phi), -Sigma * Math.Cos(phi));
 }
 
 /// <summary>The arms' closing funnel and the catch's pin geometry. Pure.</summary>
@@ -241,12 +294,78 @@ internal static class CatchGeometry
         return new ShipAxis(new TowerVec3(cx, axisAtMid.Y, axisAtMid.Z), up, pinH, ship.V, default);
     }
 
-    /// <summary>The pin line's angle from the tower's Z in the horizontal, folded to [0, 90] deg: the roll error.</summary>
+    /// <summary>The pin line's angle from the tower's Z in the horizontal, folded to [0, 90] deg.</summary>
     public static double RollDeg(in ShipAxis ship)
     {
         double a = Math.Atan2(Math.Abs(ship.Pin.Y), Math.Abs(ship.Pin.Z)) / TowerKinematics.DegToRad;
         return a;
     }
+
+    /// <summary>
+    /// The roll error: the pin line's angle in the horizontal from the arms' normal (the line across the two arms at
+    /// <paramref name="phiPort"/> and <paramref name="phiStbd"/>, the mean of their inward normals), folded to [0, 90] deg.
+    /// With the pair swung toward an off-axis ship the rails turn with it, so a ship whose pin line lies along the tower's
+    /// Z is that much rolled to them; with the arms at rest it is <see cref="RollDeg(in ShipAxis)"/>.
+    /// </summary>
+    public static double RollDeg(in ShipAxis ship, in ArmFrame port, double phiPort, in ArmFrame stbd, double phiStbd)
+    {
+        // Across the pair from port to starboard: the port arm's inward normal and the reverse of the starboard's.
+        TowerVec3 n = port.Inward(phiPort) - stbd.Inward(phiStbd);
+        double ny = n.Y, nz = n.Z, len = Math.Sqrt(ny * ny + nz * nz);
+        double py = ship.Pin.Y, pz = ship.Pin.Z, lp = Math.Sqrt(py * py + pz * pz);
+        if (!(len > 1e-9) || !(lp > 1e-9))
+            return RollDeg(ship);
+        double cos = Math.Abs(ny * py + nz * pz) / (len * lp);
+        return Math.Acos(Math.Clamp(cos, 0.0, 1.0)) / TowerKinematics.DegToRad;
+    }
+
+    /// <summary>
+    /// The pair's gap (the pair rule, 2026-11-29: the arms rotate together, so each may close past rest for a swing, but
+    /// the two never meet): the least distance of either arm's inner face (its rail face at the rail's root and tip, its
+    /// pad's innermost point at the pad) in front of the other arm's rail face line, m; it goes negative once a face is
+    /// past the other's. The faces are straight lines along the arms, so the root, the tip and the pad bound the whole
+    /// rail. It grows as either arm opens.
+    /// </summary>
+    public static double PairGap(in ArmFrame port, double phiPort, in ArmFrame stbd, double phiStbd)
+        => Math.Min(InFront(port, phiPort, stbd, phiStbd), InFront(stbd, phiStbd, port, phiPort));
+
+    private static double InFront(in ArmFrame f, double phi, in ArmFrame o, double phiO)
+    {
+        CatchArmsSpec s = f.Spec;
+        double g = o.RailDistance(phiO, f.FacePoint(phi, s.RailRootAlongM, s.RailFaceM));
+        g = Math.Min(g, o.RailDistance(phiO, f.FacePoint(phi, s.RailTipAlongM, s.RailFaceM)));
+        return Math.Min(g, o.RailDistance(phiO, f.FacePoint(phi, s.PadAlongM, s.PadFaceM)));
+    }
+
+    /// <summary>
+    /// The most closed angle of arm <paramref name="f"/> (within its range) that keeps the pair's gap
+    /// (<see cref="PairGap"/>) at <see cref="CatchArmsSpec.PairClearM"/> or more with the other arm <paramref name="o"/> at
+    /// <paramref name="phiO"/>: its own closing limit while the other is open, more open as the other closes in. With the
+    /// rule off (a clearance of 0 or less), the arm's own limit.
+    /// </summary>
+    public static double PairMin(ArmFrame f, ArmFrame o, double phiO, bool fIsPort)
+    {
+        double clear = f.Spec.PairClearM;
+        double lo = f.PhiMin, hi = f.PhiMax;
+        if (!(clear > 0.0) || !double.IsFinite(phiO))
+            return lo;
+        if (Gap(f, o, lo, phiO, fIsPort) >= clear)
+            return lo;
+        if (Gap(f, o, hi, phiO, fIsPort) < clear)
+            return hi;
+        for (int k = 0; k < 40; k++)
+        {
+            double m = 0.5 * (lo + hi);
+            if (Gap(f, o, m, phiO, fIsPort) >= clear)
+                hi = m;
+            else
+                lo = m;
+        }
+        return hi;
+    }
+
+    private static double Gap(in ArmFrame f, in ArmFrame o, double phi, double phiO, bool fIsPort)
+        => fIsPort ? PairGap(f, phi, o, phiO) : PairGap(o, phiO, f, phi);
 
     /// <summary>The pin line's tilt from the horizontal, deg.</summary>
     public static double PinTiltDeg(in ShipAxis ship) => Math.Asin(Math.Min(1.0, Math.Abs(ship.Pin.X))) / TowerKinematics.DegToRad;

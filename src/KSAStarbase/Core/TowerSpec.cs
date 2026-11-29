@@ -66,6 +66,32 @@ internal sealed record InterlockSpec(int Guard, int Blocks, bool ClearBelow, dou
     public bool Allows(double guardValue, double blockedValue) => GuardClear(guardValue) || !InBand(blockedValue);
 }
 
+/// <summary>
+/// The pair rule of a tower's two catch arms (2026-11-29, the user: the arms rotate together, so both can move without
+/// moving relative to one another): each may go to the end of its own range (the closing arm of a swing of the pair goes
+/// well past rest), but the two never close in on each other further than their [[catchArms]] pairClearM between the rail
+/// faces (<see cref="CatchGeometry.PairGap"/>). From the tower's [[catchArms]] (TowerRegistry.LoadFrom); the limiter keeps
+/// every move, a manual one or a preset or the catch's own, inside it.
+/// </summary>
+internal sealed record PairLimitSpec(int Port, int Starboard, ArmFrame PortFrame, ArmFrame StbdFrame)
+{
+    /// <summary>The other arm of the pair to actuator <paramref name="index"/>, or -1 when it is neither.</summary>
+    public int OtherOf(int index) => index == Port ? Starboard : index == Starboard ? Port : -1;
+
+    /// <summary>The most closed value actuator <paramref name="index"/> may take with the other arm at <paramref name="otherValue"/>.</summary>
+    public double MinValue(int index, double otherValue)
+    {
+        bool port = index == Port;
+        ArmFrame f = port ? PortFrame : StbdFrame, o = port ? StbdFrame : PortFrame;
+        return f.ValueOfPhi(CatchGeometry.PairMin(f, o, o.PhiOfValue(otherValue), port));
+    }
+
+    /// <summary>Whether this pair of values keeps the rule (a hair of slack for the solve).</summary>
+    public bool Allows(double portValue, double stbdValue)
+        => CatchGeometry.PairGap(PortFrame, PortFrame.PhiOfValue(portValue), StbdFrame, StbdFrame.PhiOfValue(stbdValue))
+            >= PortFrame.Spec.PairClearM - 1e-6;
+}
+
 /// <summary>A named set of commands. Each pair is an actuator index and a value inside that actuator's range.</summary>
 internal sealed record PresetSpec(string Name, (int Actuator, double Value)[] Values);
 
@@ -104,11 +130,17 @@ internal sealed record TowerSpec(
         return null;
     }
 
-    /// <summary>Whether every interlock allows these values, by actuator index.</summary>
+    /// <summary>The catch arms' pair rules (<see cref="PairLimitSpec"/>), from the tower's [[catchArms]]; none without one.</summary>
+    public PairLimitSpec[] Pairs { get; init; } = [];
+
+    /// <summary>Whether every interlock and pair rule allows these values, by actuator index.</summary>
     public bool InterlocksAllow(IReadOnlyList<double> values)
     {
         foreach (InterlockSpec rule in Interlocks)
             if (!rule.Allows(values[rule.Guard], values[rule.Blocks]))
+                return false;
+        foreach (PairLimitSpec pair in Pairs)
+            if (!pair.Allows(values[pair.Port], values[pair.Starboard]))
                 return false;
         return true;
     }

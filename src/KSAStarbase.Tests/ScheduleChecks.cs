@@ -59,7 +59,7 @@ internal static class ScheduleChecks
             if (Trace && (int)(t * 4.0) != (int)((t - 1.0 / sim.Fps) * 4.0))
                 Console.WriteLine($"    t {t,6:0.00} {s,-6} pins {h,6:0.00} vz {truth.V.X,6:0.00} CEz {c.CEz,5:0.00} togo {c.StripTau,5:0.00} due {(c.Due[0] ? "Y" : "n")}{(c.Due[1] ? "Y" : "n")} "
                     + $"sched {c.SchedGapM[0],5:0.00}/{c.SchedGapM[1],5:0.00} gap {c.Arms[0].GapM,5:0.00}/{c.Arms[1].GapM,5:0.00} travel {c.TravelS[0],4:0.00}/{c.TravelS[1],4:0.00} "
-                    + $"{(c.ReachHolding ? "REACH " : "")}{(c.Touched ? "TOUCH " : "")}{(c.Snug ? "SNUG " : "")}{(c.HoldingOpen ? "OPEN " : "")}{c.Machine.Reason}");
+                    + $"ref {c.RefDeg(0),6:0.00}/{c.RefDeg(1),6:0.00} tq {c.Plants[0].Torque / 1e6:0.0}/{c.Plants[1].Torque / 1e6:0.0} g {c.Controllers[0].GuardActive}/{c.Controllers[1].GuardActive} star {c.StarDeg(0),6:0.00}/{c.StarDeg(1),6:0.00} cr {c.CradleY:0.00},{c.CradleZ:0.00} phi {c.Arms[0].PhiDeg,6:0.00}/{c.Arms[1].PhiDeg,6:0.00} fl {c.FloorDeg(0),6:0.00}/{c.FloorDeg(1),6:0.00} min {c.Plants[0].ThetaMin / TowerKinematics.DegToRad,6:0.00}/{c.Plants[1].ThetaMin / TowerKinematics.DegToRad,6:0.00} modes {c.Modes[0]}/{c.Modes[1]} strips {c.Strips.Sides[0].Over}/{c.Strips.Sides[1].Over} {c.Strips.Sides[0].Fn:0}/{c.Strips.Sides[1].Fn:0} {(c.ReachHolding ? "REACH " : "")}{(c.Touched ? "TOUCH " : "")}{(c.Snug ? "SNUG " : "")}{(c.HoldingOpen ? "OPEN " : "")}{c.Machine.Reason}");
             bool pre = s is CatchState.Armed or CatchState.Close && !c.Machine.Contact;
             bool on = true;
             for (int i = 0; i < 2; i++)
@@ -204,24 +204,31 @@ internal static class ScheduleChecks
                 && s.States.Exists(x => x.S == CatchState.Close) && double.IsFinite(m.CradledT) && m.CradledT < s.ContactAt && !m.CradledAfterContact, m.Say(s));
             Check("schedule, 1.5 m off the axis: both arms on the hull by the strip tops, caught", m.BothOnT <= m.StripT + 1e-9 && s.Core.State == CatchState.Hold, m.Say(s));
         }
-        // 2.5 m off to the end, out of the far arm's reach: held off her (the reach hold), never closed onto her hull, and
-        // waved off (aborts off) before the pins reach the strips, so the flight computer does not cut over open arms.
-        foreach (double ez in new[] { -2.2, -2.5 })
+        // Out of reach to the end: held off her (the reach hold), never closed onto her hull, and waved off (aborts off) before
+        // the pins reach the strips, so the flight computer does not cut over open arms. Changed deliberately 2026-11-29 (the
+        // pair swings toward an off-axis ship: 2.2 and 2.5 m off, out of the old arms' reach on their -8 deg stops, are caught
+        // now; an unrolled ship's pins reach the turned rails to about 6.2 m, PairChecks A3): out of reach is now 7 m off.
+        foreach (double ez in new[] { -7.0, 7.0 })
         {
-            (CatchSim s, Measures m) = Fly(Knots(C2, lateral: (t, h) => (ez, 0.0)), runS: 20.0, name: $"{-ez:0.0} m off");
-            Say($"schedule, {-ez:0.0} m off", s, m);
-            Check($"schedule, {-ez:0.0} m off the axis (out of the far arm's reach): the reach hold keeps every arm face over 1 m off her hull, no pad touches, no Held",
+            (CatchSim s, Measures m) = Fly(Knots(C2, lateral: (t, h) => (ez, 0.0)), runS: 20.0, name: $"{ez:+0.0;-0.0} m off");
+            string who = $"schedule, {ez:+0.0;-0.0} m off";
+            Say(who, s, m);
+            Check($"{who} (out of the pins' reach of the turned rails): the reach hold keeps every arm face over 1 m off her hull, no pad touches, no Held",
                 m.ReachHeld && m.HeldFace >= 1.0 && double.IsNaN(m.TouchT) && double.IsNaN(s.HeldAt), m.Say(s));
-            Check($"schedule, {-ez:0.0} m off the axis: waved off (OUT OF REACH AT THE STRIPS, the aborts off) with the pins 1 m over the strip tops, not lower or much higher",
+            Check($"{who}: waved off (OUT OF REACH AT THE STRIPS, the aborts off) with the pins 1 m over the strip tops, not lower or much higher",
                 double.IsFinite(m.WaveOffT) && m.WaveOffPins > 0.0 && m.WaveOffPins <= CatchCore.ReachWaveOffBelowM + 0.05
                 && s.States.Exists(x => x.S == CatchState.Abort), m.Say(s));
         }
-        // 13:36-like: 2.6 m off from high up, coming back across at 0.5 m/s from pins 1.7 m, creeping 0.3 m/s: held off her
-        // while out of reach, then caught once back in it.
+        // 13:36-like: off the axis from high up, coming back across at 0.5 m/s, creeping 0.3 m/s: held off her while out of
+        // reach, then caught once back in it. Changed deliberately 2026-11-29 (13:36's 2.6 m off is in the pair swing's
+        // reach): 7 m off, back across from pins 3 m (was 2.6 m off from pins 1.7 m), in reach again from 6.2 m and in the
+        // capture box from 5 m with the pins 1.8 m over the strips. Her sideways speed stops once she is on the axis (the old
+        // script went on reporting 0.5 m/s there, unseen while she arrived at the end).
         {
-            (CatchSim s, Measures m) = Fly(Knots(Creep03, lateral: (t, h) => h > 1.7 ? (-2.6, 0.0) : (Math.Min(0.0, -2.6 + (1.7 - h) / 0.3 * 0.5), 0.5)), name: "13:36");
+            static double Ez(double h) => Math.Min(0.0, -7.0 + (3.0 - h) / 0.3 * 0.5);
+            (CatchSim s, Measures m) = Fly(Knots(Creep03, lateral: (t, h) => h > 3.0 ? (-7.0, 0.0) : (Ez(h), Ez(h) < 0.0 ? 0.5 : 0.0)), name: "13:36");
             Say("schedule, 13:36-like", s, m);
-            Check("schedule, 13:36-like (2.6 m off, back at 0.5 m/s from pins 1.7 m): held off her out of reach, caught once back in it, never waved off", m.ReachHeld
+            Check("schedule, 13:36-like (7 m off, back at 0.5 m/s from pins 3 m): held off her out of reach, caught once back in it, never waved off", m.ReachHeld
                 && m.HeldFace >= 1.0 && s.Core.State == CatchState.Hold && double.IsNaN(m.WaveOffT), m.Say(s));
         }
         // A knock on a pad (the sensor, 5 kN for 0.1 s) while her aft flaps pass the arms, pins about 27 m up: not the first
@@ -332,6 +339,18 @@ internal static class ScheduleChecks
     {
         if (Verbose)
             Console.WriteLine($"  {name}: {m.Say(s)}");
+    }
+
+    // Her pin line turned `deg` about the vertical (toward +Y, the arms' tips, at its +Z end), the rest of the script as it is.
+    private static void Roll(CatchSim x, double deg)
+    {
+        ShipScript inner = x.Script;
+        double r = deg * TowerKinematics.DegToRad, c = Math.Cos(r), sn = Math.Sin(r);
+        x.Script = t =>
+        {
+            var (cp, v, a, pin) = inner(t);
+            return (cp, v, a, new TowerVec3(pin.X, pin.Y * c + pin.Z * sn, pin.Z * c - pin.Y * sn));
+        };
     }
 
     // A climb's first moments, before the capture can have ended (ClimbS plus a frame or two), s.

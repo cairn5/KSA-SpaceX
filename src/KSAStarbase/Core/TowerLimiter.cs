@@ -326,6 +326,26 @@ internal static class TowerLimiter
                 }
             }
         }
+        // The catch arms' pair rule: never closed in on the other arm past the rule, judged against the other where it is
+        // or, moved by hand, where it would stop if it braked now (the more closed). An arm already inside the rule (only
+        // from a broken state) may only open. A pose the catch drives is judged against the other's pose alone: the
+        // catch keeps its own poses inside the rule, and a reach ahead would clamp them.
+        foreach (PairLimitSpec pair in spec.Pairs)
+        {
+            int other = pair.OtherOf(index);
+            if (other < 0 || other >= motion.Count)
+                continue;
+            ActuatorSpec oa = spec.Actuators[other];
+            (double near, double far) = Reach(oa, motion.Current[other], motion.Velocity[other], dt);
+            double o = motion.Driven[index] ? near : Math.Min(near, far);
+            // (A driven pose on the rule, as the catch solved it, is not clamped for the solve's last digits.)
+            double bound = motion.Driven[index] ? pair.MinValue(index, o) - 1e-9 : Math.Min(pair.MinValue(index, o), x);
+            if (bound > lo)
+            {
+                lo = Math.Min(bound, hi);
+                loBy = other;
+            }
+        }
         // The caught-ship hold narrows the range further; a driven actuator is not held by it (the tracker moves the hold with it).
         if (!motion.Driven[index])
         {

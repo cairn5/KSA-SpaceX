@@ -106,13 +106,30 @@ internal sealed record CatchArmsSpec(
 
     /// <summary>The snug and the pads' spring (<see cref="CatchPads"/>): how close the pads close on the hull before the pins reach the strips, and what they push; a cap of 0 turns the spring off.</summary>
     public PadSpringSpec Pads { get; init; } = PadSpringSpec.Default;
+
+    /// <summary>
+    /// The pair rule (2026-11-29, the user: the two arms rotate together, so both can move without moving relative to one
+    /// another): each arm may close past its rest pose as far as its own range (a swing of the pair toward an off-axis
+    /// ship), but the two rail faces never come nearer each other than this, m (<see cref="CatchGeometry.PairGap"/>, at the
+    /// rail's root and tip and the pads). <c>pairClearM</c>; 0 turns the rule off.
+    /// </summary>
+    public double PairClearM { get; init; } = DefaultPairClearM;
+
+    /// <summary>The pair rule's clearance by default, m (the tower's record declares it: tools/blender/starbase/build_starbase.py).</summary>
+    public const double DefaultPairClearM = 1.0;
+
+    /// <summary>The rail's run along the arm from the hinge, m: where the pair rule measures the faces' gap (<c>railRootAlongM</c>, <c>railTipAlongM</c>; Bundle measures them from the rail's collider).</summary>
+    public double RailRootAlongM { get; init; } = 9.0;
+
+    /// <inheritdoc cref="RailRootAlongM"/>
+    public double RailTipAlongM { get; init; } = 35.0;
 }
 
 /// <summary>
 /// The snug and the pads' spring, from [[catchArms]] (2026-11-29, the user: "the arm should actually make contact with the
 /// booster slightly below the pins, and then basically hold position"). In CLOSE, once the pins are within a metre of the
 /// strip tops with both arms on their floor, the arms close from <see cref="CatchArmsSpec.GapM"/> to <see cref="SnugGapM"/>
-/// off the hull (the pads look touching) and hold a cradle about where the ship is, walking it over to the catch axis.
+/// off the hull (the pads look touching) and hold a cradle about where the ship is (no carry back to the catch axis).
 /// The touch is a force, as the strips' is (a collider posed into a lit, hovering hull arrests it rigidly, and AFC does not
 /// read a vehicle contact as its own): each pad pushes the hull horizontally once it is within <see cref="RangeM"/>,
 /// k (range - gap) plus a damper on the closing speed, never pulling, at most <see cref="CapN"/>. A centred ship is squeezed

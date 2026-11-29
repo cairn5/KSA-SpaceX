@@ -52,8 +52,8 @@ axisX = 1
 axisY = 0
 axisZ = 0
 pivotX = 120.4
-pivotY = 16.0105
-pivotZ = 21.9945
+pivotY = 17.1364
+pivotZ = 21.3445
 rides = "PORT"
 min = -0.4
 max = 0
@@ -73,8 +73,8 @@ axisX = 1
 axisY = 0
 axisZ = 0
 pivotX = 120.4
-pivotY = 16.0105
-pivotZ = -21.9945
+pivotY = 17.1364
+pivotZ = -21.3445
 rides = "STBD"
 min = -0.4
 max = 0
@@ -97,7 +97,7 @@ pivotX = 120
 pivotY = 10.5
 pivotZ = 0.35
 rides = "CARRIAGE"
-min = -68
+min = -88
 max = 0
 rate = 6
 accel = 6
@@ -118,7 +118,7 @@ pivotX = 120
 pivotY = 10.5
 pivotZ = -0.35
 rides = "CARRIAGE"
-min = -68
+min = -88
 max = 0
 rate = 6
 accel = 6
@@ -174,12 +174,12 @@ values = "CARRIAGE=0;PORT=0;STBD=0;QD=0"
 [[preset]]
 part = "KSAStarbase_Prefab_TowerA"
 name = "CATCH-READY"
-values = "QD=0;CARRIAGE=-13;PORT=-35;STBD=-35"
+values = "QD=0;CARRIAGE=-13;PORT=-31;STBD=-31"
 
 [[preset]]
 part = "KSAStarbase_Prefab_TowerA"
 name = "CLOSE"
-values = "PORT=-62;STBD=-62"
+values = "PORT=-60;STBD=-60"
 
 [[catchArms]]
 # the ship catch's two arms (KSAStarbase.dll). Geometry measured from the arms' colliders, in the arm's frame
@@ -189,17 +189,20 @@ part = "KSAStarbase_Prefab_TowerA"
 port = "PORT"
 starboard = "STBD"
 datumUpM = 0
-railFaceM = 5.55
+railFaceM = 4.25
 padAlongM = 21.5
 padUpM = -4
-padOffsetM = 5.97
+padOffsetM = 4.67
 padRadiusM = 0.5
 armTopM = 0
 armBottomM = -7.5
+railRootAlongM = 9
+railTipAlongM = 35
 standoffM = 12
 closeSlope = 0.25
 catchRate = 12
 clampN = 100000
+pairClearM = 1
 stripPort = "STRIP-PORT"
 stripStbd = "STRIP-STBD"
 stripStrokeM = 0.4

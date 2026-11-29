@@ -154,8 +154,9 @@ PRESETS = [   # modelled values (CARRIAGE: metres from the park datum, SPEC carr
     # datum 107 m: one carriage height (the 23.5 m frame, chopsticks.py CAR_BELOW + CAR_ABOVE) below the top of the
     # carriage rails (tower.py RAIL_Z1, 137.0 m), so the hull below the arms stays clear of the mount and the lower
     # tower (user, 2026-11-29; it was datum 100). Inside the QD band, so QD retracts first.
-    ("CATCH-READY", "QD=-80;CARRIAGE=-13;PORT=25;STBD=25"),
-    ("CLOSE",       "PORT=-2;STBD=-2"),
+    # PORT/STBD 29: the old 25 deg pose's distance from the ship with the beams parallel when closed (rail faces 15 m out)
+    ("CATCH-READY", "QD=-80;CARRIAGE=-13;PORT=29;STBD=29"),
+    ("CLOSE",       "PORT=0;STBD=0"),         # parallel and snug on the 9 m ship (chopsticks.py rail_face_closed)
 ]
 
 
@@ -210,6 +211,12 @@ def _declare(sb, ctx):
                       "closeSlope": 0.25,         # the old closing line by height (no longer flown by the arms; still read)
                       "catchRate": 12.0,          # deg/s, catch arm speed (manual moves keep the actuator rate)
                       "clampN": 100000.0,         # N per arm, held on contact
+                      # the pair rule (chopsticks.py, the DLL's CatchGeometry.PairGap and the tower limiter): each arm
+                      # closes past yaw 0 as far as its own limit (ARM_YAW_MIN, for a swing of the pair), but the two
+                      # rail faces (root, tip, the pads) never come nearer each other than this. A margin: the catch's
+                      # 12 deg/s with the drive's 0.05 s lag carries a 35 m tip 0.37 m past its command; 1 m covers both
+                      # tips (pair_sweep.py finds no contact anywhere inside it)
+                      "pairClearM": 1.0,
                       # the sprung strips (reports/catch-shock-strips-design.md): a spring force on the ship from a
                       # pure function, the strips' meshes posed under the pins; Held and the cut need both bearing
                       "stripPort": "STRIP-PORT", "stripStbd": "STRIP-STBD",

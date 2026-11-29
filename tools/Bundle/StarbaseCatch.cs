@@ -45,7 +45,7 @@ static partial class StarbaseActuators
     {
         "standoffM", "gapM", "blendM", "closeSlope", "inertia", "torque", "damping", "catchRate", "actuatorLagS", "clampN", "clampMaxN",
         "clampGain", "clampFilterS", "clampMaxDeltaM", "clampMaxDeltaRate", "contactHz", "clampRampS",
-        "stripStrokeM", "stripSupport", "stripDampingRatio", "stripRampM", "stripFriction", "stripFadeS",
+        "stripStrokeM", "stripSupport", "stripDampingRatio", "stripRampM", "stripFriction", "stripFadeS", "pairClearM",
     };
 
     // The [[catchArms]] keys that name an actuator (the sprung strips' translates, for the eye), with the arm each rides.
@@ -56,7 +56,7 @@ static partial class StarbaseActuators
     };
 
     record ArmGeometry(double DatumUpM, double RailFaceM, double PadAlongM, double PadUpM, double PadOffsetM, double PadRadiusM,
-        double ArmTopM, double ArmBottomM, double DatumX);
+        double ArmTopM, double ArmBottomM, double DatumX, double RailRootAlongM, double RailTipAlongM);
 
     record Pins(double UndersideX, double ReachM, double SphereR, double CentreZ);
 
@@ -93,8 +93,8 @@ static partial class StarbaseActuators
         ArmGeometry? gp = ArmOf(assets, port, +1, problems), gs = ArmOf(assets, stbd, -1, problems);
         if (gp == null || gs == null)
             return;
-        double[] a = [gp.DatumUpM, gp.RailFaceM, gp.PadAlongM, gp.PadUpM, gp.PadOffsetM, gp.PadRadiusM, gp.ArmTopM, gp.ArmBottomM];
-        double[] b = [gs.DatumUpM, gs.RailFaceM, gs.PadAlongM, gs.PadUpM, gs.PadOffsetM, gs.PadRadiusM, gs.ArmTopM, gs.ArmBottomM];
+        double[] a = [gp.DatumUpM, gp.RailFaceM, gp.PadAlongM, gp.PadUpM, gp.PadOffsetM, gp.PadRadiusM, gp.ArmTopM, gp.ArmBottomM, gp.RailRootAlongM, gp.RailTipAlongM];
+        double[] b = [gs.DatumUpM, gs.RailFaceM, gs.PadAlongM, gs.PadUpM, gs.PadOffsetM, gs.PadRadiusM, gs.ArmTopM, gs.ArmBottomM, gs.RailRootAlongM, gs.RailTipAlongM];
         if (a.Zip(b, (x, y) => Math.Abs(x - y)).Max() > 0.01)
             problems.Add($"catchArms of {part}: the arms do not mirror (port {Fmt(a)}, starboard {Fmt(b)})");
 
@@ -113,6 +113,9 @@ static partial class StarbaseActuators
         Kv(sb, "padRadiusM", gp.PadRadiusM);
         Kv(sb, "armTopM", gp.ArmTopM);
         Kv(sb, "armBottomM", gp.ArmBottomM);
+        // the rail's run along the arm from the hinge (its collider's ends), for the DLL's pair rule (CatchGeometry.PairGap)
+        Kv(sb, "railRootAlongM", gp.RailRootAlongM);
+        Kv(sb, "railTipAlongM", gp.RailTipAlongM);
         foreach (JsonProperty p in rec.EnumerateObject())
         {
             if (p.Name is "port" or "starboard")
@@ -245,7 +248,7 @@ static partial class StarbaseActuators
             arm.Pivot[2] + sigma * (pad.X * Math.Sin(phi) + padOffset * Math.Cos(phi)));
         if (Len(padTower - expect) > 0.01)
             problems.Add($"{who}: the pad centre is at {S(padTower)} in the tower frame at rest, and the DLL's arm frame puts it at {S(expect)}");
-        return new ArmGeometry(datumUp, railFace, pad.X, padUp, padOffset, padR, top, bottom, arm.Pivot[0] + datumUp);
+        return new ArmGeometry(datumUp, railFace, pad.X, padUp, padOffset, padR, top, bottom, arm.Pivot[0] + datumUp, rail.X0, rail.X1);
     }
 
     /// <summary>The ship's [[catchPoint]] (towers file) and AFC [[fitting]], from the nose part's two pin spheres.</summary>

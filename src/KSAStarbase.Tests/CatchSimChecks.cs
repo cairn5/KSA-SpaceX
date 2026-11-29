@@ -44,6 +44,7 @@ internal static class CatchSimChecks
         FrameRates();
         Seating();
         Clamp();
+        SeatedClamp();
         Machine();
         OffBox();
         ArmedContact();
@@ -152,6 +153,9 @@ internal static class CatchSimChecks
             $"{s.Core.State} {s.Value(0):0.00} / {s.Value(1):0.00}");
     }
 
+    /// <summary>The pin line rolled <paramref name="deg"/> about the vertical, toward +Y (the arms' tips) at its +Z end.</summary>
+    private static TowerVec3 RolledPin(double deg) => new(0.0, Math.Sin(deg * TowerKinematics.DegToRad), Math.Cos(deg * TowerKinematics.DegToRad));
+
     private static CatchSim Decel(double a, double offset = 3.0, double ez = 0, double ey = 0, double drift = 0, bool plan = true, TowerVec3? axis = null, TowerVec3? pin = null)
     {
         ShipScript script = CatchSim.ConstDecel(a, out double rest, 30.0, offset, ez, ey, drift, axis, pin);
@@ -188,10 +192,12 @@ internal static class CatchSimChecks
 
     private static void Errors()
     {
-        // Lateral misses: 0.0 and ±1.0 m catch, ±1.6 m catch near the reach, ±2.5 m aborts as out of reach.
-        foreach (double e in new[] { 1.0, -1.0, 1.6, -1.6 })
+        // Lateral misses: 0.0, ±1.0 and ±1.6 m catch, and (changed deliberately 2026-11-29: the pair swings toward an off-axis
+        // ship, PairChecks) ±2.5 m catch too, where the old arms ran out of reach on their -8 deg stops. A ship 4.3 m across with
+        // her pin line rolled 8 deg against the swing is out of the pins' reach of the turned rails (her roll to them 19 deg).
+        foreach (double e in new[] { 1.0, -1.0, 1.6, -1.6, 2.5, -2.5 })
             Caught($"lateral miss {e:+0.0;-0.0} m", Decel(2.4, ez: e).Run(), nominal: true);
-        Aborted("lateral miss +2.5 m", Decel(2.4, ez: 2.5).Run(), "OUT OF REACH");
+        Aborted("lateral miss +4.3 m rolled 8 deg against the swing", Decel(2.4, ez: 4.3, pin: RolledPin(8.0)).Run(), "ROLL");
         Aborted("4 m out along the arms, outside the capture box", Decel(2.4, ey: 4.0).Run(), "OUTSIDE THE CAPTURE BOX");
         Caught("lateral drift 0.05 m/s", Decel(2.4, ez: -0.5, drift: 0.05).Run());
 
@@ -357,6 +363,87 @@ internal static class CatchSimChecks
         // against the solver's spring, read one frame late, runs away at 30 fps (and at 60 fps with two contacts).
         Check("T6: a torque loop closed through the contact goes unstable at 30 fps", TorqueThroughContactDiverges(30.0, 1.0));
         Check("T6: ... and at 60 fps with two contacts", TorqueThroughContactDiverges(60.0, 2.0));
+    }
+
+    /// <summary>
+    /// T6 against the 20:50 catches of 2026-11-29. p5: seated, Held and the engine cut, the ship rocked on her pins (0-3 deg,
+    /// 0.4 m/s) for 75 s in CLAMP with both pads off her (the approach waited for a hull still to 2 mm/s that only the pads
+    /// could still) until she broke up. p3 and p6: one pad found the hull short of the other's, the approach ended for both
+    /// on its push, the other pad never reached her (the trim reaches 0.25 mm) and CLAMP never settled into HOLD.
+    /// </summary>
+    private static void SeatedClamp()
+    {
+        CatchSim Seated(Action<CatchSim> set)
+        {
+            var s = new CatchSim(CatchSim.ConstDecel(2.4, out double rest)) { PlanUntil = rest };
+            set(s);
+            // Held on past a whole free swing of hers, so the last one is judged.
+            return s.Run(120.0, holdS: 15.0);
+        }
+        (double Mean0, double Mean1) LateMeans(CatchSim s)
+        {
+            var late = s.PadTrace.Where(p => p.T > s.Time - 1.0).ToList();
+            return late.Count == 0 ? (double.NaN, double.NaN) : (late.Average(p => p.F0), late.Average(p => p.F1));
+        }
+        void Clamped(string name, CatchSim s)
+        {
+            Say("seated " + name, s);
+            double fcmd = s.ClampN;
+            double holdAt = s.States.Exists(x => x.S == CatchState.Hold) ? s.States.Find(x => x.S == CatchState.Hold).T : double.NaN;
+            // The approach closes the last of the gap, and any of the hull short of her declared radius, at its slow 1 mm/s.
+            double within = 15.0 + Math.Max(0.0, -Math.Min(s.PadHullOffsetM[0], s.PadHullOffsetM[1])) / CatchCore.ApproachSlowMps;
+            Check($"T6 {name}: clamped and holding within {within:0} s of SEATED", s.Core.State == CatchState.Hold && s.Core.Machine.Clamped && holdAt - s.SeatedAt <= within,
+                $"{s.Core.State} {s.Core.Machine.Reason}, HOLD {holdAt - s.SeatedAt:0.0} s after SEATED, peak pad {s.PeakPadForce / 1000:0} kN");
+            (double m0, double m1) = LateMeans(s);
+            if (Verbose)
+                Console.WriteLine($"    HOLD {holdAt - s.SeatedAt:0.0} s after SEATED, peak pad {s.PeakPadForce / 1000:0} kN at {s.PadTrace.OrderByDescending(p => Math.Max(p.F0, p.F1)).First().T - s.SeatedAt:0.00} s, late pads {m0 / 1000:0.0} / {m1 / 1000:0.0} kN, swing {s.RockRangeDeg:0.000} deg");
+            Check($"T6 {name}: both pads on the hull at the command (±10 %)", Math.Abs(m0 - fcmd) <= 0.1 * fcmd && Math.Abs(m1 - fcmd) <= 0.1 * fcmd,
+                $"{m0 / 1000:0.0} / {m1 / 1000:0.0} kN");
+        }
+
+        // p5: rocking 1.6 deg on her pins once seated (a 10.8 s swing for this hull), the pads' friction μ 0.5.
+        CatchSim rock = Seated(s => { s.RockDeg = 1.6; s.PadFriction = 0.5; });
+        Clamped("rocking 1.6 deg on her pins once seated", rock);
+        // Still by the core's own rule: what she still swings over her last free period, at the pads, under HullStillMps
+        // (held by friction near its limit she may creep as the pad force wavers by a pose quantum).
+        Check("T6 rocking 1.6 deg: the pads on her still her (her last free period's swing, at the pads, under the core's still)",
+            rock.RockPadMps < CatchCore.HullStillMps, $"{rock.RockRangeDeg:0.000000} deg = {rock.RockPadMps * 1000:0.000} mm/s, {rock.RockTiltDeg:0.00} deg over");
+        CatchSim slick = Seated(s => s.RockDeg = 1.6);
+        Check("T6 rocking 1.6 deg: ... which is the pads' friction (frictionless pads push through her axis and leave her swinging)",
+            slick.RockRangeDeg > 2.0, $"{slick.RockRangeDeg:0.00} deg");
+
+        // p3/p6: the hull 3 mm short of her declared radius at the port pad and 3 mm proud of it at the starboard; 10 mm
+        // short at one and on it at the other; and both with the rocking.
+        Clamped("hull 3 mm short at the port pad, 3 mm proud at the starboard", Seated(s => { s.PadHullOffsetM[0] = -0.003; s.PadHullOffsetM[1] = 0.003; }));
+        Clamped("hull 10 mm short at the starboard pad", Seated(s => s.PadHullOffsetM[1] = -0.010));
+        Clamped("hull 3 mm short / 3 mm proud, rocking 1.6 deg", Seated(s => { s.PadHullOffsetM[0] = -0.003; s.PadHullOffsetM[1] = 0.003; s.RockDeg = 1.6; s.PadFriction = 0.5; }));
+
+        // A pad the sensor does not see (its contact filed under other): the approach stops at that side's first touch,
+        // goes no deeper, and the trim keeps its cap (twice the command), rather than posing on into her.
+        CatchSim unseen = Seated(s => s.StbdPadUnseen = true);
+        Say("seated, the starboard pad unseen", unseen);
+        if (Verbose)
+            Console.WriteLine($"    peak stbd {unseen.PeakSeatedPadN[1] / 1000:0} kN, last {unseen.LastPadForce[1] / 1000:0} kN, gap {unseen.Core.Arms[1].GapM * 1000:0.00} mm");
+        Check("T6 the starboard pad unseen: it pushes no more than the trim's cap, twice the command (+10 %), to the end",
+            unseen.PeakSeatedPadN[1] <= 2.2 * unseen.ClampN && unseen.LastPadForce[1] <= 2.2 * unseen.ClampN,
+            $"peak {unseen.PeakSeatedPadN[1] / 1000:0} kN, last {unseen.LastPadForce[1] / 1000:0} kN, gap {unseen.Core.Arms[1].GapM * 1000:0.00} mm, {unseen.Core.State} {unseen.Core.Machine.Reason}");
+        Check("T6 the starboard pad unseen: the port pad still on the hull at the command (±10 %)",
+            Math.Abs(LateMeans(unseen).Mean0 - unseen.ClampN) <= 0.1 * unseen.ClampN, $"{LateMeans(unseen).Mean0 / 1000:0.0} kN");
+
+        // p5 swung 3 deg: the pads close on a hull swinging nearly twice as fast as at 1.6 deg, and stop her with no more
+        // than the clamp's own rating at a pad, over the friction a pad may have.
+        foreach (double mu in new[] { 0.5, 0.1, 0.05, 0.02 })
+        {
+            CatchSim big = Seated(s => { s.RockDeg = 3.0; s.PadFriction = mu; });
+            Clamped($"rocking 3 deg on her pins once seated, μ {mu}", big);
+            Check($"T6 rocking 3 deg, μ {mu}: no pad past the clamp's rating ({big.Core.Spec.Clamp.MaxN / 1000:0} kN) once seated",
+                big.PeakSeatedN <= big.Core.Spec.Clamp.MaxN, $"{big.PeakSeatedN / 1000:0} kN");
+            // Friction enough to stop her within the run stills her; less leaves her swinging between pads that keep to the
+            // command (the clamp squeezes across her, so only the pads' friction turns her).
+            if (mu >= 0.5)
+                Check($"T6 rocking 3 deg, μ {mu}: the pads on her still her", big.RockPadMps < CatchCore.HullStillMps,
+                    $"{big.RockRangeDeg:0.000000} deg = {big.RockPadMps * 1000:0.000} mm/s, {big.RockTiltDeg:0.00} deg over");
+        }
     }
 
     // J θ'' = τ - b θ' - L F(θ), F = k max(0, L θ) read one frame late, τ = L F_cmd: does the interference grow past 10 cm?
@@ -756,7 +843,7 @@ internal static class CatchSimChecks
         Check("T9: ... and never opens the arms", !s.OpenedAfterContact);
 
         // Released like the game's tracker: once the catch is in STANDBY nothing steps it, and the wave-off still lapses.
-        CatchSim gone = new CatchSim(CatchSim.ConstDecel(2.4, out double r5, ez: 2.5)) { PlanUntil = r5, StopWhenReleased = true }.Run(30.0);
+        CatchSim gone = new CatchSim(CatchSim.ConstDecel(2.4, out double r5, ez: 4.3, pin: RolledPin(8.0))) { PlanUntil = r5, StopWhenReleased = true }.Run(30.0);
         Check("T9: after an abort the tower is let go and the wave-off lapses 3 s on, though nothing steps the catch",
             double.IsFinite(gone.ReleasedAt) && gone.Core.State == CatchState.Standby && gone.Core.ReportAt(gone.ReleasedAt + 0.5) == CatchReport.WaveOff
             && gone.Core.ReportAt(gone.Time) == CatchReport.None && gone.Core.Machine.Time < gone.Time - 3.0,
