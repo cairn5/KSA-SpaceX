@@ -48,7 +48,19 @@ BODY_TOP_X = 16.5
 # The lip: where the tiles end the shell is cut along their edge (its grid refined there to LIP_STEP, the cut
 # found to ~1 mm along each crossing edge) and steps down in a vertical wall, the tiles' own thickness,
 # instead of sloping across a grid cell
-LIP_STEP = 0.015                  # m: the grid near the tiles' edge is refined to about this
+LIP_STEP = 0.04                   # m: the grid near the tiles' edge is refined to about this (was 0.015: the
+                                  # cut is found to ~1 mm on every crossing edge whatever the step, and the
+                                  # shield's edges are straight in the hull map, so the finer grid only added
+                                  # triangles)
+# A cut that lands within LIP_SNAP of a grid vertex (fraction of the crossing edge) moves that vertex onto the
+# lip instead of splitting the edge beside it, which left a strip of sliver faces along the lip
+LIP_SNAP = 0.25
+# The flap coatings are a uniform 20 mm grid (heat_shield.py "Grid Step", fine enough for the edge's curve).
+# On the flat underside the shell needs none of that: there its cells are merged 2^FLAP_FLAT_ITER a side
+# (20 mm -> 80 mm), from FLAP_FLAT_MARGIN inside where the edge starts curving (the coating's "d_out" <
+# -(bevel radius + margin)); the edge band keeps the 20 mm grid, and the coarse cells meet it without T-joints
+FLAP_FLAT_ITER = 2
+FLAP_FLAT_MARGIN = 0.05
 # The texture keeps a strip free for the shrouds' dark swatch: every unwrap is squeezed into U < UV_U_MAX
 UV_U_MAX = 0.955
 # The solid flap shrouds' cut faces and inside (loft.py DARK_SWATCH, the same squares): a matte dark square
@@ -143,7 +155,8 @@ def _shell(part):
     base = co - nrm * lifted[:, None]                                    # the hull surface under this point
     # (or, under one of the 2 mm gaps between tiles, a tile wall within 3 mm at mid-tile height)
     mid = 0.004 + 0.0175
-    lip_edges = _lip(me, lifted, bvh, mid, skip_x=BODY_TOP_X if flap is None else None)
+    lip_edges = _lip(me, lifted, bvh, mid, skip_x=BODY_TOP_X if flap is None else None,
+                     coarsen=_bevel_radius(coat) if flap is not None else None)
     # one material, smooth, no stale attributes
     for nm in [a.name for a in me.attributes if not a.name.startswith(".") and a.name not in ("position",)
                and a.domain != 'CORNER']:
@@ -180,11 +193,54 @@ def _shell(part):
     return o
 
 
-def _lip(me, lifted, bvh, mid, skip_x=None):
+def _bevel_radius(coat):
+    """A flap coating's "Bevel Radius" input (where its edge starts curving, inside the outline)."""
+    mod = next((m for m in coat.modifiers if m.type == 'NODES'), None)
+    if mod is None:
+        return None
+    return next((getattr(mod.properties.inputs, it.identifier).value for it in mod.node_group.interface.items_tree
+                 if it.item_type == 'SOCKET' and it.in_out == 'INPUT' and it.name == "Bevel Radius"), None)
+
+
+def _coarsen_flat(bm, rb, cls):
+    """A flap coating's grid (bmesh, with its "d_out" layer; cls: each vertex tiled or not) -> coarser on the
+    flat underside, in place: well inside where the edge starts curving (d_out < -(rb + FLAP_FLAT_MARGIN)), and
+    clear of any untiled spot or fill, every 2^FLAP_FLAT_ITER x 2^FLAP_FLAT_ITER block of cells becomes one (the vertices
+    inside it dissolved, then those left mid-side with both neighbours gone); the edge band is left as it is."""
+    import bmesh
+    lay = bm.verts.layers.float.get("d_out")
+    if lay is None or rb is None or FLAP_FLAT_ITER <= 0:
+        return 0
+    k = 2 ** FLAP_FLAT_ITER
+    # untiled spots and the coating's fill (lifted flush with the tile tops: its steep sides tilt the normals the
+    # shell is lifted along) keep the fine grid, with two coarse cells round them, so the shell there is as it was
+    lift = bm.verts.layers.float.get("_lift")
+    near = {v for v in bm.verts if not cls[v] or v[lift] > 0.0045}
+    ring = set(near)
+    for _ in range(2 * k):
+        ring = {o for v in ring for e in v.link_edges for o in (e.other_vert(v),) if o not in near}
+        near |= ring
+    flat = [v for v in bm.verts if v[lay] < -(rb + FLAP_FLAT_MARGIN) and not v.is_boundary and v not in near]
+    if not flat:
+        return 0
+    # on the underside the grid is still the flap-plane lattice (local x, y as laid out): its indices
+    xy = np.array([(v.co.x, v.co.y) for v in flat])
+    step = np.array([np.median([abs(e.verts[0].co[a] - e.verts[1].co[a]) for v in flat[:2000] for e in v.link_edges
+                                if abs(e.verts[0].co[a] - e.verts[1].co[a]) > 1e-5]) for a in (0, 1)])
+    ij = np.rint((xy - xy.min(axis=0)) / step).astype(np.int64)
+    inner = [v for v, (i, j) in zip(flat, ij) if i % k and j % k]
+    bmesh.ops.dissolve_verts(bm, verts=inner)
+    side = [v for v, (i, j) in zip(flat, ij) if bool(i % k) != bool(j % k) and v.is_valid and len(v.link_edges) == 2]
+    bmesh.ops.dissolve_verts(bm, verts=side)
+    return len(inner) + len(side)
+
+
+def _lip(me, lifted, bvh, mid, skip_x=None, coarsen=None):
     """me (the under-seal surface, normals out; lifted: each vertex's height off the hull) -> the shell, in
     place: lifted to the tile tops where tiles lie under it, cut along the tiles' edge with a vertical wall
     there, and a wall down to the steel from its open edges where they're raised (skip_x: not at that X, where
-    the body's and nose's shells meet). Returns the indices of the walls' top and bottom edges."""
+    the body's and nose's shells meet). coarsen: a flap's bevel radius, to coarsen its flat underside first
+    (_coarsen_flat). Returns the indices of the walls' top and bottom edges."""
     import bmesh
     from mathutils import Vector
     bm = bmesh.new(); bm.from_mesh(me)
@@ -206,6 +262,9 @@ def _lip(me, lifted, bvh, mid, skip_x=None):
             cls[v] = tiled_at(v.co, v.normal, v[lay])
 
     classify(bm.verts)
+    if coarsen is not None:
+        _coarsen_flat(bm, coarsen, cls)
+        bm.normal_update()
     # refine the grid where it crosses the tiles' edge, down to LIP_STEP
     for _ in range(6):
         mixed = [e for e in bm.edges if cls[e.verts[0]] != cls[e.verts[1]] and e.calc_length() > LIP_STEP]
@@ -218,6 +277,7 @@ def _lip(me, lifted, bvh, mid, skip_x=None):
 
     # cut every crossing edge where the tiles end (bisection), and split the faces along the cuts
     cut = set()
+    crossings = []
     for e in [e for e in bm.edges if cls[e.verts[0]] != cls[e.verts[1]]]:
         a, b = e.verts if cls[e.verts[0]] else (e.verts[1], e.verts[0])          # a tiled, b not
         pa, pb, na, nb, ha, hb = a.co.copy(), b.co.copy(), a.normal.copy(), b.normal.copy(), a[lay], b[lay]
@@ -229,7 +289,23 @@ def _lip(me, lifted, bvh, mid, skip_x=None):
                 lo = t
             else:
                 hi = t
-        t = (lo + hi) / 2
+        crossings.append((e, a, b, (lo + hi) / 2))
+    # a grid vertex whose every crossing lies within LIP_SNAP of it moves onto the nearest of them (its own
+    # crossing edges then need no split): no sliver strip beside the lip. Never both ends of one edge (the
+    # other end is then >= 1 - LIP_SNAP from that crossing), never an open edge's vertex (the outline stays)
+    near = {}                                     # vertex -> [(fraction from it, point, lift)]
+    for e, a, b, t in crossings:
+        p, h = a.co.lerp(b.co, t), a[lay] + (b[lay] - a[lay]) * t
+        near.setdefault(a, []).append((t, p, h)); near.setdefault(b, []).append((1.0 - t, p, h))
+    snapped = {v: min(cs, key=lambda c: c[0]) for v, cs in near.items()
+               if not v.is_boundary and max(c[0] for c in cs) < min(LIP_SNAP, 0.5)}
+    for v, (_, p, h) in snapped.items():
+        v.co = p; v[lay] = h
+        cls[v] = None; cut.add(v)
+    for e, a, b, t in crossings:
+        if a in snapped or b in snapped:
+            continue
+        pa, pb, ha, hb = a.co.copy(), b.co.copy(), a[lay], b[lay]
         _, v = bmesh.utils.edge_split(e, a, t)
         v.co = pa.lerp(pb, t); v[lay] = ha + (hb - ha) * t
         cls[v] = None; cut.add(v)
