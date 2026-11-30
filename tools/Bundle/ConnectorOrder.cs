@@ -29,7 +29,7 @@ static class ConnectorOrder
             "_connectorTop", "_connectorBottom",
             "_connectorGridFinA", "_connectorGridFinB", "_connectorGridFinC", "_connectorGridFinD",
         },
-        ["KSAStarship_Prefab_BoosterEnginesA"] = new[] { "_connectorTop" },
+        ["KSAStarship_Prefab_BoosterEnginesA"] = new[] { "_connectorTop", "_connectorBottom" },
         ["KSAStarship_Prefab_GridFinA"] = new[] { "_connectorRoot" },
         // The Starbase site vehicle (vehicles/starbase/vehicle.xml links the tower on the mount's index 1).
         ["KSAStarbase_Prefab_MountA"] = new[] { "_connectorBooster", "_connectorTower" },

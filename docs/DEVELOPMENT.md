@@ -21,8 +21,8 @@ For installing and playing, see the [README](../README.md).
 | Part | Size | What it is |
 |---|---|---|
 | Super Heavy Hot Stage Ring | 9 m × 1.8 m | vented ring, about 8 t; the decoupler the ship stands on (`_connectorTop`) |
-| Super Heavy Tank | 9 m × 64 m | 62 m methalox tank (true radius, about 3,100 t), 70 t of structure, a flight computer (control, battery, avionics) so it flies alone after staging; four grid fin hard points `_connectorGridFinA`-`D` (one symmetry group) |
-| Super Heavy Engines (33 Raptors) | 9 m × 4 m | aft skirt, 33 sea-level Raptors in one part: 3 centre + 10 inner gimbal (15° at 20°/s), 20 outer fixed; about 68 t |
+| Super Heavy Tank | 9 m × 70 m | 68 m methalox tank (true radius, about 3,400 t), 70 t of structure, a flight computer (control, battery, avionics) so it flies alone after staging; four grid fin hard points `_connectorGridFinA`-`D` (one symmetry group) |
+| Super Heavy Engines (33 Raptors) | 9 m × 4 m | aft skirt, 33 sea-level Raptors in one part: 3 centre + 10 inner gimbal (15° at 20°/s), 20 outer fixed; about 68 t; `_connectorBottom` at the skirt's foot is a decoupler, for the launch mount |
 | Super Heavy Grid Fin | 3.25 m span | KSAero all-moving fin, 3 t: flies as a 3 × 2 m flat plate collider (GameData), the lattice is only its look |
 
 Each cluster Raptor is its own engine controller (`RaptorCentre1`-`3`, `RaptorInner01`-`10`,

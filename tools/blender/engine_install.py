@@ -7,7 +7,10 @@ chosen station of the profile is the mount (the part's origin, where it meets th
         [--workbench <path>] [--joins-from <path> --joins-engine <name> --joins-mount-x <x>] \
         [--joins-max-depth <m>] [--joins-tol-mm <mm>] [--joins-max-steps <n>] [--quiet-depth 1.85]
 
-  * Reads model/<engine>_workbench.blend, or --workbench <path> (never writes it).
+  * Reads model/<engine>_workbench.blend, or --workbench <path> (never writes it). An engine with a
+    model/<engine>_bell.json (the Raptor Vac) has no workbench: it is assembled on every install from its head
+    engine's workbench (the SL's, as it is now: profile down to the last ridge, joins, revolve inputs) and the
+    bell in that file (tools/blender/engine_bell.py); the joins come from the head by default, mount at its top.
   * Carries the joined pieces (pipes, turbopumps: objects with ksa_join = "<engine> engine") along with
     tools/blender/engine_joins.py, placed as the profile is ((x - mount_x) * s ...). --joins-from takes them
     from another workbench (the Vac wears the SL's powerhead pieces: --joins-engine "Raptor SL engine",
@@ -64,10 +67,19 @@ FULL = "--full" in argv
 DRY = "--dry" in argv
 SAVE = not DRY and "--no-save" not in argv
 SLUG = ENGINE.lower().replace(" ", "_")
-WB = os.path.abspath(opt("--workbench", os.path.join(REPO, "model", f"{SLUG}_workbench.blend")))
 ENG, PROF = f"{ENGINE} engine", f"{ENGINE} profile"
+BELL_PATH = opt("--bell", os.path.join(REPO, "model", f"{SLUG}_bell.json"))
+BELL = None
+if os.path.isfile(BELL_PATH):
+    with open(BELL_PATH) as fh:
+        BELL = json.load(fh)
+    WB = os.path.abspath(opt("--workbench", os.path.join(REPO, BELL["head_workbench"])))
+    WB_ENG, WB_PROF = f"{BELL['head_engine']} engine", f"{BELL['head_engine']} profile"
+else:
+    WB = os.path.abspath(opt("--workbench", os.path.join(REPO, "model", f"{SLUG}_workbench.blend")))
+    WB_ENG, WB_PROF = ENG, PROF
 JOINS_WB = os.path.abspath(opt("--joins-from", WB))
-JOINS_ENG = opt("--joins-engine", ENG)
+JOINS_ENG = opt("--joins-engine", WB_ENG)
 JOINS_MAX_DEPTH = float(opt("--joins-max-depth")) if opt("--joins-max-depth") else None
 QUIET_DEPTH = float(opt("--quiet-depth", "1.85"))
 JOINS_TOL = float(opt("--joins-tol-mm")) / 1000.0 if opt("--joins-tol-mm") else TOL
@@ -112,10 +124,15 @@ _sm = next(m for m in ship_eng.modifiers if m.type == 'NODES')
 ship_steps = next((int(getattr(_sm.properties.inputs, it.identifier).value) for it in _sm.node_group.interface.items_tree
                    if getattr(it, 'in_out', '') == 'INPUT' and it.name == "Steps"), 0)
 with bpy.data.libraries.load(WB, link=False) as (src, dst):
-    dst.objects = [ENG, PROF]
+    dst.objects = [WB_ENG, WB_PROF]
 wb_eng, wb_prof = dst.objects
 
 cu = wb_prof.data.copy()
+bell_report = None
+if BELL is not None:
+    sys.path.insert(0, os.path.join(REPO, "tools", "blender"))
+    import engine_bell
+    bell_report = engine_bell.stitch(cu, BELL)
 for s in list(cu.splines):
     n = len(s.bezier_points) if s.type == 'BEZIER' else len(s.points)
     if n < 2:
@@ -154,6 +171,8 @@ for sp in cu.splines:
 length = (mount_x - x_low) * s
 report = {"engine": ENGINE, "workbench": WB, "mount_x_workbench": round(mount_x, 4), "scale": round(s, 6),
           "exit_d": EXIT_D, "length_below_mount": round(length, 4), "above_mount": round((x_top - mount_x) * s, 4)}
+if bell_report is not None:
+    report["bell"] = dict(bell_report, file=os.path.relpath(BELL_PATH, REPO))
 
 
 # ---- the cap: per-spline Bezier resolution from a chord tolerance ----

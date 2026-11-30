@@ -545,10 +545,10 @@
   </Part>
 
   <!-- ===== Super Heavy (placeholder, 2026-11-30) =====
-       A flyable stand-in for the booster under the ship, Block 2-like: 9 m across, about 71 m tall with
-       the ring (1.8 m hot stage ring, 64 m tank, 4 m aft skirt with the engines), about 3,100 t of
-       methalox at 3.6 (the real Block 2 carries ~3,400-3,650 t; this tank is a true-radius cylinder like
-       the ship's, so it holds less), about 210 t dry, 33 Raptors (about 80 MN at sea level, 2.43 MN each
+       A flyable stand-in for the booster under the ship, Block 2-like: 9 m across, about 76 m tall with
+       the ring (1.8 m hot stage ring, 70 m tank, 4 m aft skirt with the engines), about 3,400 t of
+       methalox at 3.6 (the real booster's load; this tank is a true-radius cylinder like the ship's, so
+       it is longer than the real 9 m booster's to hold it), about 210 t dry, 33 Raptors (about 80 MN at sea level, 2.43 MN each
        as the ship's Raptor). Lift-off thrust to weight with a full ship on top is about 1.6.
        Four parts: hot stage ring (the decoupler the ship stands on), tank (with a flight computer, so
        the booster flies on its own after staging, and four grid fin hard points), engine cluster (33
@@ -586,7 +586,7 @@
     </InertMasses>
   </Part>
 
-  <!-- Booster tank: 62 m of methalox in the 64 m barrel, the booster's flight computer, grid fin hard points. -->
+  <!-- Booster tank: 68 m of methalox (about 3,400 t) in the 70 m barrel, the booster's flight computer, grid fin hard points. -->
   <Part Id="KSAStarship_Prefab_BoosterTankA" Modify="Patch" DisplayName="Super Heavy Tank" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
       <EditorTag Ref="Fuel Tanks" />
@@ -608,7 +608,7 @@
         <CylindricalTank>
           <LocationAsmb X="0" />
           <Material Ref="Steel.304L" Phase="Solid" />
-          <Length M="62" />
+          <Length M="68" />
           <OuterRadius M="4.5" />
           <WallThickness Mm="4" />
           <RoleAffinity>Engine</RoleAffinity>
@@ -635,7 +635,7 @@
       <SolidCylinderMass>
         <Mass Kg="70000" />
         <LocationAsmb X="0" />
-        <Length M="64" />
+        <Length M="70" />
         <Radius M="4.5" />
       </SolidCylinderMass>
     </InertMasses>
@@ -696,7 +696,18 @@
       <Connector Key="_connectorTop" Modify="Patch">
         <Capabilities>BulkFluid</Capabilities>
       </Connector>
+      <!-- The skirt's foot, on the launch mount's _connectorBooster (KSAStarbaseGameData.xml): a decoupler
+           joint, as the hot stage ring's top, so the booster lets go of whatever holds it. The force only
+           cuts the joint (as the mount's own release, 100). -->
+      <Connector Key="_connectorBottom" Modify="Patch">
+        <Capabilities>DecouplerJoint</Capabilities>
+      </Connector>
     </Connectors>
+    <Components Modify="Extend">
+      <Decoupler Force="100">
+        <Connector KeyRef="_connectorBottom" />
+      </Decoupler>
+    </Components>
     <InertMasses Modify="Extend">
       <!-- 33 Raptors at 1.6 t, as the ship's -->
       <SolidCylinderMass>

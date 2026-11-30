@@ -4,8 +4,9 @@
 #
 # Four parts, each a collection under "Super Heavy" with a root empty (ksa_part), as the ship's parts are:
 #   * Hot stage ring (KSAStarship_Prefab_HotStageA): 1.8 m vented ring, the decoupler the ship sits on;
-#   * Booster tank (KSAStarship_Prefab_BoosterTankA): 64 m methalox barrel, four grid fin hard points;
-#   * Booster engines (KSAStarship_Prefab_BoosterEnginesA): 4 m aft skirt and 33 Raptors in one part
+#   * Booster tank (KSAStarship_Prefab_BoosterTankA): 70 m methalox barrel, four grid fin hard points;
+#   * Booster engines (KSAStarship_Prefab_BoosterEnginesA): 4 m aft skirt and 33 Raptors in one part, a
+#     bottom connector at the skirt's foot (a decoupler: the launch mount's clamps hold it there)
 #     (3 centre + 10 inner, which gimbal, and 20 outer, fixed); tools/Bundle (ClusterWiring.cs) gives each
 #     its own engine controller and the inner 13 their gimbals;
 #   * Grid fin (KSAStarship_Prefab_GridFinA): a very simple lattice look; it flies (KSAero) as a flat plate
@@ -29,7 +30,7 @@ TOP = "Super Heavy"
 
 # Ship X: the body's _connectorBottom (the ship's base) is at -16.5.
 SHIP_BASE = -16.5
-RING_H, TANK_L, SKIRT_L = 1.8, 64.0, 4.0
+RING_H, TANK_L, SKIRT_L = 1.8, 70.0, 4.0          # 70 m barrel: 68 m of methalox, about 3,400 t
 R = 4.5
 RING_X = SHIP_BASE - RING_H / 2                     # roots at each part's centre (the cluster's at its top)
 TANK_X = SHIP_BASE - RING_H - TANK_L / 2
@@ -302,6 +303,7 @@ b = Builder()
 b.lathe([(-0.3, 0.0), (-0.3, R - 0.07), (-0.6, R - 0.07), (-0.6, 0.0)], 48)   # dark bay ceiling (the thrust puck)
 obj("Booster engine bay", b.mesh(SUB + "BoosterBay", DARK), c, at(ENGINES_X), root)
 stack_connector("_connectorTop", c, ENGINES_X, root)
+stack_connector("_connectorBottom", c, ENGINES_X - SKIRT_L, root)   # the skirt's foot: on the launch mount
 cylinder_collider(c, ENGINES_X - SKIRT_L / 2, SKIRT_L, 2 * R, root)
 
 src_engine = bpy.data.objects["Raptor SL engine"]
