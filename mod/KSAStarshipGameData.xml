@@ -334,7 +334,7 @@
         <ExhaustDirection X="-1" Y="0" Z="0" />
         <ReactionPlumes>
           <ReactionPlume Default="true">
-            <VolumetricExhaust Ref="EngineAMed" />
+            <VolumetricExhaust Ref="KSAStarship_RaptorSL" />
           </ReactionPlume>
         </ReactionPlumes>
         <SoundEvent Ref="DefaultEngineSoundBehavior" Action="On" />
@@ -424,7 +424,7 @@
         <ExhaustDirection X="-1" Y="0" Z="0" />
         <ReactionPlumes>
           <ReactionPlume Default="true">
-            <VolumetricExhaust Ref="EngineALarge" />
+            <VolumetricExhaust Ref="KSAStarship_RaptorVac" />
           </ReactionPlume>
         </ReactionPlumes>
         <SoundEvent Ref="DefaultEngineSoundBehavior" Action="On" />

@@ -21,6 +21,8 @@ name = "KSAStarship"
 # listed here (commented-out ones too), without the game.
 assets = [
     "KSAStarshipAssets.xml",
+    # The Raptors' own exhaust plumes (hand-written), before the game data that references them.
+    "KSAStarshipExhaust.xml",
     "KSAStarshipGameData.xml",
     "KSAStarshipRcsWiring.xml",
     "KSAStarbaseAssets.xml",
