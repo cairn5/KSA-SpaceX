@@ -62,27 +62,27 @@ fov = 90
 width = 640
 height = 360
 
-# Fixed on the nose just aft of the port forward flap: it does not ride the flap. Nose frame (the nose's
-# base, on the body's top at body X 16.5, is X 0). The flap's hinge runs aft along the hull from X 13.5
-# to its root's aft end at X 7.8 (its fairing ends at X 7.52), about 88 deg round from the belly towards
-# port (Y -), and the blade stands out 30 deg lee of level; its outboard trailing corner is the flap's
-# aftmost point (X 7.15). The camera sits 1.2 m aft of the fairing at X 6.3, 15 deg belly-side of the
-# hinge line (73 deg round from the belly), 0.35 m off the hull (r 4.85): aft of every point of the flap
-# along its hinge, so the fold never comes within 1.6 m. It looks forward and out at the blade, two thirds
-# out along the span (9.88, -5.70, -0.77), so the flap's belly face (the heat shield) shows across its
-# whole 60 deg of travel: from out, to folded back along the lee hull. Hull down, out from the hull up.
+# Fixed on the nose just aft of the port forward flap (it does not ride the flap), looking aft down the body.
+# Nose frame (the nose's base, on the body's top at body X 16.5, is X 0). The flap's aftmost point is its
+# outboard trailing corner at X 7.15 (fairing ends X 7.52); the camera sits at X 6.6, 0.55 m aft of every point
+# of the flap through its whole travel, 97 deg round from the belly towards port (just lee of the flap's hinge
+# line at 88 deg), r 5.0: 0.53 m off the hull (r 4.47 here). In view: the port catch pin 3.5 m aft (X 3.09,
+# r 4.79, sphere 0.3; about 6 deg off centre, low and in), and the port aft flap 34 m aft (hinge body X -10.62
+# = nose X -27.12, r 4.5), about 1 deg off centre; the camera is 0.6 m lee of the pin so the sight line to the
+# aft flap clears it by 0.6 m. It looks aft and 2 deg in toward the centreline (1 deg belly-ward), so the hull
+# fills the picture's left. Lee side (-Z) up, belly (+Z) down.
 [[camera]]
 part = "KSAStarship_Prefab_NoseA"
-name = "Forward flap: from aft"
-posX = 6.3
-posY = -4.638      # r 4.85 at 73 deg from the belly: (-4.85 sin 73, 4.85 cos 73)
-posZ = 1.418
-fwdX = 3.579       # towards (9.879, -5.695, -0.773) on the blade at its built (fully out) pose
-fwdY = -1.057
-fwdZ = -2.191
-upX = 0.0          # out from the hull at the camera
-upY = -0.956
-upZ = 0.292
+name = "Behind forward flap: looking aft"
+posX = 6.6
+posY = -4.96       # r 5.0 at 97 deg from the belly: (-5.0 sin 97, 5.0 cos 97)
+posZ = -0.6
+fwdX = -0.9992     # aft, 2 deg in (+Y toward the axis on the port side), 1 deg belly-ward
+fwdY = 0.0349
+fwdZ = 0.0175
+upX = 0.0          # lee (-Z) up, belly down; 1 deg off square with the look, squared in code
+upY = 0.0
+upZ = -1.0
 fov = 75
 width = 640
 height = 360
