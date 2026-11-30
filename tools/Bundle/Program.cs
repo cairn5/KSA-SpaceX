@@ -63,12 +63,14 @@ if (args.Length > 0 && args[0] == "check")
     }
     Console.WriteLine(unknown == 0 ? "check: nothing dropped" : $"check: {unknown} dropped");
     int flapFailures = args.Length > 1 ? 0 : FlapCheck.Run(Path.Combine(mod, "KSAStarshipAssets.xml"), Path.Combine(mod, "KSAeroSurfaces.xml"));
+    if (args.Length == 1)
+        StarbaseActuators.NoteStaleCatchPoint(mod);   // the tower's catch files hold the ship's pins
     return unknown == 0 && flapFailures == 0 ? 0 : 1;
 }
 
 // The launch tower (model/KSAStarbase.blend) on its own: `-- starbase` (the ship is left as it is).
 if (args.Length > 0 && args[0] == "starbase")
-    return BundleStarbase(repo, source, mod, !args.Contains("--no-blend")) ? 0 : 1;
+    return BundleStarbase(repo, source, mod, ksaDir, !args.Contains("--no-blend")) ? 0 : 1;
 
 // model/KSAStarship.blend is the source: write model/source/*.glb from it first (--no-blend to skip).
 string blend = Path.Combine(repo, "model", "KSAStarship.blend");
@@ -93,6 +95,7 @@ File.Copy(set.MeshAtlasGlb!.FullName, Path.Combine(mod, "Meshes", set.MeshAtlasG
 if (!TextureSets.Apply(repo, mod, xml))
     return 1;
 Console.WriteLine($"  {bundle.Assets.Count(a => a.GetType() == typeof(PartTemplate))} parts, {bundle.Assets.OfType<SubPartTemplate>().Count()} subparts");
+StarbaseActuators.NoteStaleCatchPoint(mod);   // the catch reads the pins from the tower's files (`-- starbase`)
 // The launch tower builds only on its own (`-- starbase`), so a ship build never rewrites or depends on it.
 return 0;
 
@@ -138,7 +141,7 @@ static int ExportBlend(string repo, string blend, string source, string script)
 // mount, vehicle parts) and KSAStarbasePad (the concrete base, a static object: the launch pad prefab). Each becomes
 // mod/<stem>Assets.xml with its meshes and palette texture set; the tower's actuators become
 // mod/KSAStarbaseTowers.toml, which the mod's own KSAStarbase.dll reads (StarbaseActuators.cs).
-static bool BundleStarbase(string repo, string source, string mod, bool export)
+static bool BundleStarbase(string repo, string source, string mod, string ksaDir, bool export)
 {
     const string stem = "KSAStarbase";
     string blend = Path.Combine(repo, "model", stem + ".blend");
@@ -181,7 +184,7 @@ static bool BundleStarbase(string repo, string source, string mod, bool export)
             ? $"  {bundle.Assets.OfType<StaticObjectTemplate>().Count()} static objects, {bundle.Assets.OfType<StaticSubObjectTemplate>().Count()} sub-objects"
             : $"  {bundle.Assets.Count(a => a.GetType() == typeof(PartTemplate))} parts, {bundle.Assets.OfType<SubPartTemplate>().Count()} subparts");
     }
-    return StarbaseActuators.Write(Path.Combine(source, stem + "_Actuators.json"), Path.Combine(mod, stem + "Assets.xml"), mod);
+    return StarbaseActuators.Write(Path.Combine(source, stem + "_Actuators.json"), Path.Combine(mod, stem + "Assets.xml"), mod, ksaDir);
 }
 
 static string FindRepo()

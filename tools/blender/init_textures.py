@@ -3,6 +3,8 @@
 # map. It bakes in Cycles from each subpart's region (steel, tile, engine, set by KSA Part UV) onto
 # its own UV layout. A set whose three images are all there is left alone, since it may be painted;
 # --force redoes them, --only <set> [<set>...] just those. It doesn't save the .blend.
+# A material with ksa_flat_diffuse (8-bit sRGB) and ksa_flat_pbr (AO, roughness, metal) is a flat set
+# (the skirt liner, skirt_liner.py): filled with that colour and value and a flat normal map, not baked.
 #
 #   blender -b model/KSAStarship.blend --python tools/blender/init_textures.py -- [--force] [--only Body Nose]
 import math
@@ -200,6 +202,17 @@ for mat in bpy.data.materials:
     paths = {k: os.path.join(textures_dir, f"{STEM}_{set_name}_{k}.png") for k in ("Diffuse", "Normal", "PBR")}
     if not force and all(os.path.exists(p) for p in paths.values()):
         print(f"[textures] {set_name}: already there, left alone")
+        continue
+    if mat.get("ksa_flat_diffuse") is not None:
+        flat = (("Diffuse", [c / 255 for c in mat["ksa_flat_diffuse"]], 'sRGB'),
+                ("PBR", list(mat.get("ksa_flat_pbr", PBR[1])), 'Non-Color'),
+                ("Normal", [0.5, 0.5, 1.0], 'Non-Color'))
+        for kind, value, colourspace in flat:          # a byte image's pixels are its stored values
+            img = new_image(f"{set_name}_{kind}", size, colourspace)
+            px = np.empty((size * size, 4), dtype=np.float32)
+            px[:] = (*value, 1.0)
+            img.pixels.foreach_set(px.ravel())
+            save(img, paths[kind])
         continue
     objs = members(mat)
     if not objs:

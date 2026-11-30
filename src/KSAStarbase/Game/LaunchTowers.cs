@@ -132,6 +132,59 @@ internal static class LaunchTowers
             TakeOver(t.State, TowerOwner.Manual);
     }
 
+    /// <summary>
+    /// A tracker poses one actuator this tick at <paramref name="value"/>, moving at <paramref name="velocity"/>
+    /// (declaration units): Command = Current = value, so any takeover holds it where it is. The limiter then only
+    /// keeps it inside its range and its interlock band, and it is posed at the fine quantum. While the tower holds a
+    /// caught ship, the hold follows the driven arm (it may not open past where it was last driven). Needs the token
+    /// the tracker claimed the tower with.
+    /// </summary>
+    internal static bool Drive(TowerHandle t, int actuator, object token, double value, double velocity)
+    {
+        if (!t.Usable || !MayCommand(t.State, TowerOwner.Tracker, token))
+            return false;
+        if (!TowerLimiter.Drive(t.Spec, t.State.Motion, actuator, value, velocity))
+            return false;
+        if (t.State.Caught)
+            HoldCaught(t.State);
+        return true;
+    }
+
+    /// <summary>
+    /// The CAUGHT interlock, in the tower's state so that it outlives any takeover: while set, no command, preset,
+    /// STOP or tracker fault opens a catch arm (each may not rise above its value when it was last driven) or moves
+    /// what they ride on. Set by a catch at CONTACT, cleared only by its RELEASE (or FORCE RELEASE), or when the
+    /// caught ship is gone. <paramref name="arms"/> are the actuators that may not open; <paramref name="frozen"/> may
+    /// not move at all.
+    /// </summary>
+    internal static void SetCaught(TowerHandle t, bool caught, int[] arms, int[] frozen)
+    {
+        TowerState s = t.State;
+        if (!caught)
+        {
+            s.Caught = false;
+            s.CaughtArms = [];
+            s.CaughtFrozen = [];
+            TowerLimiter.Unlock(s.Motion);
+            return;
+        }
+        s.Caught = true;
+        s.CaughtArms = arms;
+        s.CaughtFrozen = frozen;
+        HoldCaught(s);
+    }
+
+    private static void HoldCaught(TowerState s)
+    {
+        TowerMotion m = s.Motion;
+        foreach (int i in s.CaughtArms)
+            if ((uint)i < (uint)m.Count)
+                TowerLimiter.Lock(m, i, double.NaN, m.Current[i]);
+        foreach (int i in s.CaughtFrozen)
+            if ((uint)i < (uint)m.Count)
+                TowerLimiter.Lock(m, i, m.Current[i], m.Current[i]);
+    }
+
     /// <summary>The preset whose every command is the tower's command now, or null.</summary>
     internal static PresetSpec? CommandedPreset(TowerHandle t)
     {

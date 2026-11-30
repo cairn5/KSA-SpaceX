@@ -41,8 +41,11 @@ internal static class VentFeature
     /// <summary>Whether the patches are on: the vent can run.</summary>
     internal static bool Loaded => _harmony != null;
 
-    /// <summary>Whether KSAStarship_VentPlume was found in the mod library at load.</summary>
+    /// <summary>Whether KSAStarship_VentPlume (the strands) was found in the mod library at load: without it nothing spawns.</summary>
     internal static bool TemplateLoaded { get; private set; }
+
+    /// <summary>Whether KSAStarship_VentCore was found at load: without it the core spawns from the strands' template.</summary>
+    internal static bool CoreTemplateLoaded { get; private set; }
 
     /// <summary>The watchdog runs the tick from the GUI callback because the per-frame hook has stopped firing.</summary>
     internal static bool HookFallback { get; private set; }
@@ -60,10 +63,13 @@ internal static class VentFeature
             _settingsPath = ResolveSettingsPath();
             Shipped.CopyFrom(new VentSettings());
             TemplateLoaded = ModLibrary.TryGet<ParticleEmitterReference>(VentSettings.TemplateId, out ParticleEmitterReference? template) && template != null;
+            CoreTemplateLoaded = ModLibrary.TryGet<ParticleEmitterReference>(VentSettings.CoreTemplateId, out ParticleEmitterReference? coreTemplate) && coreTemplate != null;
             if (TemplateLoaded)
-                SeedFromTemplate(template!);
+                SeedFromTemplates(template!, CoreTemplateLoaded ? coreTemplate : null);
             else
                 Log.Warning($"Vent: no {VentSettings.TemplateId} template (is KSAStarshipVents.xml in mod.toml's assets?). The vent window says so and spawns nothing.");
+            if (TemplateLoaded && !CoreTemplateLoaded)
+                Log.Warning($"Vent: no {VentSettings.CoreTemplateId} template (an old KSAStarshipVents.xml?), so the core jet spawns from {VentSettings.TemplateId} with the built-in core look.");
             ReadSettings();
 
             var harmony = new Harmony(HarmonyId);
@@ -179,60 +185,69 @@ internal static class VentFeature
         _guiFailed = false;
         HookFallback = false;
         TemplateLoaded = false;
+        CoreTemplateLoaded = false;
         Shipped.CopyFrom(new VentSettings());
     }
 
     #region Settings file
 
-    // The template's live values become the shipped look, so a "Copy XML" block pasted into KSAStarshipVents.xml
-    // is what the window starts from when there is no settings file. The reverse of VentSettingsText.CopyXml. Paste a
-    // WHOLE Copy XML block: a value the template lacks does not keep the field default (Drag and Density read as 0,
-    // so Density clamps to its minimum; SpawnRate, sizes and lifespans come back as KSA's own defaults). A failure
-    // keeps them all.
-    private static void SeedFromTemplate(ParticleEmitterReference t)
+    // The templates' live values become the shipped look, so a "Copy XML" pair of blocks pasted into
+    // KSAStarshipVents.xml is what the window starts from when there is no settings file. The reverse of
+    // VentSettingsText.CopyXml: the strands' template gives the bare keys and the shared air and brightness, the core's
+    // the core_ keys. Paste the WHOLE Copy XML: a value a template lacks does not keep the field default (Drag and
+    // Density read as 0, so Density clamps to its minimum; SpawnRate, sizes and lifespans come back as KSA's own
+    // defaults). The motion (strands, turbulence) is in no template and keeps the field defaults. A failure keeps them all.
+    private static void SeedFromTemplates(ParticleEmitterReference strands, ParticleEmitterReference? core)
     {
         try
         {
             var look = new List<KeyValuePair<string, float>>();
-            void Add(string key, double? value)
-            {
-                if (value is { } v)
-                    look.Add(new KeyValuePair<string, float>(key, (float)v));
-            }
-            Add("flow", t.SpawnRate?.Value);
-            Add("exit_speed", t.ParticleVelocity?.X);
-            Add("speed_jitter", t.ParticleVelocityShift?.Value);
-            Add("spread_deg", t.EmitterExtents is { } ext ? VentSettings.SpreadDegFromRadians(ext.X) : null);
-            Add("vent_radius", t.EmitterSize?.Value);
-            Add("gas_density", t.Density);
-            Add("drag", t.Drag);
-            Add("life_min", t.ParticleLifespan?.X);
-            Add("life_max", t.ParticleLifespan?.Y);
-            Add("size_min", t.ParticleSize?.X);
-            Add("size_max", t.ParticleSize?.Y);
-            if (t.ScaleEnvelope is { } grow)
-            {
-                Add("grow_start", grow.Start);
-                Add("grow_peak", grow.Peak);
-                Add("grow_peak_at", grow.PeakAt);
-                Add("grow_end", grow.End);
-            }
-            if (t.AlphaEnvelope is { } alpha)
-            {
-                Add("alpha_start", alpha.Start);
-                Add("alpha_peak", alpha.Peak);
-                Add("alpha_peak_at", alpha.PeakAt);
-                Add("alpha_end", alpha.End);
-            }
-            Add("opacity", t.Opacity?.Value);
-            Add("brightness", t.ColorStops?.Start is { } start ? VentSettings.BrightnessFromStartRed(start.R) : null);
+            AddLook(look, strands, VentSettings.TemplateId);
+            if (core != null)
+                AddLook(look, core, VentSettings.CoreTemplateId);
             Shipped.SetLook(look);
         }
         catch (Exception ex)
         {
             Shipped.CopyFrom(new VentSettings());
-            Log.Warning($"Vent: could not read the look from {VentSettings.TemplateId}, so the built-in defaults are used: {ex.Message}");
+            Log.Warning($"Vent: could not read the look from {VentSettings.TemplateId} and {VentSettings.CoreTemplateId}, so the built-in defaults are used: {ex.Message}");
         }
+    }
+
+    private static void AddLook(List<KeyValuePair<string, float>> look, ParticleEmitterReference t, string templateId)
+    {
+        void Add(string baseKey, double? value)
+        {
+            if (value is { } v && VentSettingsText.TemplateKey(templateId, baseKey) is { } key)
+                look.Add(new KeyValuePair<string, float>(key, (float)v));
+        }
+        Add("flow", t.SpawnRate?.Value);
+        Add("exit_speed", t.ParticleVelocity?.X);
+        Add("speed_jitter", t.ParticleVelocityShift?.Value);
+        Add("spread_deg", t.EmitterExtents is { } ext ? VentSettings.SpreadDegFromRadians(ext.X) : null);
+        Add("vent_radius", t.EmitterSize?.Value);
+        Add("gas_density", t.Density);
+        Add("drag", t.Drag);
+        Add("life_min", t.ParticleLifespan?.X);
+        Add("life_max", t.ParticleLifespan?.Y);
+        Add("size_min", t.ParticleSize?.X);
+        Add("size_max", t.ParticleSize?.Y);
+        if (t.ScaleEnvelope is { } grow)
+        {
+            Add("grow_start", grow.Start);
+            Add("grow_peak", grow.Peak);
+            Add("grow_peak_at", grow.PeakAt);
+            Add("grow_end", grow.End);
+        }
+        if (t.AlphaEnvelope is { } alpha)
+        {
+            Add("alpha_start", alpha.Start);
+            Add("alpha_peak", alpha.Peak);
+            Add("alpha_peak_at", alpha.PeakAt);
+            Add("alpha_end", alpha.End);
+        }
+        Add("opacity", t.Opacity?.Value);
+        Add("brightness", t.ColorStops?.Start is { } start ? VentSettings.BrightnessFromStartRed(start.R) : null);
     }
 
     // The loaded KSAStarship mod folder, which is the profile's copy, so each profile keeps its own tuning and

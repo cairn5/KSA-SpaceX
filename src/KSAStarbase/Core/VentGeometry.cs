@@ -153,7 +153,276 @@ internal static class VentGeometry
     /// <summary>The exit speed's jitter as the emitter gets it: never more than 0.9 of the speed, so no puff starts backwards.</summary>
     public static double ClampJitter(double jitter, double speed)
         => Math.Clamp(double.IsFinite(jitter) ? jitter : 0.0, 0.0, Math.Max(0.0, VentSettings.MaxJitterShare * speed));
+
+    #region Layers, LOD and turbulence
+
+    /// <summary>
+    /// The strands' distance LOD starts at this multiple of the core's. They start together: the strands are most of
+    /// the particles and the renderer's per-tile cap counts them all (<see cref="VentScreen"/>).
+    /// </summary>
+    public const double StrandLodFactor = 1.0;
+
+    /// <summary>The distance LOD never cuts a layer's rate below this share.</summary>
+    public const double MinLodRate = 0.1;
+
+    /// <summary>The distance LOD never grows a layer's particles past this factor.</summary>
+    public const double MaxLodSize = 6.0;
+
+    /// <summary>
+    /// The distance LOD keeps a layer's typical radius at least this many low-resolution pixels: a smaller sphere
+    /// falls between the raymarch's rays and sparkles.
+    /// </summary>
+    public const double ReadablePixels = 1.0;
+
+    /// <summary>The second harmonic of the meander, as a multiple of its first: the research's 0.23/0.71 Hz pair.</summary>
+    public const double MeanderHarmonic = 3.1;
+
+    /// <summary>The meander's second axis runs at this multiple of the first, so the path never closes into a loop.</summary>
+    public const double MeanderCrossRatio = 0.87;
+
+    /// <summary>The speed wobble runs at this multiple of the meander frequency.</summary>
+    public const double WobbleRatio = 1.6;
+
+    /// <summary>Each strand's share of the meander frequency, so that no two strands sway in step.</summary>
+    public static readonly double[] StrandHz = { 0.85, 1.15, 1.0, 0.7 };
+
+    /// <summary>The core's meander against the strands': a quarter of the amplitude, twice the frequency, a third of the wobble.</summary>
+    public const double CoreMeanderShare = 0.25, CoreHzFactor = 2.0, CoreWobbleShare = 1.0 / 3.0;
+
+    /// <summary>
+    /// The Particle Quality divisor (1, 2 or 4) from the cap the emitter reports: its getter is the template's 512
+    /// divided by the setting.
+    /// </summary>
+    public static int QualityDivisor(double cap)
+        => !(cap > 0.0) ? 1 : Math.Clamp((int)Math.Round(VentSettings.TemplateMaxParticles / cap), 1, 4);
+
+    /// <summary>
+    /// The distance LOD at camera distance <paramref name="distanceM"/> for a layer whose LOD starts at
+    /// <paramref name="refM"/> (0: off). Past it the size grows as the square root of d/ref. It grows further where
+    /// that would leave the layer's typical radius <paramref name="typicalRadiusM"/> under <see cref="ReadablePixels"/>
+    /// of the low-resolution pixel <paramref name="pixelM"/> (0: no floor), which grows in step with the distance, so
+    /// far spheres do not fall between the raymarch's rays; at most <see cref="MaxLodSize"/> times. The rate falls as
+    /// 1/size^2, never under <see cref="MinLodRate"/>, which keeps the coverage (rate x R^2) even and, once the plume
+    /// is a few screen tiles, cuts the particles per tile with the distance. Without the floor it is the rate ref/d
+    /// and the size sqrt(d/ref).
+    /// </summary>
+    public static (double Rate, double Size) DistanceLod(double distanceM, double refM, double typicalRadiusM = 0.0, double pixelM = 0.0)
+    {
+        if (!(refM > 0.0) || !double.IsFinite(distanceM) || !(distanceM > 0.0))
+            return (1.0, 1.0);
+        double size = distanceM > refM ? Math.Sqrt(distanceM / refM) : 1.0;
+        if (typicalRadiusM > 0.0 && pixelM > 0.0 && double.IsFinite(pixelM))
+            size = Math.Max(size, ReadablePixels * pixelM / typicalRadiusM);
+        size = Math.Clamp(size, 1.0, MaxLodSize);
+        if (size <= 1.0)
+            return (1.0, 1.0);
+        return (Math.Max(MinLodRate, 1.0 / (size * size)), size);
+    }
+
+    /// <summary>A layer's mean starting radius with its sizes skewed by <paramref name="skew"/>: min + (max - min) / (1 + skew).</summary>
+    public static double TypicalRadius(VentLayerLook look, double skew)
+    {
+        double e = double.IsFinite(skew) && skew > 0.0 ? skew : 1.0;
+        return look.SizeMax > look.SizeMin ? look.SizeMin + (look.SizeMax - look.SizeMin) / (1.0 + e) : Math.Max(0.0, look.SizeMin);
+    }
+
+    /// <summary>
+    /// How many particles' visible discs of radius <paramref name="visibleRadiusM"/> cover a point on the jet's axis
+    /// seen side-on, per particle per metre of jet, with the particles spread evenly through a spawn ball of radius
+    /// <paramref name="ballRadiusM"/>: the projected ball's density across the axis, 3/(4 Rb) (1 - y^2/Rb^2), times the
+    /// disc's chord 2 sqrt(r^2 - y^2), integrated. A point ball is the line's 2r; a ball much wider than the discs is
+    /// 3 pi r^2 / (4 Rb).
+    /// </summary>
+    public static double AxisCover(double visibleRadiusM, double ballRadiusM)
+    {
+        double r = Math.Max(0.0, visibleRadiusM), rb = Math.Max(0.0, ballRadiusM);
+        if (!(r > 0.0) || !double.IsFinite(r))
+            return 0.0;
+        if (!(rb > 1e-6 * r) || !double.IsFinite(rb))
+            return 2.0 * r;
+        double a = Math.Min(r, rb), root = Math.Sqrt(Math.Max(0.0, r * r - a * a)), asin = Math.Asin(Math.Clamp(a / r, 0.0, 1.0));
+        double f1 = 0.5 * (a * root + r * r * asin);
+        double f2 = r * r * r * r / 8.0 * asin - a * root * (r * r - 2.0 * a * a) / 8.0;
+        return 3.0 / rb * (f1 - f2 / (rb * rb));
+    }
+
+    /// <summary>
+    /// One emitter's spawn rate: its share of the layer's flow (the strands split theirs), divided by the Particle
+    /// Quality divisor, scaled by the distance LOD, then held to what its cap can keep up (<see cref="Budget"/>).
+    /// </summary>
+    public static double EmitterRate(double flow, int shares, int quality, double lodRate, double lifeMax, double cap)
+    {
+        if (!(flow > 0.0))
+            return 0.0;
+        double r = flow / Math.Max(1, shares) / Math.Max(1, quality) * (double.IsFinite(lodRate) ? Math.Clamp(lodRate, 0.0, 1.0) : 1.0);
+        return Budget(r, lifeMax, cap);
+    }
+
+    /// <summary>The size factor for Particle Quality divisor <paramref name="quality"/>: a lower rate with bigger particles keeps the overlap.</summary>
+    public static double QualitySize(int quality) => Math.Sqrt(Math.Max(1, quality));
+
+    /// <summary>
+    /// What one emitter of <paramref name="layer"/> (0 the core, 1 on a strand) spawns: its rate, its share of
+    /// <paramref name="shares"/> of the layer's flow at Particle Quality divisor <paramref name="quality"/> under
+    /// <paramref name="cap"/>, and its size factor, both with the distance LOD at <paramref name="distanceM"/> for a
+    /// low-resolution pixel of <paramref name="pixelM"/>.
+    /// </summary>
+    public static (double Rate, double Size) LayerSpawn(VentSettings s, int layer, int shares, int quality, double cap, double distanceM, double pixelM)
+    {
+        bool core = layer == VentRules.CoreLayer;
+        VentLayerLook look = core ? s.CoreLook : s.StrandLook;
+        double refM = core ? s.LodDistanceM : s.LodDistanceM * StrandLodFactor;
+        double q = QualitySize(quality);
+        (double lodRate, double lodSize) = DistanceLod(distanceM, refM, TypicalRadius(look, s.SizeSkew) * q, pixelM);
+        return (EmitterRate(look.Flow, shares, quality, lodRate, look.LifeMax, cap), q * lodSize);
+    }
+
+    /// <summary>
+    /// A layer's meander: amplitude, frequency and speed wobble. Layer 0 is the core (a gentler, faster sway of the
+    /// strands' turbulence); layer 1 and on are the strands, each at its own share of the frequency.
+    /// </summary>
+    public static (double AmpDeg, double Hz, double Wobble) LayerMotion(VentSettings s, int layer)
+    {
+        if (layer <= 0)
+            return (s.TurbulenceDeg * CoreMeanderShare, s.TurbulenceHz * CoreHzFactor, s.SpeedWobble * CoreWobbleShare);
+        return (s.TurbulenceDeg, s.TurbulenceHz * StrandHz[(layer - 1) % StrandHz.Length], s.SpeedWobble);
+    }
+
+    /// <summary>
+    /// The meander at time <paramref name="t"/>: two swing angles about the vent axis's two cross axes, deg, and a speed
+    /// factor. Each angle is amp (sin(2 pi f t + p) + 0.5 sin(2 pi 3.1 f t + q)), the second axis at 0.87 f, so it peaks
+    /// at 1.5 amp; the speed factor is 1 + wobble sin(2 pi 1.6 f t + r), never under 0.1.
+    /// </summary>
+    public static (double ADeg, double BDeg, double Speed) Meander(double t, double ampDeg, double hz, double wobble, VentPhases p)
+    {
+        if (!double.IsFinite(t) || !double.IsFinite(hz))
+            return (0.0, 0.0, 1.0);
+        double w = 2.0 * Math.PI * hz * t, wb = w * MeanderCrossRatio;
+        double a = ampDeg * (Math.Sin(w + p.A1) + 0.5 * Math.Sin(MeanderHarmonic * w + p.A2));
+        double b = ampDeg * (Math.Sin(wb + p.B1) + 0.5 * Math.Sin(MeanderHarmonic * wb + p.B2));
+        double speed = Math.Max(0.1, 1.0 + wobble * Math.Sin(WobbleRatio * w + p.S));
+        return (double.IsFinite(a) ? a : 0.0, double.IsFinite(b) ? b : 0.0, double.IsFinite(speed) ? speed : 1.0);
+    }
+
+    /// <summary>
+    /// The vent axis <paramref name="n"/> swung by <paramref name="aDeg"/> towards <paramref name="b1"/> and
+    /// <paramref name="bDeg"/> towards <paramref name="b2"/> (both unit and square to it), as a unit vector.
+    /// </summary>
+    public static VentVec3 SwingAxis(VentVec3 n, VentVec3 b1, VentVec3 b2, double aDeg, double bDeg)
+    {
+        double ta = Math.Tan(Math.Clamp(aDeg, -80.0, 80.0) * Deg), tb = Math.Tan(Math.Clamp(bDeg, -80.0, 80.0) * Deg);
+        VentVec3 d = n + ta * b1 + tb * b2;
+        double l = d.Length();
+        return l > 1e-9 && double.IsFinite(l) ? d * (1.0 / l) : n;
+    }
+
+    /// <summary>
+    /// Where strand <paramref name="index"/> (from 0) of <paramref name="count"/> spawns about the vent centre, in the
+    /// two cross axes: evenly round a circle of <paramref name="offsetM"/>, so the strands leave side by side. One
+    /// strand sits on the centre.
+    /// </summary>
+    public static (double U, double V) StrandOffset(int index, int count, double offsetM)
+    {
+        if (count <= 1 || !(offsetM > 0.0))
+            return (0.0, 0.0);
+        double phi = 2.0 * Math.PI * index / count + 0.5;
+        return (offsetM * Math.Cos(phi), offsetM * Math.Sin(phi));
+    }
+
+    /// <summary>A particle's starting radius for a uniform draw <paramref name="u"/>: min + (max - min) u^skew, so a skew over 1 makes most of them small.</summary>
+    public static double SkewedSize(double min, double max, double u, double skew)
+    {
+        if (!(max > min))
+            return min;
+        double e = double.IsFinite(skew) && skew > 0.0 ? skew : 1.0;
+        return min + (max - min) * Math.Pow(Math.Clamp(u, 0.0, 1.0), e);
+    }
+
+    /// <summary>
+    /// The stagger: a particle born <paramref name="u"/> of the way back through the frame step is that much older
+    /// and that much further along its path, so a frame's particles string out instead of starting in one clump.
+    /// </summary>
+    public static double StaggerLag(double u, double dt)
+        => !(dt > 0.0) || !double.IsFinite(dt) ? 0.0 : Math.Clamp(u, 0.0, 1.0) * dt;
+
+    /// <summary>
+    /// A random sideways kick for a particle of speed <paramref name="speed"/>, uniform over a disc of
+    /// <paramref name="share"/> times the speed in the two cross axes, from uniform draws <paramref name="u1"/> and <paramref name="u2"/>.
+    /// </summary>
+    public static (double Y, double Z) LateralKick(double speed, double share, double u1, double u2)
+    {
+        if (!(speed > 0.0) || !(share > 0.0))
+            return (0.0, 0.0);
+        double r = speed * share * Math.Sqrt(Math.Clamp(u1, 0.0, 1.0)), phi = 2.0 * Math.PI * u2;
+        return (r * Math.Cos(phi), r * Math.Sin(phi));
+    }
+
+    /// <summary>A lifetime envelope at life ratio <paramref name="life"/>, as the game's LifetimeEnvelope shader works it: two smoothstep segments through the peak.</summary>
+    public static double Envelope(double start, double peak, double peakAt, double end, double life)
+    {
+        double l = Math.Clamp(life, 0.0, 1.0), at = Math.Clamp(peakAt, 0.0, 1.0);
+        static double Smooth(double x)
+        {
+            x = Math.Clamp(x, 0.0, 1.0);
+            return x * x * (3.0 - 2.0 * x);
+        }
+        if (l < at)
+            return start + (peak - start) * Smooth(l / Math.Max(at, 1e-4));
+        return peak + (end - peak) * Smooth((l - at) / Math.Max(1.0 - at, 1e-4));
+    }
+
+    /// <summary>
+    /// The share of a particle's life it can be seen for: the shader erodes the sphere from outside in as
+    /// sqrt(0.375 - life^2) of its radius at the mean noise, so it is gone at about 0.61 of its life.
+    /// </summary>
+    public const double VisibleLifeShare = 0.612;
+
+    /// <summary>
+    /// What one emitter of a layer gives, for the window: the spacing of new particles along the jet, how many overlap
+    /// at the vent, a particle's optical depth at birth and at its densest, and the particles alive. The overlap is the
+    /// visible discs covering a point on the axis seen side-on (<see cref="AxisCover"/>: the spawn ball spreads them
+    /// across the axis, so a ball wider than the discs thins it), at the typical radius with the sizes skewed by
+    /// <paramref name="skew"/>. The optical depth through a particle's centre is about 0.515 R Opacity alpha
+    /// (1 - life)^2, with R the radius at that life; the visible core shrinks with age as above.
+    /// </summary>
+    public static VentLayerReadout Readout(VentLayerLook look, double rate, double sizeFactor, double cap, double skew = 1.0)
+    {
+        double r0 = TypicalRadius(look, skew) * Math.Max(0.0, sizeFactor);
+        double spacing = rate > 0.0 && look.ExitSpeed > 0.0 ? look.ExitSpeed / rate : double.PositiveInfinity;
+        double visibleRadius = Math.Sqrt(0.375) * r0 * look.GrowStart;
+        double overlap = double.IsPositiveInfinity(spacing) ? (rate > 0.0 ? double.PositiveInfinity : 0.0) : AxisCover(visibleRadius, look.VentRadius) / spacing;
+        double tauBirth = Tau(look, r0, 0.0);
+        double tauPeak = 0.0;
+        for (int i = 0; i <= 61; i++)
+            tauPeak = Math.Max(tauPeak, Tau(look, r0, i / 100.0));
+        return new VentLayerReadout(rate, spacing, overlap, tauBirth, tauPeak, LiveEstimate(rate, look.LifeMin, look.LifeMax, cap));
+    }
+
+    private static double Tau(VentLayerLook look, double r0, double life)
+    {
+        double shrink = Math.Max(0.0, 0.375 - life * life) / 0.375;
+        double scale = Envelope(look.GrowStart, look.GrowPeak, look.GrowPeakAt, look.GrowEnd, life);
+        double alpha = Envelope(look.AlphaStart, look.AlphaPeak, look.AlphaPeakAt, look.AlphaEnd, life);
+        double fade = (1.0 - life) * (1.0 - life);
+        return 0.515 * r0 * scale * Math.Max(0.0, look.Opacity) * Math.Max(0.0, alpha) * fade * shrink;
+    }
+
+    #endregion
 }
+
+/// <summary>A meander's five random phases, rad: two per cross axis and one for the speed wobble.</summary>
+internal readonly record struct VentPhases(double A1, double A2, double B1, double B2, double S)
+{
+    /// <summary>Five phases drawn from <paramref name="random"/>.</summary>
+    public static VentPhases From(Random random)
+    {
+        double P() => random.NextDouble() * 2.0 * Math.PI;
+        return new VentPhases(P(), P(), P(), P(), P());
+    }
+}
+
+/// <summary>One emitter's numbers for the window (see <see cref="VentGeometry.Readout"/>).</summary>
+internal readonly record struct VentLayerReadout(double Rate, double SpacingM, double Overlap, double TauBirth, double TauPeak, double Live);
 
 /// <summary>The vent lifecycle's pure rules: which pose to trust, when a vent is stale, and which craft get one.</summary>
 internal static class VentRules
@@ -167,6 +436,29 @@ internal static class VentRules
     /// </summary>
     public static bool PoseUsable(VentVec3 position, VentVec3 direction)
         => position.IsFinite && direction.IsFinite && direction.Length() > 0.5;
+
+    /// <summary>The layer index of the core jet; the strands are 1 to <see cref="VentSettings.MaxStrands"/>.</summary>
+    public const int CoreLayer = 0;
+
+    /// <summary>
+    /// The layers a vent gets, in the order they claim pool slots: the core first (it carries the look near the
+    /// vent), then the strands. A far vent (a craft other than the controlled one, in the every-Starship mode) gets
+    /// at most <see cref="VentSettings.FarStrands"/> strands. Writes the layer indices into <paramref name="layers"/>
+    /// (at least 1 + MaxStrands long) and returns how many.
+    /// </summary>
+    public static int LayerPlan(bool core, int strands, bool far, Span<int> layers)
+    {
+        int n = 0;
+        if (core && n < layers.Length)
+            layers[n++] = CoreLayer;
+        int count = Math.Clamp(strands, 0, far ? Math.Min(VentSettings.FarStrands, VentSettings.MaxStrands) : VentSettings.MaxStrands);
+        for (int i = 1; i <= count && n < layers.Length; i++)
+            layers[n++] = i;
+        return n;
+    }
+
+    /// <summary>The emitters a vent may take with <paramref name="used"/> already taken this frame, out of <paramref name="max"/>.</summary>
+    public static int EmittersAllowed(int used, int wanted, int max) => Math.Clamp(Math.Min(wanted, max - used), 0, Math.Max(0, wanted));
 
     /// <summary>Seen in frame <paramref name="lastSeen"/> and now frame <paramref name="now"/>: stale from 3 frames on.</summary>
     public static bool IsStale(ulong now, ulong lastSeen) => now > lastSeen && now - lastSeen >= StaleFrames;

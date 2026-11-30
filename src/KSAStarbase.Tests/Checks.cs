@@ -49,6 +49,14 @@ internal static class Checks
 
     public static bool Near(double a, double b, double tolerance = 1e-9) => Math.Abs(a - b) <= tolerance;
 
+    /// <summary>
+    /// The live notes less the strips' (2026-11-29): the live [[catchArms]] names its strip actuators, which come with the
+    /// next Blender build and Bundle export, so until then the load notes each strip once and runs its spring with
+    /// nothing to show it (CatchRegistry.Set).
+    /// </summary>
+    public static List<string> WithoutPendingStrips(IEnumerable<string> notes)
+        => notes.Where(n => !(n.Contains("the catch strip '") && n.Contains("its spring still works"))).ToList();
+
     public static bool Near(TowerVec3 a, TowerVec3 b, double tolerance = 1e-9)
         => Near(a.X, b.X, tolerance) && Near(a.Y, b.Y, tolerance) && Near(a.Z, b.Z, tolerance);
 

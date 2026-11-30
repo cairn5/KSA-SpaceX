@@ -117,7 +117,8 @@ internal static class TowerSeat
         double offset = HorizontalDistance(AxisCce(vehicle, anchor), padCce);
         if (!anchor.Site && !TowerRegistry.OnlySiteParts(vehicle.Parts))
             return new SeatCheck(false, "THE TOWER IS PART OF A CRAFT WITHOUT ITS LAUNCH MOUNT", offset, anchor.Pad);
-        if (!vehicle.Situation.HasTerrainContact() || !(vehicle.GetSurfaceSpeed() < StillMps))
+        // Terrain contact, awake or asleep, or asleep on any surface (KSA's IsAsleepOnSurface), then still.
+        if (!SiteOceanContact.OnGround((byte)vehicle.Situation) || !(vehicle.GetSurfaceSpeed() < StillMps))
             return new SeatCheck(false, "THE TOWER IS NOT STANDING STILL ON THE GROUND", offset, anchor.Pad);
         if (!(offset <= SeatRangeM))
             return new SeatCheck(false, $"THE TOWER IS {offset:0} M FROM {anchor.Pad.ToUpperInvariant()}, MORE THAN {SeatRangeM:0} M", offset, anchor.Pad);

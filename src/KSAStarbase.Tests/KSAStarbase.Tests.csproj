@@ -17,11 +17,15 @@
     <!-- A copy of mod/KSAStarbaseTowers.toml as it was when these checks were written: the exact-value checks read
          this. The live file beside it is read too, for the checks that hold whatever its numbers are. -->
     <None Include="Fixtures/KSAStarbaseTowers.toml" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The in-game catch flights of 2026-11-29, AFC's 6-DOF logs trimmed to their last 25 s (ReplayChecks). -->
+    <None Include="Fixtures/catch-flight-*.csv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../mod/KSAStarbaseTowers.toml" Link="Live/KSAStarbaseTowers.toml" CopyToOutputDirectory="PreserveNewest" />
     <!-- The vent plume template the mod ships, held equal to the vent settings' defaults (VentChecks). -->
     <None Include="../../mod/KSAStarshipVents.xml" Link="Live/KSAStarshipVents.xml" CopyToOutputDirectory="PreserveNewest" />
     <!-- The site craft as shipped (mount + tower), held to the declaration's two booster axes (SiteChecks). -->
     <None Include="../../vehicles/starbase/vehicle.xml" Link="Live/starbase-vehicle.xml" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The part cameras as shipped, held to the tower, skirt and flap geometry (CameraChecks). -->
+    <None Include="../../mod/KSAStarshipCameras.toml" Link="Live/KSAStarshipCameras.toml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <!-- Only to check that the core's quaternion keeps the game's conventions (doubleQuat, Double3Ex.Transform). -->
@@ -34,6 +38,11 @@
     <!-- KSA's Double3Ex overloads name its Symmetric3x3. -->
     <Reference Include="BepuUtilities">
       <HintPath>$(KsaDir)\BepuUtilities.dll</HintPath>
+    </Reference>
+    <!-- The game's own Bepu, to step a resting body under the tower sleep hold (SleepHoldChecks; skipped with
+         KSASTARBASE_NO_GAME=1, when these are reference assemblies). -->
+    <Reference Include="BepuPhysics">
+      <HintPath>$(KsaDir)\BepuPhysics.dll</HintPath>
     </Reference>
   </ItemGroup>
 </Project>

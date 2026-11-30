@@ -142,14 +142,22 @@ ACTUATORS = {
     "Chopstick port":     ("PORT",     "PORT ARM",     60.0, 0.0,  3.0),
     "Chopstick starboard": ("STBD",     "STARBOARD ARM", 60.0, 0.0, 3.0),
     "QdArm":              ("QD",       "QD ARM",      -80.0, 0.0,  2.0),
+    # the arms' rail caps (chopsticks.py): the whole catch rail on its struts, the shock absorber; mesh only, posed
+    # under the pins by the catch, back up by themselves; no contact rate
+    "Rail cap port":      ("RAILCAP-PORT", "PORT RAIL CAP",      0.0, 0.0, 0.0),
+    "Rail cap starboard": ("RAILCAP-STBD", "STARBOARD RAIL CAP", 0.0, 0.0, 0.0),
 }
 PRESETS = [   # modelled values (CARRIAGE: metres from the park datum, SPEC carriage_rest_z = 120); Bundle writes
               # them as offsets from rest
     ("PARK",        "CARRIAGE=0;PORT=60;STBD=60;QD=-80"),
     ("PRE-LAUNCH",  "CARRIAGE=0;PORT=60;STBD=60;QD=0"),      # arms parked above the QD arm, QD arm at the ship
     ("LAUNCH",      "CARRIAGE=0;PORT=60;STBD=60;QD=-80"),
-    ("CATCH-READY", "QD=-80;CARRIAGE=-20;PORT=25;STBD=25"),  # datum 100 m: inside the QD band, so QD retracts first
-    ("CLOSE",       "PORT=-2;STBD=-2"),
+    # datum 107 m: one carriage height (the 23.5 m frame, chopsticks.py CAR_BELOW + CAR_ABOVE) below the top of the
+    # carriage rails (tower.py RAIL_Z1, 137.0 m), so the hull below the arms stays clear of the mount and the lower
+    # tower (user, 2026-11-29; it was datum 100). Inside the QD band, so QD retracts first.
+    # PORT/STBD 29: the old 25 deg pose's distance from the ship with the beams parallel when closed (rail faces 15 m out)
+    ("CATCH-READY", "QD=-80;CARRIAGE=-13;PORT=29;STBD=29"),
+    ("CLOSE",       "PORT=0;STBD=0"),         # parallel and snug on the 9 m ship (chopsticks.py rail_face_closed)
 ]
 
 
@@ -181,6 +189,13 @@ def _declare(sb, ctx):
         "name": "OLM-A",
         "boosterAxis": [0.0, 0.0, 0.0],          # world: the mount's axis at grade
         "pad": "Starbase OLM A",
+        # Where AFC lands a ship the catch waves off (Bundle writes it to AfcLandingSites.toml, and names it as
+        # the catch's divertSite in AfcCatchPoints.toml): on the base slab east of the mount, out along the
+        # open end of the chopsticks (the tower is to the west, the arms reach about 14 m east of the axis when
+        # closed). The mount's deluge plate and feed lines reach 13 m east, so 38 m east leaves 20 m beside a
+        # 9 m ship, and 12.5 m to the slab's east edge (55 m). World metres from the mount axis (x east, y north).
+        "divertPad": {"id": "KSAStarship.Starbase.OLMA.Apron", "name": "Starbase OLM A apron",
+                      "group": "Starbase", "at": [38.0, 0.0], "usableRadius": 15.0},
     })
     ctx["tower_root"]["ksa_tower"] = json.dumps({
         "name": "OLIT-1",
@@ -189,6 +204,30 @@ def _declare(sb, ctx):
         "padClearM": 150.0,
         "presets": [{"name": n, "values": v} for n, v in PRESETS],
         "interlocks": interlocks,
+        # The ship catch (KSAStarbase.dll's [[catchArms]], Bundle StarbaseActuators.cs): the two arm hinges, and
+        # the catch settings the user chose. Bundle measures the arm geometry (rail face, catch pad, the arm's
+        # inner-face extent) from the bundled colliders; the drive and the clamp keep the DLL's defaults.
+        "catchArms": {"port": "PORT", "starboard": "STBD",
+                      "standoffM": 12.0,          # ARMED waits wide: the pads 12 m from the ship axis (7.5 m off the hull), then each arm closes on the time to go
+                      "closeSlope": 0.25,         # the old closing line by height (no longer flown by the arms; still read)
+                      "catchRate": 12.0,          # deg/s, catch arm speed (manual moves keep the actuator rate)
+                      "clampN": 100000.0,         # N per arm, held on contact
+                      # the pair rule (chopsticks.py, the DLL's CatchGeometry.PairGap and the tower limiter): each arm
+                      # closes past yaw 0 as far as its own limit (ARM_YAW_MIN, for a swing of the pair), but the two
+                      # rail faces (root, tip, the pads) never come nearer each other than this. A margin: the catch's
+                      # 12 deg/s with the drive's 0.05 s lag carries a 35 m tip 0.37 m past its command; 1 m covers both
+                      # tips (pair_sweep.py finds no contact anywhere inside it)
+                      "pairClearM": 1.0,
+                      # the sprung rail caps (chopsticks.py; the spring as reports/catch-shock-strips-design.md): a
+                      # spring force on the ship from a pure function wherever a pin is over its rail, the caps posed
+                      # under the pins; Held and the cut need both bearing
+                      "railCapPort": "RAILCAP-PORT", "railCapStbd": "RAILCAP-STBD",
+                      "railCapStrokeM": 0.40,       # 0.4 m above the datum at rest (chopsticks.RAIL_CAP_STROKE): the most AFC's drop rule takes unchanged
+                      "railCapSupport": 0.95,       # fully pressed they carry 0.95 W, so she settles onto the hard stop
+                      "railCapDampingRatio": 1.0,   # critically damped: about 0.08 m/s onto the stop
+                      "railCapRampM": 0.05,         # the damper ramps in over 5 cm: no force step at first touch
+                      "railCapFriction": 0.95,      # a sliding pin's drag on the cap, at most mu Fn
+                      "railCapFadeS": 1.0},         # once both rails carry the pins the spring hands them the weight in 1 s
     })
 
 

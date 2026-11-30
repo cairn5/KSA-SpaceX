@@ -15,7 +15,9 @@ namespace KSAStarbase;
 /// (a postfix on KeyframeAnimationModule.AnyAnimating); without all of them no tower moves, so they go on together
 /// or not at all. The aero block is the Gather postfix alone: without it a tower still moves, and only its first
 /// awake step builds a costly mesh. The release block is the Decoupler.Decouple postfix alone (control goes to the
-/// stack when a stack leaves the launch mount); without it the player stays on the site craft at a release. Every
+/// stack when a stack leaves the launch mount); without it the player stays on the site craft at a release. The strips
+/// block is the ComputeDerivatives postfix alone (<see cref="StripForcePatch"/>: the catch strips' push on the ship);
+/// without it the catch runs without strips, CONTACT on the rails as before. Every
 /// target is pinned by its signature, and every patch is inert for anything that is not a declared tower or site
 /// part. AdvancedFlightComputer and KSAero patch some of the same methods; each patch here
 /// has an explicit priority, and the Gather postfix runs first so that the other postfixes see the tower's
@@ -99,6 +101,12 @@ internal static class TowerPatches
         AeroApplied = true;
     }
 
+    /// <summary>Whether the catch strips push the ship (<see cref="StripForcePatch"/>).</summary>
+    internal static bool StripsApplied => StripForcePatch.Applied;
+
+    /// <summary>The strips block, beside the aero block. Throws when the target is missing or the patch fails.</summary>
+    internal static void ApplyStrips(Harmony harmony) => StripForcePatch.Apply(harmony);
+
     /// <summary>The release block. Throws when the target is missing or the patch fails.</summary>
     internal static void ApplyRelease(Harmony harmony)
     {
@@ -123,6 +131,8 @@ internal static class TowerPatches
     // Universe.ApplyVehicleSolvers: the tower tick. Never throws into the frame.
     private static void FramePostfix()
     {
+        Perf.Poll();
+        using var perf = Perf.Tick.Time();
         try
         {
             TowerActuators.Tick();
@@ -165,6 +175,7 @@ internal static class TowerPatches
             Log.Info("The wake patch keeps a moving tower off rails (first hit).");
         if (Volatile.Read(ref _gatherLogged) == 0 && GatherHits > 0 && Interlocked.Exchange(ref _gatherLogged, 1) == 0)
             Log.Info("A tower craft got its one-collider aero source (first hit).");
+        StripForcePatch.LogFirstHit();
     }
 
     /// <summary>The unload: the patches are off, and the counters start again.</summary>
@@ -173,6 +184,7 @@ internal static class TowerPatches
         CoreApplied = false;
         AeroApplied = false;
         ReleaseApplied = false;
+        StripForcePatch.Reset();
         Interlocked.Exchange(ref _wakeHits, 0);
         Interlocked.Exchange(ref _gatherHits, 0);
         Interlocked.Exchange(ref _wakeLogged, 0);
@@ -193,6 +205,7 @@ internal static class TowerWakePatch
     {
         if (__result)
             return;
+        using var perf = Perf.Wake.Time();
         PartTree[] awake = Volatile.Read(ref TowerActuators.Awake);
         for (int i = 0; i < awake.Length; i++)
         {
@@ -220,6 +233,7 @@ internal static class TowerAeroPatch
 {
     internal static void Postfix(PartTree tree, ref AeroMeshSource __result)
     {
+        using var perf = Perf.Gather.Time();
         try
         {
             if (tree == null || !TowerRegistry.HoldsSitePart(tree))

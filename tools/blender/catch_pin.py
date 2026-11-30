@@ -13,11 +13,14 @@ Run inside Blender with the ship open:
     its UVs go in the next strip over.
   * Custom property ksa_join = "Nose shell": export_glb.py joins it into the nose shell's subpart mesh,
     and bake_textures.py bakes it with the nose shell into the Nose set.
+  * Its colliders are two spheres (colliders(): _ColPrim_SphereCatchPinPort / Starboard, r PIN_SPHERE_R),
+    measured from the pin; re-run setup() (or colliders()) after reshaping it.
 Edit the port pin freely (shape, place): the starboard one and the UVs follow.
 """
 import math
 
 import bpy
+from mathutils import Matrix, Vector
 
 NAME = "Catch pin"
 FIRST_NAME = "Cylinder"          # what it was modelled as
@@ -121,48 +124,49 @@ def setup():
     return [m.name for m in o.modifiers]
 
 
-def _hull_group():
-    """KSA Pin Hull: the convex hull of one side's pin (Side +1 starboard, -1 port: the sign of Z in the
-    Nose frame), from the pin object (mirror and all)."""
-    name = "KSA Pin Hull"
-    ng = bpy.data.node_groups.get(name) or bpy.data.node_groups.new(name, 'GeometryNodeTree')
-    ng.nodes.clear(); ng.interface.clear()
-    ng.interface.new_socket("Geometry", in_out='INPUT', socket_type='NodeSocketGeometry')
-    ng.interface.new_socket("Geometry", in_out='OUTPUT', socket_type='NodeSocketGeometry')
-    ng.interface.new_socket("Pin", in_out='INPUT', socket_type='NodeSocketObject')
-    sd = ng.interface.new_socket("Side", in_out='INPUT', socket_type='NodeSocketFloat'); sd.default_value = -1.0
-    N, L = ng.nodes, ng.links
-    gi, go = N.new('NodeGroupInput'), N.new('NodeGroupOutput')
-    oi = N.new('GeometryNodeObjectInfo'); oi.transform_space = 'RELATIVE'; L.new(gi.outputs["Pin"], oi.inputs['Object'])
-    sep = N.new('ShaderNodeSeparateXYZ'); L.new(N.new('GeometryNodeInputPosition').outputs[0], sep.inputs[0])
-    m = N.new('ShaderNodeMath'); m.operation = 'MULTIPLY'; L.new(sep.outputs[2], m.inputs[0]); L.new(gi.outputs["Side"], m.inputs[1])
-    gt = N.new('ShaderNodeMath'); gt.operation = 'GREATER_THAN'; L.new(m.outputs[0], gt.inputs[0]); gt.inputs[1].default_value = 0.0
-    sg = N.new('GeometryNodeSeparateGeometry'); sg.domain = 'POINT'
-    L.new(oi.outputs['Geometry'], sg.inputs['Geometry']); L.new(gt.outputs[0], sg.inputs['Selection'])
-    hull = N.new('GeometryNodeConvexHull'); L.new(sg.outputs['Selection'], hull.inputs[0])
-    L.new(hull.outputs[0], go.inputs[0])
-    return ng
+PIN_SPHERE_R = 0.15     # m: the catch pins' collider spheres (one contact each: two pins + the tower's two
+                        # clamp pads make the four contacts Bepu keeps per body pair; see the catch design)
+OLD_HULLS = ("_ColPrim_HullCatchPinPort", "_ColPrim_HullCatchPinStarboard")
 
 
 def colliders(pin, root, coll):
-    """A convex-hull collider per pin (_ColPrim_Hull..., the converter's hull collider), in the nose part:
-    the catch needs them solid. Hidden in the viewport; they follow the pin's shape."""
-    ng = _hull_group()
+    """A sphere collider per pin (_ColPrim_Sphere..., the converter's sphere: a unit sphere scaled to its
+    diameter), in the nose part, measured from the pin as it stands (mirror and all): its bottom at the pin's
+    underside (lowest along the ship axis, world X), its outer side at the pin's reach (world |Z|), centred on
+    the pin across the belly-lee direction (world Y). Re-run after reshaping the pin. Replaces the old
+    convex-hull colliders (_ColPrim_HullCatchPin..., removed here)."""
+    for name in OLD_HULLS:
+        old = bpy.data.objects.get(name)
+        if old is not None:
+            me = old.data if old.type == 'MESH' else None
+            bpy.data.objects.remove(old, do_unlink=True)
+            if me is not None and me.users == 0:
+                bpy.data.meshes.remove(me)
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = pin.evaluated_get(dg)
+    me = ev.to_mesh()
+    pts = [pin.matrix_world @ v.co for v in me.vertices]
+    ev.to_mesh_clear()
     out = []
+    r = PIN_SPHERE_R
     for side, tag in ((-1.0, "Port"), (1.0, "Starboard")):
-        name = f"_ColPrim_HullCatchPin{tag}"
+        ps = [p for p in pts if p.z * side > 0]
+        if not ps:
+            raise RuntimeError(f"no {tag} pin geometry (is the Mirror modifier on?)")
+        under = min(p.x for p in ps)
+        reach = max(abs(p.z) for p in ps)
+        mid_y = 0.5 * (min(p.y for p in ps) + max(p.y for p in ps))
+        centre = Vector((under + r, mid_y, side * (reach - r)))
+        name = f"_ColPrim_SphereCatchPin{tag}"
         c = bpy.data.objects.get(name)
         if c is None:
-            c = bpy.data.objects.new(name, bpy.data.meshes.new(name))
+            c = bpy.data.objects.new(name, None)
             coll.objects.link(c)
-        c.parent = root; c.matrix_parent_inverse.identity(); c.matrix_basis.identity()
-        m = next((m for m in c.modifiers if m.type == 'NODES'), None) or c.modifiers.new("KSA Pin Hull", 'NODES')
-        m.node_group = ng
-        for it in ng.interface.items_tree:
-            if getattr(it, 'in_out', '') != 'INPUT' or it.socket_type == 'NodeSocketGeometry':
-                continue
-            getattr(m.properties.inputs, it.identifier).value = pin if it.name == "Pin" else side
-        c.display_type = 'WIRE'; c.hide_render = True
-        c.hide_viewport = True        # like the nose's own hull collider: export_glb.py shows it to evaluate it
-        out.append(name)
+        c.empty_display_type = 'SPHERE'
+        c.empty_display_size = 0.5                    # a unit sphere's radius: scaled by the diameter, shows r
+        c.parent = root
+        c.matrix_parent_inverse = root.matrix_world.inverted()
+        c.matrix_world = Matrix.Translation(centre) @ Matrix.Diagonal((2 * r, 2 * r, 2 * r, 1.0))
+        c.hide_render = True
+        out.append((name, [round(x, 4) for x in centre]))
     return out

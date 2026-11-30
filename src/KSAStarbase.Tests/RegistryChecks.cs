@@ -27,7 +27,7 @@ internal static class RegistryChecks
         Directory.CreateDirectory(renamed);
         File.WriteAllLines(Path.Combine(renamed, TowerDeclarationFile.FileName), LiveLines());
         TowerLoadReport live = TowerRegistry.LoadFrom([("KSAStarship", renamed)]);
-        Check("the mod's own declaration is found in its folder whatever it is called", live.Files == 1 && live.Towers.Count == 1 && live.Notes.Count == 0
+        Check("the mod's own declaration is found in its folder whatever it is called", live.Files == 1 && live.Towers.Count == 1 && WithoutPendingStrips(live.Notes).Count == 0
             && TowerRegistry.Any && TowerRegistry.TowerOf(TowerPart) is { } found && found.Source == "KSAStarship/" + TowerDeclarationFile.FileName,
             string.Join(" | ", live.Notes));
         Check("the registry finds no tower for another part, a subpart or nothing", TowerRegistry.TowerOf("KSAStarbase_Subpart_Carriage") == null

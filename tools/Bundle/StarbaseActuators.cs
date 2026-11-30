@@ -19,15 +19,15 @@ using System.Xml.Linq;
 /// prefab (to 1 cm: catches a frame mistake), min &lt;= rest &lt;= max, rides names an actuator of the same part,
 /// presets and interlocks name actuators; a site part is in the bundled XML, and its booster axis is under its
 /// _connectorBooster (to 1 cm across the axis), and no part is both a tower and a site.
-static class StarbaseActuators
+static partial class StarbaseActuators
 {
     public const string FileName = "KSAStarbaseTowers.toml";
 
     record Act(string Part, string Subpart, string Name, string Label, string Kind, double[] Axis, double[] Pivot,
         double Min, double Max, double Rest, double Rate, double Accel, double ContactRate, double DisplayBase,
-        string Unit, string? Rides);
+        string Unit, string? Rides, bool Returns = false);
 
-    public static bool Write(string jsonPath, string assetsXmlPath, string modDir)
+    public static bool Write(string jsonPath, string assetsXmlPath, string modDir, string ksaDir)
     {
         if (!File.Exists(jsonPath))
         {
@@ -52,7 +52,8 @@ static class StarbaseActuators
                 a.GetProperty("rate").GetDouble(), a.GetProperty("accel").GetDouble(),
                 a.GetProperty("contactRate").GetDouble(), a.GetProperty("displayBase").GetDouble(),
                 a.GetProperty("unit").GetString()!,
-                a.TryGetProperty("rides", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null);
+                a.TryGetProperty("rides", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null,
+                a.TryGetProperty("returns", out var back) && back.ValueKind == JsonValueKind.True);
             acts.Add(act);
 
             if (act.Kind is not ("translate" or "hinge"))
@@ -100,9 +101,12 @@ static class StarbaseActuators
             if (!acts.Any(a => a.Part == part))
                 problems.Add($"tower {part} has no actuators");
         }
+        var catchFiles = new CatchFiles();
+        var divertIdOfPad = new Dictionary<string, string>(StringComparer.Ordinal);
         if (json.RootElement.TryGetProperty("sites", out JsonElement sites))
             foreach (JsonElement t in sites.EnumerateArray())
             {
+                DivertPad(catchFiles, t, ksaDir, divertIdOfPad, problems);
                 string part = t.GetProperty("part").GetString()!;
                 sb.AppendLine().AppendLine("[[site]]");
                 Kv(sb, "part", part);
@@ -142,6 +146,9 @@ static class StarbaseActuators
                 Kv(sb, "contactRate", a.ContactRate);
             Kv(sb, "displayBase", a.DisplayBase + a.Rest);
             Kv(sb, "unit", a.Unit);
+            // A rail cap goes back to rest by itself whenever nothing drives it (ActuatorSpec.Returns).
+            if (a.Returns)
+                sb.AppendLine("returns = true");
         }
         foreach (JsonElement t in json.RootElement.GetProperty("towers").EnumerateArray())
         {
@@ -189,6 +196,15 @@ static class StarbaseActuators
                     Kv(sb, "values", string.Join(";", values));
                 }
         }
+        // The ship catch (StarbaseCatch.cs): each tower's catch arms, then the ship's catch pins.
+        bool anyCatch = false;
+        foreach (JsonElement t in json.RootElement.GetProperty("towers").EnumerateArray())
+        {
+            anyCatch |= t.TryGetProperty("catchArms", out _);
+            CatchArms(sb, catchFiles, t, t.GetProperty("part").GetString()!, acts, assets, divertIdOfPad, problems);
+        }
+        if (anyCatch)
+            CatchPoint(sb, catchFiles, Path.Combine(modDir, "KSAStarshipAssets.xml"), problems);
 
         foreach (string p in problems)
             Console.WriteLine("  PROBLEM " + p);
@@ -197,7 +213,8 @@ static class StarbaseActuators
         string path = Path.Combine(modDir, FileName);
         File.WriteAllText(path, sb.ToString().Replace("\r\n", "\n"), new UTF8Encoding(false));
         int siteCount = json.RootElement.TryGetProperty("sites", out JsonElement written) ? written.GetArrayLength() : 0;
-        Console.WriteLine($"  writing {FileName}: {acts.Count} actuators, {siteCount} site part(s)");
+        Console.WriteLine($"  writing {FileName}: {acts.Count} actuators, {siteCount} site part(s){(anyCatch ? ", catch arms and the ship's catch point" : "")}");
+        WriteCatchFiles(catchFiles, modDir);
         return true;
     }
 

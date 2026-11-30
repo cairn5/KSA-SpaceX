@@ -53,14 +53,16 @@ SPEC = {
     "arm_length": 35.0,                  # hinge to tip (36 m tip to tower); tips 13.5 m past the booster axis
     "arm_root_splay": 9.5,               # triangular root frame: hinge -> start of the straight catch beam (along x)
     "arm_beam_width": 3.9,               # straight catch beam, plan width
-    "arm_gap_parked": 11.8,              # inner gap between the catch beams with the arms parallel (yaw 0)
+                                         # (no "arm_gap_parked": chopsticks.py's rail_face_closed builds the beams
+                                         #   parallel and snug on the 9 m ship at yaw 0, a 9.2 m inner gap)
     "arm_depth_root": 7.0,               # truss depth at the root
     "carriage_rest_z": 120.0,            # park (modelled) datum, the top of the catch rails: above the ship QD arm
                                          #   (~83-96 m) as in fullstack.jpg, so it can stay out while the arms park
     "carriage_min_z": 35.0,              # travel of the datum: below 35 the stabilizers meet the mount table
     "carriage_max_z": 129.0,             # above ~130 the carriage meets the crown overhang
     "carriage_height": 24.6,             # carriage structure, datum -17.0 .. +7.6 (chopsticks.py)
-    "arm_yaw_min": -2.0,                 # deg, closing (+ opens): the stabilizer pads meet a 9 m booster from -2.5
+    "arm_yaw_min": -2.0,                 # deg, closing (+ opens): SPEC's guess for the old wide beams; the model's
+                                         #   limits are chopsticks.py's (ARM_YAW_MIN and the DLL's pair rule)
     "arm_yaw_max": 60.0,
 
     # Ship quick-disconnect arm
@@ -426,10 +428,11 @@ def beam_collider(name, parent, p0, p1, w, h, up=(0, 0, 1)):
     return collider("Box", name, parent, (a + b) * 0.5, (w, h, (b - a).length), r)
 
 
-def actuator(obj, kind, axis, lo, hi, rate, pivot=None, rides=None, rest=0.0):
+def actuator(obj, kind, axis, lo, hi, rate, pivot=None, rides=None, rest=0.0, returns=False):
     """Mark a moving subpart. kind 'translate' (metres along `axis`) or 'hinge' (degrees about `axis`,
     right-handed, through `pivot` = the object's origin by default). `rides` = the object it moves with
-    (the arms ride the carriage). lo/hi: travel relative to the modelled pose; rate per second."""
+    (the arms ride the carriage). lo/hi: travel relative to the modelled pose; rate per second. `returns`: it goes
+    back to rest by itself whenever nothing drives it (the arms' rail caps, which the catch poses under the pins)."""
     obj["ksa_actuator"] = kind
     obj["ksa_axis"] = list(Vector(axis).normalized())
     obj["ksa_min"] = float(lo)
@@ -439,6 +442,8 @@ def actuator(obj, kind, axis, lo, hi, rate, pivot=None, rides=None, rest=0.0):
     obj["ksa_pivot"] = list(Vector(pivot) if pivot is not None else obj.matrix_world.translation)
     if rides is not None:
         obj["ksa_rides"] = rides.name
+    if returns:
+        obj["ksa_returns"] = True
 
 
 def reference(name, coll, builder_fn):

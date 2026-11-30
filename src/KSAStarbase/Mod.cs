@@ -35,6 +35,9 @@ public sealed class Mod
         // The vent plume first: it does not need a tower, so the tower's early returns below must not skip it.
         // It catches its own exceptions.
         Vent.VentFeature.Load();
+        // The part cameras (KSAStarshipCameras.toml) need no tower either, and catch their own exceptions.
+        Cameras.CameraFeature.Load();
+        Perf.Context = PerfContext;
 
         string gameVersion = VersionInfo.Current.VersionString;
         if (gameVersion != TestedGameVersion)
@@ -75,31 +78,85 @@ public sealed class Mod
         }
         try
         {
+            TowerPatches.ApplyStrips(harmony);
+        }
+        catch (Exception ex)
+        {
+            DefaultCategory.Log.Warning($"[KSAStarbase] The rail caps' force patch failed, so a catch runs without their spring (CONTACT on the rails' hard stop). The towers still move: {ex.Message}");
+        }
+        try
+        {
             TowerPatches.ApplyRelease(harmony);
         }
         catch (Exception ex)
         {
             DefaultCategory.Log.Warning($"[KSAStarbase] The release patch failed, so a stack released from the launch mount does not take control. The towers still move: {ex.Message}");
         }
+        try
+        {
+            SiteOceanPatch.Apply(harmony);
+        }
+        catch (Exception ex)
+        {
+            DefaultCategory.Log.Warning($"[KSAStarbase] The site ocean-contact patch failed, so a site craft on land near the sea may show Bottomed. The towers still move: {ex.Message}");
+        }
+        try
+        {
+            TowerSleepPatch.Apply(harmony);
+        }
+        catch (Exception ex)
+        {
+            DefaultCategory.Log.Warning($"[KSAStarbase] The tower sleep-hold patch failed, so a tower held awake still goes on rails for a frame every 255 steps. The towers still move: {ex.Message}");
+        }
         DefaultCategory.Log.Info($"[KSAStarbase] Loaded: launch towers move{(TowerPatches.AeroApplied ? ", with their one-collider aero source" : "")}"
-            + $"{(TowerPatches.ReleaseApplied ? ", and a stack released from the launch mount takes control" : "")}.");
+            + $"{(TowerPatches.StripsApplied ? ", the sprung rail caps push the ship" : "")}"
+            + $"{(TowerPatches.ReleaseApplied ? ", and a stack released from the launch mount takes control" : "")}"
+            + $"{(SiteOceanPatch.Applied ? ", and a site craft on land keeps no false ocean contact" : "")}"
+            + $"{(TowerSleepPatch.Applied ? ", and a tower held awake never sleeps" : "")}.");
     }
 
     [StarMapAfterGui]
     public void DrawGui(double dt)
     {
-        Vent.VentFeature.AfterGui();
+        Perf.GuiFrame();
+        using (Perf.VentGui.Time())
+            Vent.VentFeature.AfterGui();
+        using (Perf.CameraGui.Time())
+            Cameras.CameraFeature.AfterGui();
         if (TowerRegistry.Any)
-            TowerWindow.Draw(dt);
+        {
+            using (Perf.TowerGui.Time())
+                TowerWindow.Draw(dt);
+        }
+    }
+
+    // The facts beside the timings in the Perf context line: what the frame carries that our timers cannot see (the
+    // part cameras' extra viewports are drawn by the game, on the GPU).
+    private static string PerfContext()
+    {
+        int views = 0, main = 0;
+        foreach (Cameras.CameraView view in Cameras.CameraFeature.OpenViews)
+        {
+            views++;
+            if (view.IsMainView)
+                main++;
+        }
+        return $"part cameras open {views} ({views - main} picture-in-picture), towers live {TowerActuators.Live.Length}, "
+            + $"trees kept awake {Volatile.Read(ref TowerActuators.Awake).Length}, craft in frame {Program.VehiclesInFrame.Length}";
     }
 
     [StarMapUnload]
     public void Unload()
     {
+        Perf.Flush();
+        Perf.Reset();
         Vent.VentFeature.Unload();
+        Cameras.CameraFeature.Unload();
         _harmony?.UnpatchAll(HarmonyId);
         _harmony = null;
         TowerPatches.Reset();
+        SiteOceanPatch.Reset();
+        TowerSleepPatch.Reset();
         TowerActuators.Reset();
         TowerWindow.Reset();
         TowerRegistry.Reset();

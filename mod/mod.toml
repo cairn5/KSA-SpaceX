@@ -7,6 +7,8 @@ name = "KSAStarship"
 # patches them, and the launch site file puts the base in place of the stock pad at "Starbase OLM A".
 # KSAStarbase.dll (src/KSAStarbase, loaded by StarMap) moves the tower's
 # chopsticks, carriage and QD arm, from KSAStarbaseTowers.toml beside this file (Bundle writes it).
+# AfcCatchPoints.toml and AfcLandingSites.toml beside it (Bundle writes them too, with the towers file) tell
+# AdvancedFlightComputer, when it is installed, where the chopsticks catch a ship and where a waved-off ship lands.
 #
 # The launch site file and the DLL are ON here, and this file is the only switch: deploy it as it is, and
 # never hand-edit the deployed copy (the next copy of mod/ would undo the edit without a word).
