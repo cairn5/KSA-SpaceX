@@ -7,7 +7,7 @@
 <Assets>
     <VolumetricExhaustTemplate Id="KSAStarship_RaptorSL">
         <LengthWeights>
-            <RadiusWeight Value="0.3"/> <!-- stock 0.2; 0.3 tuned in game by the user, 2026-11-30 -->
+            <RadiusWeight Value="0.2"/>
             <NozzlePressureWeight Value="25.0"/>
             <JetExpansionWeight Value="150.0"/>
             <ExitMachNumberWeight Value="1.0"/>
@@ -390,7 +390,7 @@
 
     <VolumetricExhaustTemplate Id="KSAStarship_RaptorVac">
         <LengthWeights>
-            <RadiusWeight Value="0.3"/> <!-- stock 0.2; 0.3 tuned in game by the user, 2026-11-30 -->
+            <RadiusWeight Value="0.2"/>
             <NozzlePressureWeight Value="25.0"/>
             <JetExpansionWeight Value="150.0"/>
             <ExitMachNumberWeight Value="1.0"/>
