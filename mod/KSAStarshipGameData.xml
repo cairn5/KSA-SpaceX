@@ -325,13 +325,14 @@
     <RocketNozzles Modify="Extend">
       <DeLavalNozzle Key="Nozzle">
         <ExitDiameter M="1.3" />
-        <!-- Drawn plume exit, as stock draws its plumes (0.4-0.6 of the exit, from a point inside the bell where the bell is about that wide):
-             0.6 m, from X -2.3 (bell about 1.06 m across outside; -2.0 clipped the walls; bell exit -3.0). -->
-        <FxExitDiameter M="0.6" />
+        <!-- Drawn plume as stock draws it (measured on the stock engines, 2026-11-30): it starts AT the bell's exit plane, about 94 % of the
+             bell's outer exit radius, so the bell never hides it from off-axis. FxExhaustLocation moves only the drawn plume. -->
+        <FxExitDiameter M="1.22" />
+        <FxExhaustLocation X="-3.0" Y="0.0" Z="0.0" />
         <AreaRatio Value="34" />
         <FlowEfficiency Value="1" />
         <ExpansionEfficiency Value="1" />
-        <ExhaustLocation X="-2.3" Y="0.0" Z="0.0" />
+        <ExhaustLocation X="-3.1" Y="0.0" Z="0.0" />
         <ExhaustDirection X="-1" Y="0" Z="0" />
         <ReactionPlumes>
           <ReactionPlume Default="true">
@@ -415,14 +416,15 @@
     <RocketNozzles Modify="Extend">
       <DeLavalNozzle Key="Nozzle">
         <ExitDiameter M="2.3" />
-        <!-- Drawn plume exit, as stock draws its plumes (0.4-0.6 of the exit, from a point inside the bell where the bell is about that wide):
-             1.0 m, from X -2.5 (bell about 1.28 m across outside; -2.2 clipped the walls; bell exit -4.6). -->
-        <FxExitDiameter M="1.0" />
+        <!-- Drawn plume as stock draws it (measured on the stock engines, 2026-11-30): it starts AT the bell's exit plane, about 94 % of the
+             bell's outer exit radius, so the bell never hides it from off-axis. FxExhaustLocation moves only the drawn plume. -->
+        <FxExitDiameter M="2.15" />
+        <FxExhaustLocation X="-4.6" Y="0.0" Z="0.0" />
         <!-- The sea-level Raptor's 0.223 m throat under a 2.3 m exit: (2.3 / 1.3)^2 x 34. -->
         <AreaRatio Value="106.4" />
         <FlowEfficiency Value="1" />
         <ExpansionEfficiency Value="1" />
-        <ExhaustLocation X="-2.5" Y="0.0" Z="0.0" />
+        <ExhaustLocation X="-4.6" Y="0.0" Z="0.0" />
         <ExhaustDirection X="-1" Y="0" Z="0" />
         <ReactionPlumes>
           <ReactionPlume Default="true">
@@ -667,11 +669,12 @@
     <RocketNozzles Modify="Extend">
       <DeLavalNozzle Key="Nozzle">
         <ExitDiameter M="1.3" />
-        <FxExitDiameter M="0.6" />
+        <FxExitDiameter M="1.22" />
+        <FxExhaustLocation X="-3.0" Y="0.0" Z="0.0" />
         <AreaRatio Value="34" />
         <FlowEfficiency Value="1" />
         <ExpansionEfficiency Value="1" />
-        <ExhaustLocation X="-2.3" Y="0.0" Z="0.0" />
+        <ExhaustLocation X="-3.1" Y="0.0" Z="0.0" />
         <ExhaustDirection X="-1" Y="0" Z="0" />
         <ReactionPlumes>
           <ReactionPlume Default="true">
