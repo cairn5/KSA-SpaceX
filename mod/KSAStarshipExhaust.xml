@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- KSAStarship's own exhaust plumes (hand-written), for a methalox look: copies of the stock EngineAMed (sea level) and
-     EngineALarge (vacuum) templates with stock brightness (100), a blue core and orange edges, a cleaner
+     EngineALarge (vacuum) templates with emission brightness 5 (stock 100; the user, 2026-11-30), a blue core and orange edges, a cleaner
      burn (less haze and density noise) and, at sea level, brighter bluish Mach diamonds. Untested values (2026-11-30): if
      the colour gradient runs the other way in game, reverse Color0-3. Loads before KSAStarshipGameData.xml, whose Raptor
      nozzles reference them. -->
@@ -18,7 +18,7 @@
             <ScatteringPhaseEccentricity Value="0.2" />
         </Absorption>
         <Emission>
-            <Brightness Value="100" />
+            <Brightness Value="5" />
             <ColorGradient>
                 <Color0 R="0.55" G="0.70" B="1.0" />
                 <Color1 R="0.35" G="0.45" B="0.95" />
@@ -401,7 +401,7 @@
             <ScatteringPhaseEccentricity Value="0.2" />
         </Absorption>
         <Emission>
-            <Brightness Value="100" />
+            <Brightness Value="5" />
             <ColorGradient>
                 <Color0 R="0.55" G="0.70" B="1.0" />
                 <Color1 R="0.35" G="0.45" B="0.95" />
