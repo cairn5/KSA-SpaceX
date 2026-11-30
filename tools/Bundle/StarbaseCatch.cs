@@ -25,9 +25,11 @@ using KSA;
 /// Checks (PROBLEMs): the pad stands proud of the rail face; the two arms mirror; the pad centre, mapped through the
 /// prefab with KSA's own Euler convention, is where the DLL's arm frame puts it at the rest angle (the DLL's
 /// conventions: arm +Y up = tower +X, port on +Z, display angle from tower +Y); the pins mirror and stand out of the
-/// hull; every chosen key is one the DLL reads; a named catch strip is a translate riding its arm with no collider (the
-/// strip is a force on the ship: its mesh is for the eye, and the corridor's keep-outs skip a colliderless subpart, so
-/// AfcCatchPoints.toml does not change with it). A strip the export does not have yet is a note, not a PROBLEM.
+/// hull; every chosen key is one the DLL reads; a named rail cap (the arm's whole catch rail on its struts, the sprung
+/// part) is a translate riding its arm with no collider whose travel is the railCapStrokeM (the cap's spring is a force on
+/// the ship: its mesh is for the eye, the arm's own catch-rail collider is the hard stop the geometry above is measured
+/// from, and the corridor's keep-outs skip a colliderless subpart, so AfcCatchPoints.toml does not change with it). A rail
+/// cap the export does not have yet is a note, not a PROBLEM.
 static partial class StarbaseActuators
 {
     public const string AfcCatchFileName = "AfcCatchPoints.toml";
@@ -45,18 +47,18 @@ static partial class StarbaseActuators
     {
         "standoffM", "gapM", "blendM", "closeSlope", "inertia", "torque", "damping", "catchRate", "actuatorLagS", "clampN", "clampMaxN",
         "clampGain", "clampFilterS", "clampMaxDeltaM", "clampMaxDeltaRate", "contactHz", "clampRampS",
-        "stripStrokeM", "stripSupport", "stripDampingRatio", "stripRampM", "stripFriction", "stripFadeS",
+        "railCapStrokeM", "railCapSupport", "railCapDampingRatio", "railCapRampM", "railCapFriction", "railCapFadeS", "pairClearM",
     };
 
-    // The [[catchArms]] keys that name an actuator (the sprung strips' translates, for the eye), with the arm each rides.
+    // The [[catchArms]] keys that name an actuator (the sprung rail caps' translates, for the eye), with the arm each rides.
     static readonly Dictionary<string, string> ArmsActuatorKeys = new(StringComparer.Ordinal)
     {
-        ["stripPort"] = "port",
-        ["stripStbd"] = "starboard",
+        ["railCapPort"] = "port",
+        ["railCapStbd"] = "starboard",
     };
 
     record ArmGeometry(double DatumUpM, double RailFaceM, double PadAlongM, double PadUpM, double PadOffsetM, double PadRadiusM,
-        double ArmTopM, double ArmBottomM, double DatumX);
+        double ArmTopM, double ArmBottomM, double DatumX, double RailRootAlongM, double RailTipAlongM);
 
     record Pins(double UndersideX, double ReachM, double SphereR, double CentreZ);
 
@@ -93,8 +95,8 @@ static partial class StarbaseActuators
         ArmGeometry? gp = ArmOf(assets, port, +1, problems), gs = ArmOf(assets, stbd, -1, problems);
         if (gp == null || gs == null)
             return;
-        double[] a = [gp.DatumUpM, gp.RailFaceM, gp.PadAlongM, gp.PadUpM, gp.PadOffsetM, gp.PadRadiusM, gp.ArmTopM, gp.ArmBottomM];
-        double[] b = [gs.DatumUpM, gs.RailFaceM, gs.PadAlongM, gs.PadUpM, gs.PadOffsetM, gs.PadRadiusM, gs.ArmTopM, gs.ArmBottomM];
+        double[] a = [gp.DatumUpM, gp.RailFaceM, gp.PadAlongM, gp.PadUpM, gp.PadOffsetM, gp.PadRadiusM, gp.ArmTopM, gp.ArmBottomM, gp.RailRootAlongM, gp.RailTipAlongM];
+        double[] b = [gs.DatumUpM, gs.RailFaceM, gs.PadAlongM, gs.PadUpM, gs.PadOffsetM, gs.PadRadiusM, gs.ArmTopM, gs.ArmBottomM, gs.RailRootAlongM, gs.RailTipAlongM];
         if (a.Zip(b, (x, y) => Math.Abs(x - y)).Max() > 0.01)
             problems.Add($"catchArms of {part}: the arms do not mirror (port {Fmt(a)}, starboard {Fmt(b)})");
 
@@ -113,24 +115,31 @@ static partial class StarbaseActuators
         Kv(sb, "padRadiusM", gp.PadRadiusM);
         Kv(sb, "armTopM", gp.ArmTopM);
         Kv(sb, "armBottomM", gp.ArmBottomM);
+        // the rail's run along the arm from the hinge (its collider's ends), for the DLL's pair rule (CatchGeometry.PairGap)
+        Kv(sb, "railRootAlongM", gp.RailRootAlongM);
+        Kv(sb, "railTipAlongM", gp.RailTipAlongM);
         foreach (JsonProperty p in rec.EnumerateObject())
         {
             if (p.Name is "port" or "starboard")
                 continue;
             if (ArmsActuatorKeys.TryGetValue(p.Name, out string? armKey) && p.Value.ValueKind == JsonValueKind.String)
             {
-                // A strip: a translate riding its arm. One the export does not have yet is only a note: the DLL runs the
-                // strip's spring with nothing to show it (CatchRegistry.Set), so the catch file and the arms are unchanged.
-                string strip = p.Value.GetString()!, arm = armKey == "port" ? portName : stbdName;
-                Act? s = acts.FirstOrDefault(x => x.Part == part && x.Name == strip);
+                // A rail cap: a translate riding its arm, down its stroke from rest. One the export does not have yet is only
+                // a note: the DLL runs the cap's spring with nothing to show it (CatchRegistry.Set), so the catch file and the
+                // arms are unchanged.
+                string cap = p.Value.GetString()!, arm = armKey == "port" ? portName : stbdName;
+                Act? s = acts.FirstOrDefault(x => x.Part == part && x.Name == cap);
+                double stroke = rec.TryGetProperty("railCapStrokeM", out JsonElement se) && se.ValueKind == JsonValueKind.Number ? se.GetDouble() : 0.40;
                 if (s == null)
-                    Console.WriteLine($"  note: catchArms of {part}: {p.Name} '{strip}' is no actuator of the export yet; the DLL runs that strip force-only");
+                    Console.WriteLine($"  note: catchArms of {part}: {p.Name} '{cap}' is no actuator of the export yet; the DLL runs that rail cap force-only");
                 else if (s.Kind != "translate" || s.Rides != arm)
-                    problems.Add($"catchArms of {part}: {p.Name} '{strip}' must be a translate actuator riding {arm}");
+                    problems.Add($"catchArms of {part}: {p.Name} '{cap}' must be a translate actuator riding {arm}");
                 else if (assets.Root!.Elements("SubPart").FirstOrDefault(e => (string?)e.Attribute("Id") == s.Subpart) is { } sx
                     && (sx.Descendants("Box").Any() || sx.Descendants("Sphere").Any()))
-                    problems.Add($"catchArms of {part}: {p.Name} '{strip}' has a collider (the strip is a force on the ship, its mesh only for the eye)");
-                Kv(sb, p.Name, strip);
+                    problems.Add($"catchArms of {part}: {p.Name} '{cap}' has a collider (the rail cap is a force on the ship, its mesh only for the eye)");
+                else if (Math.Abs(s.Max - s.Min - stroke) > 0.005 || Math.Abs(s.Max - s.Rest) > 0.005)
+                    problems.Add($"catchArms of {part}: {p.Name} '{cap}' travels {s.Min:0.###}..{s.Max:0.###} m from rest {s.Rest:0.###}, not down the railCapStrokeM {stroke:0.###} m from it");
+                Kv(sb, p.Name, cap);
                 continue;
             }
             if (!ArmsSettingKeys.Contains(p.Name) || p.Value.ValueKind != JsonValueKind.Number)
@@ -245,7 +254,7 @@ static partial class StarbaseActuators
             arm.Pivot[2] + sigma * (pad.X * Math.Sin(phi) + padOffset * Math.Cos(phi)));
         if (Len(padTower - expect) > 0.01)
             problems.Add($"{who}: the pad centre is at {S(padTower)} in the tower frame at rest, and the DLL's arm frame puts it at {S(expect)}");
-        return new ArmGeometry(datumUp, railFace, pad.X, padUp, padOffset, padR, top, bottom, arm.Pivot[0] + datumUp);
+        return new ArmGeometry(datumUp, railFace, pad.X, padUp, padOffset, padR, top, bottom, arm.Pivot[0] + datumUp, rail.X0, rail.X1);
     }
 
     /// <summary>The ship's [[catchPoint]] (towers file) and AFC [[fitting]], from the nose part's two pin spheres.</summary>

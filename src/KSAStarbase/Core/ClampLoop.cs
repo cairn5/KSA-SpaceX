@@ -18,6 +18,12 @@ internal sealed class ClampLoop
     public double Command, Integral, Delta, Filtered;
     public bool HasMeasurement;
 
+    /// <summary>
+    /// The last step's trim was held at an end in the direction it would go: +1 wanting more interference than its caps
+    /// allow (the hull farther than the pose's reference), -1 wanting to back off past none (the hull nearer), else 0.
+    /// </summary>
+    public int Pinned;
+
     // The largest command since the reset: a ramp up or down runs at the setpoint's (or this) size over RampS.
     private double _peak;
 
@@ -27,6 +33,7 @@ internal sealed class ClampLoop
     {
         Command = 0.0;
         Integral = 0.0;
+        Pinned = 0;
         Delta = 0.0;
         Filtered = 0.0;
         HasMeasurement = false;
@@ -67,6 +74,7 @@ internal sealed class ClampLoop
         Command += Math.Clamp(setpoint - Command, -rate * dt, rate * dt);
 
         HasMeasurement = double.IsFinite(measured);
+        Pinned = 0;
         if (HasMeasurement)
         {
             double dtm = dt * Math.Clamp(share, 0.0, 1.0);
@@ -74,9 +82,15 @@ internal sealed class ClampLoop
             double next = Integral + Spec.GainPerS * (Command - Filtered) * dtm;
             // Frozen while the interference is held at a cap in the direction it would push.
             double wanted = (Command + next) / kHat;
-            if (!((wanted > Spec.MaxDeltaM && next > Integral) || (wanted < 0.0 && next < Integral)))
+            if (wanted > Spec.MaxDeltaM && next > Integral)
+                Pinned = 1;
+            else if (wanted < 0.0 && next < Integral)
+                Pinned = -1;
+            else
                 Integral = next;
             // The trim never more than doubles the command, and goes to zero with it.
+            if (Integral > Command && Command > 0.0)
+                Pinned = 1;
             Integral = Math.Clamp(Integral, -Command, Command);
         }
         else

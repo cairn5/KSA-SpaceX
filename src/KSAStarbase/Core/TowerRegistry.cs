@@ -67,7 +67,24 @@ internal static partial class TowerRegistry
         var points = new List<CatchPointSpec>();
         CatchDeclarationFile.ReadFolders(folderList, arms, points, notes);
         CatchRegistry.Set(arms, points, All, notes);
+        // The catch arms' pair rule goes on their tower, for the limiter (every move, by hand or by the catch).
+        if (CatchRegistry.Arms.Count > 0)
+            Set(All.Select(t => WithPairs(t, CatchRegistry.ArmsOf(t.PartId))).ToList(), Sites);
         return new TowerLoadReport(All, Sites, files, notes);
+    }
+
+    /// <summary>The tower with its catch arms' pair rule (<see cref="PairLimitSpec"/>), or as it is without arms, a rule turned off or a hinge with no pivot.</summary>
+    internal static TowerSpec WithPairs(TowerSpec tower, CatchArmsSpec? arms)
+    {
+        if (arms == null || !(arms.PairClearM > 0.0))
+            return tower;
+        int p = tower.IndexOf(arms.Port), s = tower.IndexOf(arms.Starboard);
+        if (p < 0 || s < 0 || tower.Actuators[p].Pivot is not { } pp || tower.Actuators[s].Pivot is not { } sp)
+            return tower;
+        ActuatorSpec a = tower.Actuators[p], b = tower.Actuators[s];
+        var fp = new ArmFrame(+1, pp.Y, pp.Z, pp.X + arms.DatumUpM, arms, a.DisplayBase, a.Min, a.Max);
+        var fs = new ArmFrame(-1, sp.Y, sp.Z, sp.X + arms.DatumUpM, arms, b.DisplayBase, b.Min, b.Max);
+        return tower with { Pairs = [new PairLimitSpec(p, s, fp, fs)] };
     }
 
     internal static void Reset()

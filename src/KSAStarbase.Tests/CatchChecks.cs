@@ -28,8 +28,8 @@ internal static class CatchChecks
 
     private static (CatchArmsSpec Arms, CatchPointSpec Point) Specs() => CatchSim.Specs();
 
-    private static ArmFrame Port(CatchArmsSpec a) => new(+1, 10.5, 0.35, 120.0, a, 60.0, -68.0, 0.0);
-    private static ArmFrame Stbd(CatchArmsSpec a) => new(-1, 10.5, -0.35, 120.0, a, 60.0, -68.0, 0.0);
+    private static ArmFrame Port(CatchArmsSpec a) => new(+1, 10.5, 0.35, 120.0, a, 60.0, CatchSim.MinValue, 0.0);
+    private static ArmFrame Stbd(CatchArmsSpec a) => new(-1, 10.5, -0.35, 120.0, a, 60.0, CatchSim.MinValue, 0.0);
 
     private static ShipAxis Vertical(double y, double z, double cx = 120.0) => new(new TowerVec3(cx, y, z), new TowerVec3(1, 0, 0), new TowerVec3(0, 0, 1), default);
 
@@ -42,7 +42,7 @@ internal static class CatchChecks
         Check("T0: the catch tables read with no note", arms.Count == 1 && points.Count == 1 && notes.Count == 0, string.Join(" | ", notes));
         CatchArmsSpec a = arms[0];
         CatchPointSpec p = points[0];
-        Check("T0: the arms' geometry and the drive defaults", a.Port == "PORT" && a.Starboard == "STBD" && Near(a.RailFaceM, 5.55) && Near(a.PadFaceM, 5.47, 1e-12)
+        Check("T0: the arms' geometry and the drive defaults", a.Port == "PORT" && a.Starboard == "STBD" && Near(a.RailFaceM, 4.25) && Near(a.PadFaceM, 4.17, 1e-12)
             && Near(a.StandoffM, 12.0) && Near(a.CloseSlope, 0.25) && a.Drive == ArmDriveSpec.Default && a.Clamp == ClampSpec.Default);
         notes.Clear();
         var bare = new List<CatchArmsSpec>();
@@ -52,16 +52,16 @@ internal static class CatchChecks
         Check("T0: catch arms without standoffM or closeSlope take the 12 m standoff and the 1:4 line", bare.Count == 1 && notes.Count == 0
             && Near(bare[0].StandoffM, CatchArmsSpec.DefaultStandoffM) && Near(bare[0].StandoffM, 12.0) && Near(bare[0].CloseSlope, 0.25), string.Join(" | ", notes));
         Check("strips: catch arms without strip keys take the design's strips (0.40 m, on), with no actuators named", bare[0].Strips == StripSpec.Default
-            && bare[0].Strips.Enabled && bare[0].StripPort == "" && bare[0].StripStarboard == "");
+            && bare[0].Strips.Enabled && bare[0].RailCapPort == "" && bare[0].RailCapStarboard == "");
         var stripArms = new List<CatchArmsSpec>();
-        CatchDeclarationFile.Parse(["[[catchArms]]", "part = \"S1\"", "port = \"P\"", "starboard = \"S\"", "stripPort = \"SP\"", "stripStbd = \"SS\"",
-            "stripStrokeM = 0.3", "stripSupport = 0.9", "stripDampingRatio = 1.5", "stripRampM = 0.02", "stripFriction = 0.5", "stripFadeS = 2"], "t", stripArms, [], notes);
+        CatchDeclarationFile.Parse(["[[catchArms]]", "part = \"S1\"", "port = \"P\"", "starboard = \"S\"", "railCapPort = \"SP\"", "railCapStbd = \"SS\"",
+            "railCapStrokeM = 0.3", "railCapSupport = 0.9", "railCapDampingRatio = 1.5", "railCapRampM = 0.02", "railCapFriction = 0.5", "railCapFadeS = 2"], "t", stripArms, [], notes);
         Check("strips: every strip key reads", stripArms.Count == 1 && notes.Count == 0 && stripArms[0].Strips == new StripSpec(0.3, 0.9, 1.5, 0.02, 0.5, 2.0)
-            && stripArms[0].StripPort == "SP" && stripArms[0].StripStarboard == "SS", string.Join(" | ", notes));
-        CatchDeclarationFile.Parse(["[[catchArms]]", "part = \"S2\"", "port = \"P\"", "starboard = \"S\"", "stripStrokeM = 0"], "t", stripArms, [], notes);
+            && stripArms[0].RailCapPort == "SP" && stripArms[0].RailCapStarboard == "SS", string.Join(" | ", notes));
+        CatchDeclarationFile.Parse(["[[catchArms]]", "part = \"S2\"", "port = \"P\"", "starboard = \"S\"", "railCapStrokeM = 0"], "t", stripArms, [], notes);
         Check("strips: a stroke of 0 reads, and turns them off", stripArms.Count == 2 && notes.Count == 0 && !stripArms[1].Strips.Enabled, string.Join(" | ", notes));
-        foreach (string bad in new[] { "stripSupport = 1.2", "stripStrokeM = 0.6", "stripStrokeM = -0.1", "stripRampM = 0", "stripFadeS = 0", "stripPort = \"P\"",
-            "stripStbd = \"S\"" })
+        foreach (string bad in new[] { "railCapSupport = 1.2", "railCapStrokeM = 0.6", "railCapStrokeM = -0.1", "railCapRampM = 0", "railCapFadeS = 0", "railCapPort = \"P\"",
+            "railCapStbd = \"S\"" })
         {
             notes.Clear();
             int had = stripArms.Count;
@@ -124,19 +124,24 @@ internal static class CatchChecks
             CatchRegistry.Set(liveArms, livePoints, [liveTower], keptNotes);
             // The strips' actuators come with the next Blender build and Bundle export (2026-11-29): until then the live
             // tower has none, and the registry keeps the arms with one note per strip, its spring on (CatchStrips).
-            bool stripsShown = la.StripPort.Length == 0 || liveTower.IndexOf(la.StripPort) >= 0;
+            bool stripsShown = la.RailCapPort.Length == 0 || liveTower.IndexOf(la.RailCapPort) >= 0;
             Check("T0: the registry keeps the live arms on the live tower's two hinges (a strip not in the prefab yet is only noted)",
                 CatchRegistry.ArmsOf(TowerPart) != null && keptNotes.All(n => n.Contains("is not shown") && n.Contains("its spring still works"))
                 && keptNotes.Count == (stripsShown ? 0 : 2), string.Join(" | ", keptNotes));
             CatchRegistry.Reset();
             Check("T0: the live strips: 0.40 m stroke, 0.95 support, critically damped, 5 cm ramp, mu 0.95, 1 s fade, named for the eye",
-                la.Strips == new StripSpec(0.40, 0.95, 1.0, 0.05, 0.95, 1.0) && la.StripPort == "STRIP-PORT" && la.StripStarboard == "STRIP-STBD",
-                $"{la.Strips} {la.StripPort}/{la.StripStarboard}");
+                la.Strips == new StripSpec(0.40, 0.95, 1.0, 0.05, 0.95, 1.0) && la.RailCapPort == "RAILCAP-PORT" && la.RailCapStarboard == "RAILCAP-STBD",
+                $"{la.Strips} {la.RailCapPort}/{la.RailCapStarboard}");
             // The user's settings: the 12 deg/s catch rate, the 100 kN clamp, and (2026-11-29, changed deliberately from 8.6 m:
             // the user, "the chopsticks start too narrow, too close together"; the arms now close on the time to go, so a wide
             // start no longer closes late) the 12 m standoff; the 1:4 closing line is still declared, no longer flown.
-            Check("T0: the live arms: rail face 5.55, pad face 5.47 at (21.5, -4), datum at the hinge, the user's settings",
-                la.PartId == TowerPart && la.Port == "PORT" && la.Starboard == "STBD" && Near(la.RailFaceM, 5.55, 1e-9) && Near(la.PadFaceM, 5.47, 1e-9)
+            // Changed deliberately 2026-11-29 (the user: the arms parallel when closed on the booster, not pinching; "set a
+            // little too wide apart"): the beams 1.3 m nearer their hinge lines, the hinges where they were, so at rest the rail
+            // faces stand 4.60 m off the catch axis all along (they were 5.90; 5.55 from the hinge line), the pads snug on the
+            // 9 m hull; the rail's run along the arm and the pair rule's metre for the swing of the pair.
+            Check("T0: the live arms: rail face 4.25, pad face 4.17 at (21.5, -4), datum at the hinge, the rail 9-35 m along, the user's settings",
+                la.PartId == TowerPart && la.Port == "PORT" && la.Starboard == "STBD" && Near(la.RailFaceM, 4.25, 1e-9) && Near(la.PadFaceM, 4.17, 1e-9)
+                && Near(la.RailRootAlongM, 9.0, 1e-9) && Near(la.RailTipAlongM, 35.0, 1e-9) && Near(la.PairClearM, 1.0)
                 && Near(la.PadAlongM, 21.5, 1e-9) && Near(la.PadUpM, -4.0, 1e-9) && Near(la.DatumUpM, 0.0, 1e-9) && la.ArmTopM == 0.0 && la.ArmBottomM < -7.0
                 && Near(la.StandoffM, 12.0) && Near(la.CloseSlope, 0.25) && Near(la.Drive.CatchRateDeg, 12.0) && Near(la.Clamp.DefaultN, 100000.0),
                 $"rail {la.RailFaceM} pad {la.PadFaceM} bottom {la.ArmBottomM}");
@@ -183,10 +188,12 @@ internal static class CatchChecks
                 }
         Check("T1: FK(IK(D)) = D for the rail line and the pad sphere", round, $"worst {worst:E2} m");
 
-        Check("T1: 5.9 m from the rail face is φ 0", Math.Abs(port.SolveLine(5.9, a.RailFaceM, at, out _)) < 1e-6);
-        Check("T1: 5.1494 m is φ -2 deg", Math.Abs(port.SolveLine(5.1494, a.RailFaceM, at, out _) / Deg + 2.0) < 0.002);
+        // Changed deliberately 2026-11-29 (the arms parallel when closed): 4.60 m from the rail face is rest (yaw 0), the floor
+        // on the 9 m hull 0.08 deg open of it (it was 5.90 m and -3.39 deg on the old wide beams).
+        Check("T1: 4.60 m from the rail face is φ 0", Math.Abs(port.SolveLine(4.60, a.RailFaceM, at, out _)) < 1e-6);
+        Check("T1: 3.8495 m is φ -2 deg", Math.Abs(port.SolveLine(3.8495, a.RailFaceM, at, out _) / Deg + 2.0) < 0.002);
         double floor = port.Target(p.BodyRadiusM + a.GapM, centre, out ArmReach reach);
-        Check("T1: the floor (pad face 5.47, R + 0.05) is φ -3.39 deg (value -63.39)", Math.Abs(floor / Deg + 3.385) < 0.01 && Math.Abs(port.ValueOfPhi(floor) + 63.385) < 0.01
+        Check("T1: the floor (pad face 4.17, R + 0.05) is φ +0.08 deg (value -59.92)", Math.Abs(floor / Deg - 0.0799) < 0.001 && Math.Abs(port.ValueOfPhi(floor) + 59.920) < 0.001
             && reach == ArmReach.None, $"{floor / Deg:0.0000} deg");
         Check("T1: the floor's rail face is 4.63 m from the axis, inside the pins' 4.786", Math.Abs(port.RailDistance(floor, at) - 4.63) < 0.005 && port.RailDistance(floor, at) < p.PinCentreOut,
             $"{port.RailDistance(floor, at):0.0000}");
@@ -207,19 +214,42 @@ internal static class CatchChecks
         double railBottom = port.SolveLine(4.55 / c2, a.RailFaceM, tilted.At(port.BottomX), out _);
         Check("T1: the target is the most open of the pad and the rail at the arm's top and bottom",
             Math.Abs(mo - Math.Max(padOnly, Math.Max(railTop, railBottom))) < 1e-12);
-        port.Target(4.55, Vertical(32.0, -2.5), out ArmReach far);
+
+        // The pad on the hull: its surface at the asked distance from the axis line itself (PadGap's), however she leans;
+        // the clearance's d / cos(tilt) holds it off her by up to d (1/cos - 1) for a lean across the pad (6 mm at 3 deg).
+        bool onLine = true;
+        double worstLine = 0.0, clearanceOff = 0.0;
+        foreach (double deg in new[] { 0.0, 1.0, 3.0, 6.0 })
+            foreach ((double ay, double az) in new[] { (1.0, 0.0), (0.0, 1.0), (0.6, -0.8) })
+                foreach (double e in new[] { -1.0, 0.0, 0.8 })
+                {
+                    double t = deg * Deg;
+                    ShipAxis leant = new(new TowerVec3(120, 32, e), new TowerVec3(Math.Cos(t), ay * Math.Sin(t), az * Math.Sin(t)), new TowerVec3(0, 0, 1), default);
+                    double phi = port.PadTarget(p.BodyRadiusM + a.GapM, leant, out bool sat);
+                    if (sat)
+                        continue;
+                    double err = Math.Abs(port.PadGap(phi, leant, p.BodyRadiusM) - a.GapM);
+                    worstLine = Math.Max(worstLine, err);
+                    onLine &= err < 1e-6;
+                    clearanceOff = Math.Max(clearanceOff, port.PadGap(port.SolvePad((p.BodyRadiusM + a.GapM) / Math.Cos(t), leant.At(port.PadX), out _), leant, p.BodyRadiusM) - a.GapM);
+                }
+        Check("T1: the pad on the hull sits at the asked gap from her axis line however she leans", onLine,
+            $"worst {worstLine:E2} m (the clearance's pad sits up to {clearanceOff * 1000:0.0} mm off)");
+        port.Target(4.55, Vertical(32.0, -13.0), out ArmReach far);
         port.Target(14.0, Vertical(32.0, 0.0), out ArmReach open);
         Check("T1: out of reach on the closing side, at the open limit on the other", far.HasFlag(ArmReach.OutOfReach) && open == ArmReach.None
-            && new ArmFrame(+1, 10.5, 0.35, 120.0, a, 60.0, -68.0, -50.0).Target(14.0, centre, out ArmReach o2) > 0 && o2.HasFlag(ArmReach.AtOpen));
+            && new ArmFrame(+1, 10.5, 0.35, 120.0, a, 60.0, CatchSim.MinValue, -50.0).Target(14.0, centre, out ArmReach o2) > 0 && o2.HasFlag(ArmReach.AtOpen));
         double reachE = 0.0;
-        for (double e = 0.0; e < 3.0; e += 0.01)
+        for (double e = 0.0; e < 15.0; e += 0.01)
         {
             port.Target(4.55, Vertical(32.0, -e), out ArmReach r);
             if (r.HasFlag(ArmReach.OutOfReach))
                 break;
             reachE = e;
         }
-        Check("T1: with the closing limit at -68 the floor reaches about ±1.7 m lateral", reachE >= 1.6 && reachE <= 1.85, $"{reachE:0.00} m");
+        // Changed deliberately 2026-11-29 (the pair swing): one arm alone on its -28 deg stop reaches a hull 11.5 m across (it was
+        // 1.7 m on the old -8); what limits a catch across the arms is the pins on the turned rails and the pair rule (PairChecks).
+        Check("T1: with the closing limit at -88 (yaw -28) one arm alone reaches a hull about 11.5 m across", reachE >= 11.0 && reachE <= 12.0, $"{reachE:0.00} m");
 
         // The funnel: y = x, the floor, a tangent parabola between, continuous with |ds/ddz| <= 1.
         bool smooth = true;
@@ -1006,9 +1036,10 @@ internal static class CatchChecks
             double phi = want * Deg;
             return Math.Min(pf.PadDistance(phi, at.At(pf.PadX)), Math.Min(pf.RailDistance(phi, at.At(pf.TopX)), pf.RailDistance(phi, at.At(pf.BottomX))));
         }
-        // Off the target that is about |Ez| + R + flapReach + 1 m: a little less, as the opened arm leans across the axis.
+        // Off the target that is about |Ez| + R + flapReach + 1 m: a little less, as the opened arm leans across the axis (0.53 m
+        // less since 2026-11-29: the beams 1.3 m nearer their hinge lines open 3.5 deg further for the same clearance).
         Check("S1: ... its nearest face R + flapReach + 1 m off the ship's axis, about |Ez| + that off the target's", Math.Abs(Face(six) - clearM) < 1e-3
-            && Face(Vertical(32, 0)) >= 6.0 + clearM - 0.5, $"{Face(six):0.000} m off the ship, {Face(Vertical(32, 0)):0.000} m off the target");
+            && Face(Vertical(32, 0)) >= 6.0 + clearM - 0.75, $"{Face(six):0.000} m off the ship, {Face(Vertical(32, 0)):0.000} m off the target");
         Check("S1: ... the far arm stays at the standoff", Math.Abs(soon.StarDeg(1) - standoffDeg) < 1e-6, $"{soon.StarDeg(1):0.00} deg");
 
         // S1: a ship beyond an arm (17 m off, outside the jaws): that arm never opens toward it, the other opens fully.
@@ -1029,7 +1060,8 @@ internal static class CatchChecks
         ArmFrame port = Port(arms);
         double floorValue = port.ValueOfPhi(port.Target(p.BodyRadiusM + arms.GapM, Vertical(32, 0), out _));
 
-        // The approach: a pad pushing at more than half the clamp ends it, and the force loop takes over.
+        // The approach: an arm whose pad touches (here at the floor's gap, the hull 5 cm nearer than declared) ends its own
+        // approach, and its force loop takes over about the hull where its pad found her; the other arm closes on.
         ShipAxis resting = Vertical(32, 0, 120 - p.OffsetBelowPinsM);
         var core = new CatchCore(arms);
         core.Adopt(Input(arms, p, 5.0, resting, value: floorValue));
@@ -1037,14 +1069,20 @@ internal static class CatchChecks
         core.Step(Input(arms, p, 5.02, resting, value: floorValue, c: new CatchCommands { Clamp = true }, forces: loaded));
         bool approaching = core.Modes.All(x => x == ArmMode.Approach);
         core.Step(Input(arms, p, 5.04, resting, value: floorValue, forces: loaded with { PadPort = 60e3 }));
-        Check("T6: a pad pushing over half the clamp ends the approach (force loop)", approaching && core.Modes.All(x => x == ArmMode.Force), string.Join(",", core.Modes));
+        Check("T6: a pad touching ends its own arm's approach (force loop), the other's goes on", approaching && core.Modes[0] == ArmMode.Force
+            && core.Modes[1] == ArmMode.Approach, string.Join(",", core.Modes));
+        double posedGap = port.PadGap(port.PhiOfValue(floorValue), resting, p.BodyRadiusM);
+        Check("T6: ... its force loop posed about the hull where its pad found her, not the declared one", core.Arms[0].GapTargetM > posedGap - 1e-9
+            && core.Arms[0].GapTargetM < posedGap + 1e-3, $"{core.Arms[0].GapTargetM * 1000:0.000} mm against the posed {posedGap * 1000:0.000} mm");
+        core.Step(Input(arms, p, 5.06, resting, value: floorValue, forces: loaded with { PadPort = 100e3, PadStbd = 2e3 }));
+        Check("T6: ... and the other's on its own touch", core.Modes.All(x => x == ArmMode.Force), string.Join(",", core.Modes));
 
-        // An abort in the force loop: the arms freeze on the hull, their interference let go.
+        // An abort in the force loop: the arms freeze on the hull as their pads found her, their interference let go.
         for (int i = 0; i < 30; i++)
-            core.Step(Input(arms, p, 5.06 + i * 0.02, resting, value: floorValue, forces: loaded with { PadPort = 100e3, PadStbd = 100e3 }));
+            core.Step(Input(arms, p, 5.08 + i * 0.02, resting, value: floorValue, forces: loaded with { PadPort = 100e3, PadStbd = 100e3 }));
         core.Step(Input(arms, p, 5.7, resting, value: floorValue, c: new CatchCommands { Abort = true }, forces: loaded with { PadPort = 100e3, PadStbd = 100e3 }));
         Check("T9: an abort in the force loop freezes the arms on the hull, not into it", core.State == CatchState.Hold && core.Modes.All(x => x == ArmMode.Frozen)
-            && core.Arms.All(a => Math.Abs(a.GapM) < 1e-6), $"{core.Arms[0].GapM * 1e6:0.0} / {core.Arms[1].GapM * 1e6:0.0} um");
+            && core.Arms.All(a => a.GapM > posedGap - 1e-6 && a.GapM < posedGap + 1e-3), $"{core.Arms[0].GapM * 1e6:0.0} / {core.Arms[1].GapM * 1e6:0.0} um, found at {posedGap * 1e6:0.0} um");
 
         // The limiter held the arm back last tick: the plant starts from where the arm is.
         var c2 = new CatchCore(arms);

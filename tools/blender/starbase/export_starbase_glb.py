@@ -402,7 +402,7 @@ def compile_layout():
             "unit": "m" if o["ksa_actuator"] == "translate" else "deg",
             "displayBase": o.get("ksa_display_base", 0.0),
             "rides": rides_name,
-            # back to rest by itself whenever nothing drives it (a catch strip: KSAStarbase's ActuatorSpec.Returns)
+            # back to rest by itself whenever nothing drives it (a rail cap: KSAStarbase's ActuatorSpec.Returns)
             "returns": bool(o.get("ksa_returns", False)),
         })
     return atlases, prefabs, kinds, sorted(out, key=lambda a: (a["part"], a["subpart"]))

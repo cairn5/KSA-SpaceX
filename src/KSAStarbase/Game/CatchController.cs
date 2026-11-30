@@ -28,7 +28,7 @@ internal sealed class CatchController : ITowerTracker
     public readonly int[] Frozen;
 
     /// <summary>The strips' translate actuators, or -1: none declared, or not a translate riding its arm. One the prefab has no subpart for is skipped at each pose.</summary>
-    public readonly int StripPort, StripStbd;
+    public readonly int RailCapPort, RailCapStbd;
 
     /// <summary>KSASTARBASE_PAD_SPRING=0: the snug closes the arms as ever, but the pads push nothing.</summary>
     internal const string PadSpringVariable = "KSASTARBASE_PAD_SPRING";
@@ -76,7 +76,7 @@ internal sealed class CatchController : ITowerTracker
         // would cut her engine for a 2.8 m/s drop: the catch then runs without them, CONTACT on the rails as before.
         bool strips = spec.Strips.Enabled && StripForcePatch.Applied;
         if (spec.Strips.Enabled && !StripForcePatch.Applied)
-            Log.WarnOnce("strips-off:" + tower.PartId, $"The catch strips of '{tower.Name}' are off, because their force patch is not on: CONTACT is on the rails, as before them.");
+            Log.WarnOnce("strips-off:" + tower.PartId, $"The rail caps' spring of '{tower.Name}' is off, because its force patch is not on: CONTACT is on the rails' hard stop, as before it.");
         CatchArmsSpec core = strips ? spec : spec with { Strips = spec.Strips with { StrokeM = 0.0 } };
         // The pads' spring rides the strips' patch; KSASTARBASE_PAD_SPRING=0 turns it off (the snug still closes the arms).
         if (!StripForcePatch.Applied || System.Environment.GetEnvironmentVariable(PadSpringVariable)?.Trim() == "0")
@@ -84,11 +84,11 @@ internal sealed class CatchController : ITowerTracker
         Core = new CatchCore(core);
         Port = tower.IndexOf(spec.Port);
         Stbd = tower.IndexOf(spec.Starboard);
-        StripPort = StripIndex(tower, spec.StripPort, spec.Port, strips);
-        StripStbd = StripIndex(tower, spec.StripStarboard, spec.Starboard, strips);
-        if (strips && (StripPort < 0 || StripStbd < 0))
-            Log.InfoOnce("strips-force-only:" + tower.PartId, $"The catch strips of '{tower.Name}' run force-only: "
-                + (spec.StripPort.Length == 0 && spec.StripStarboard.Length == 0 ? "no strip actuators are declared" : "the tower has no strip actuators to show them yet")
+        RailCapPort = RailCapIndex(tower, spec.RailCapPort, spec.Port, strips);
+        RailCapStbd = RailCapIndex(tower, spec.RailCapStarboard, spec.Starboard, strips);
+        if (strips && (RailCapPort < 0 || RailCapStbd < 0))
+            Log.InfoOnce("strips-force-only:" + tower.PartId, $"The rail caps of '{tower.Name}' run force-only: "
+                + (spec.RailCapPort.Length == 0 && spec.RailCapStarboard.Length == 0 ? "no rail cap actuators are declared" : "the tower has no rail cap actuators to show them yet")
                 + " (the next Blender build and Bundle export adds them). The spring on the ship is the same.");
         ClampSetpointN = spec.Clamp.DefaultN;
         var frozen = new List<int>();
@@ -156,7 +156,7 @@ internal sealed class CatchController : ITowerTracker
     {
         CatchCore c = Core;
         string at = c.Dz is double dz && double.IsFinite(dz)
-            ? $" (catch point {dz:0.00} m over the rail top, {c.CEz:+0.00;-0.00} m across, {c.CEy:+0.00;-0.00} m along; pins {c.PinHeight:0.00} m up; tilt {c.AxisTiltDeg:0.0}, roll {c.RollDeg:0.0} deg)"
+            ? $" (catch point {dz:0.00} m over the rail top, {c.CEz:+0.00;-0.00} m across, {c.CEy:+0.00;-0.00} m along; pins {c.PinHeight:0.00} m up; tilt {c.AxisTiltDeg:0.0}, roll {c.RollDeg:0.0} deg to the arms; pair swing {c.SwingDeg:+0.00;-0.00}, spread {c.SpreadDeg:+0.00;-0.00} deg)"
             : "";
         if (c.State != before)
             Log.Info($"Catch on '{t.Spec.Name}': {before.ToString().ToUpperInvariant()} > {c.State.ToString().ToUpperInvariant()}: {c.Machine.Reason}{at}.");
@@ -199,7 +199,7 @@ internal sealed class CatchController : ITowerTracker
         {
             LaunchTowers.Drive(t, Port, this, Core.Arms[0].PoseValue, Core.Arms[0].PoseVelocity);
             LaunchTowers.Drive(t, Stbd, this, Core.Arms[1].PoseValue, Core.Arms[1].PoseVelocity);
-            PoseStrips(t);
+            PoseRailCaps(t);
         }
         PublishStrips(t);
         SyncCaught(t);
@@ -207,19 +207,19 @@ internal sealed class CatchController : ITowerTracker
             LaunchTowers.Release(t, this);
     }
 
-    private static int StripIndex(TowerSpec tower, string strip, string arm, bool on)
-        => on && strip.Length > 0 && CatchRegistry.StripActuatorProblem(tower, strip, arm).Length == 0 ? tower.IndexOf(strip) : -1;
+    private static int RailCapIndex(TowerSpec tower, string strip, string arm, bool on)
+        => on && strip.Length > 0 && CatchRegistry.RailCapActuatorProblem(tower, strip, arm).Length == 0 ? tower.IndexOf(strip) : -1;
 
     /// <summary>Whether the strip actuator has a subpart to pose (a prefab built before the strips has none: TowerState.Bind).</summary>
-    public static bool StripShown(TowerHandle t, int index) => index >= 0 && (uint)index < (uint)t.State.Subparts.Length && t.State.Subparts[index] != null;
+    public static bool RailCapShown(TowerHandle t, int index) => index >= 0 && (uint)index < (uint)t.State.Subparts.Length && t.State.Subparts[index] != null;
 
     // The strips under the pins (or springing back up), when the prefab has them. One nothing drives returns by itself (ActuatorSpec.Returns).
-    private void PoseStrips(TowerHandle t)
+    private void PoseRailCaps(TowerHandle t)
     {
         for (int i = 0; i < 2; i++)
         {
-            int index = i == 0 ? StripPort : StripStbd;
-            if (!StripShown(t, index))
+            int index = i == 0 ? RailCapPort : RailCapStbd;
+            if (!RailCapShown(t, index))
                 continue;
             double value = Core.Strips.Sides[i].Value;
             double velocity = LastDt > 0.0 ? (value - _stripPosed[i]) / LastDt : 0.0;

@@ -26,23 +26,26 @@ internal sealed class CatchSim
         "part = \"KSAStarbase_Prefab_TowerA\"",
         "port = \"PORT\"",
         "starboard = \"STBD\"",
-        "railFaceM = 5.55",
+        "railFaceM = 4.25",
         "padAlongM = 21.5",
         "padUpM = -4.0",
-        "padOffsetM = 5.97",
+        "padOffsetM = 4.67",
         "padRadiusM = 0.5",
         "armTopM = 0",
         "armBottomM = -7.5",
+        "railRootAlongM = 9",
+        "railTipAlongM = 35",
+        "pairClearM = 1",
         "standoffM = 12",
         "closeSlope = 0.25",
         "gapM = 0.05",
         "blendM = 2.0",
-        "stripStrokeM = 0.4",
-        "stripSupport = 0.95",
-        "stripDampingRatio = 1",
-        "stripRampM = 0.05",
-        "stripFriction = 0.95",
-        "stripFadeS = 1",
+        "railCapStrokeM = 0.4",
+        "railCapSupport = 0.95",
+        "railCapDampingRatio = 1",
+        "railCapRampM = 0.05",
+        "railCapFriction = 0.95",
+        "railCapFadeS = 1",
         "[[catchPoint]]",
         "part = \"KSAStarship_Prefab_NoseA\"",
         "name = \"Starship\"",
@@ -69,7 +72,7 @@ internal sealed class CatchSim
 
     public const double DatumX = 120.0;
     public const double TargetY = 32.0;
-    public const double MinValue = -68.0;
+    public const double MinValue = -88.0;
     public const double G = 9.81;
 
     public readonly CatchArmsSpec Arms;
@@ -116,6 +119,34 @@ internal sealed class CatchSim
     /// carry what the strips do not (the fade hands them the weight).
     /// </summary>
     public bool Heave;
+
+    /// <summary>
+    /// The true hull at each pad (0 port, 1 starboard) stands this far proud of her declared radius, m (negative: short of
+    /// it): a faceted collider, a lean the axis does not show. The contact model's pads meet her there.
+    /// </summary>
+    public readonly double[] PadHullOffsetM = new double[2];
+
+    /// <summary>
+    /// The rocking mode: once seated, the hull swings about her pin line (tower Z through the pins on the rail tops) as the
+    /// rigid pendulum she is, from <see cref="RockDeg"/> over, under gravity and the pads' friction alone (μ
+    /// <see cref="PadFriction"/> on each pad's push, against the hull's slide along the pad); the pads push straight across,
+    /// so without friction nothing the tower does turns her. 20:50 on 2026-11-29 (p5): seated, Held and the engine cut,
+    /// she rocked 0-3 deg for 75 s in CLAMP with both pads off her, until she broke up.
+    /// </summary>
+    public double RockDeg, PadFriction;
+
+    /// <summary>Once landed, the starboard pad's contact is filed under other (its normal or point off the classifier's pad), as a pad the sensor does not see.</summary>
+    public bool StbdPadUnseen;
+
+    /// <summary>How far the rocking hull swung over her last free swing period, deg, and how far over she is now (the rocking mode).</summary>
+    public double RockRangeDeg => _rockPeak.Count == 0 ? 0.0 : _rockPeak.Max(x => x.Deg) - _rockPeak.Min(x => x.Deg);
+    public double RockTiltDeg => _rockTheta / TowerKinematics.DegToRad;
+
+    /// <summary>That last period's swing as the pads' mean speed along her, m/s: the swing times the deeper pad's lever under the pin line, over her free period.</summary>
+    public double RockPadMps => _rockPeriod > 0.0 ? RockRangeDeg * TowerKinematics.DegToRad * Math.Max(Math.Abs(DatumX - Port.PadX), Math.Abs(DatumX - Stbd.PadX)) / _rockPeriod : 0.0;
+    private double _rockTheta, _rockOmega, _rockT, _rockPeriod;
+    private bool _rocking;
+    private readonly Queue<(double T, double Deg)> _rockPeak = new();
 
     /// <summary>How long the engine takes to run down after the cut, s (KSA's shutdown is about instant).</summary>
     public double CutRampS = 0.1;
@@ -182,7 +213,14 @@ internal sealed class CatchSim
     private TowerVec3 _pivot, _swingK;
     private double _swingT0, _swingOmega, _swingNeeded, _swingBlockedTheta = double.NaN;
     private bool _firstLower;
-    public double[] LastPadForce = new double[2];
+    public double[] LastPadForce = new double[2], LastRailFaceForce = new double[2];
+
+    /// <summary>The rails' inner faces push the hull where they meet her (filed under other on their side), as the game's do.</summary>
+    public bool RailFaceContact = true;
+
+    /// <summary>The largest pad push (true, not as read) since SEATED, N: at each pad, and at either.</summary>
+    public readonly double[] PeakSeatedPadN = new double[2];
+    public double PeakSeatedN => Math.Max(PeakSeatedPadN[0], PeakSeatedPadN[1]);
     public readonly List<(double T, double F0, double F1, double D0, double D1)> PadTrace = new();
 
     /// <summary>The clamps' filtered (measured) force each frame of a clamped HOLD.</summary>
@@ -220,10 +258,10 @@ internal sealed class CatchSim
         _values[1] = Stbd.ValueOfPhi(Stbd.Target(Arms.StandoffM, axis, out _));
     }
 
-    /// <summary>The arms start open at the catch-ready preset (-35, display 25 deg).</summary>
+    /// <summary>The arms start open at the catch-ready preset (-31, display 29 deg).</summary>
     public CatchSim AtCatchReady()
     {
-        _values[0] = _values[1] = -35.0;
+        _values[0] = _values[1] = -31.0;
         return this;
     }
 
@@ -262,6 +300,13 @@ internal sealed class CatchSim
     {
         if (Swinging)
             return Swung(SwingTheta(t));
+        if (Landed && _rocking)
+        {
+            double th = _rockTheta + _rockOmega * (t - _rockT);
+            TowerVec3 pivot = RockPivot, k = PinZ;
+            TowerVec3 rc = pivot + Rotate(_landedC - pivot, k, th);
+            return new ShipAxis(rc, Rotate(_landedA, k, th), Rotate(_landedPin, k, th), TowerVec3.Cross(k * _rockOmega, rc - pivot), k * _rockOmega);
+        }
         if (Landed)
         {
             // The drift builds up over a second (a held hull cannot jump to a speed).
@@ -298,6 +343,45 @@ internal sealed class CatchSim
         _dvZ += (f.Z / MassKg + lean.Z) * step;
         _dY += _dvY * step;
         _dZ += _dvZ * step;
+    }
+
+    // The rocking hull's pivot: her pin line on the rail tops, over the catch point where she settled.
+    private TowerVec3 RockPivot => new(DatumX, _landedC.Y, _landedC.Z);
+
+    // The rocking mode's step: I θ'' = -m g d sin θ less each pad's friction torque, d the centre of mass under the pivot,
+    // I her inertia across her axis plus m d²; the pads' pushes of the last frame (the contact model's), each pad's lever
+    // its depth under the pivot. Coulomb friction: it holds her once it can stop her within the step and gravity's turn is
+    // inside its grip; else it slides against her turn at its full grip.
+    private void RockStep(double t, double step)
+    {
+        if (!Landed || !(RockDeg != 0.0))
+            return;
+        if (!_rocking)
+        {
+            _rocking = true;
+            _rockTheta = RockDeg * TowerKinematics.DegToRad;
+            _rockOmega = 0.0;
+            _rockT = t;
+            return;
+        }
+        double d = DatumX - (_landedC.X - ComToCatchM);
+        double inertia = InertiaAcross + MassKg * d * d;
+        double gravity = -MassKg * G * d * Math.Sin(_rockTheta), grip = 0.0;
+        for (int i = 0; i < 2; i++)
+        {
+            ArmFrame f = i == 0 ? Port : Stbd;
+            grip += PadFriction * LastPadForce[i] * Math.Abs(DatumX - f.PadX);
+        }
+        if (Math.Abs(_rockOmega) <= grip / inertia * step && Math.Abs(gravity) <= grip)
+            _rockOmega = 0.0;
+        else
+            _rockOmega += (gravity - Math.Sign(_rockOmega) * grip) / inertia * step;
+        _rockTheta += _rockOmega * step;
+        _rockT = t;
+        _rockPeak.Enqueue((t, _rockTheta / TowerKinematics.DegToRad));
+        double period = _rockPeriod = 2.0 * Math.PI * Math.Sqrt(inertia / (MassKg * G * d));
+        while (_rockPeak.Count > 0 && _rockPeak.Peek().T < t - period)
+            _rockPeak.Dequeue();
     }
 
     // The heave: from the pins' first touch of the strip tops, the ship's height under her weight, the strips' push of the
@@ -350,6 +434,7 @@ internal sealed class CatchSim
             Time = t;
             LateralStep(t, step);
             HeaveStep(t, step, w);
+            RockStep(t, step);
             ShipAxis truth = True(t);
 
             // Landing: the lower pin reaches the rail top while a rail is under it; with the other pin higher the hull
@@ -714,7 +799,7 @@ internal sealed class CatchSim
         {
             ArmFrame fr = i == 0 ? Port : Stbd;
             double phi = fr.PhiOfValue(_values[i]);
-            double gap = fr.PadGap(phi, ship, Point.BodyRadiusM);
+            double gap = fr.PadGap(phi, ship, Point.BodyRadiusM) - PadHullOffsetM[i];
             if (PoseQuantumM > 0.0)
                 gap = Math.Round(gap / PoseQuantumM) * PoseQuantumM;
             double force = 0.0;
@@ -729,10 +814,39 @@ internal sealed class CatchSim
             }
             if (i == 0)
                 f.PadPort = force;
+            else if (StbdPadUnseen && Landed)
+            {
+                f.Other += force;
+                f.OtherStbd += force;
+            }
             else
                 f.PadStbd = force;
+            // The rail's inner face on the hull (at the arm's top or bottom edge, whichever is nearer her), filed under other
+            // on its side as the game's classifier files a lateral contact off the pad: the arm's first surface on her for a
+            // catch point about 0.9 m or more along it from the pad (arms2, 2026-11-29). Modelled once she has landed on the
+            // rails (the clamp's phase): before that the sim, as before, has only the pads touch her.
+            if (RailFaceContact && Landed)
+            {
+                double railGap = Math.Min(fr.RailDistance(phi, ship.At(fr.TopX)), fr.RailDistance(phi, ship.At(fr.BottomX))) - Point.BodyRadiusM;
+                if (railGap < 0.0)
+                {
+                    double comX = ship.C.X - ComToCatchM;
+                    double m = ClampLoop.EffectiveMass(MassKg, InertiaAcross, Math.Abs(comX - fr.PadX));
+                    double railN = Math.Min(-railGap, 0.0409) * m * Math.Pow(2.0 * Math.PI * 30.0, 2);
+                    f.Other += railN;
+                    if (i == 0)
+                        f.OtherPort += railN;
+                    else
+                        f.OtherStbd += railN;
+                    LastRailFaceForce[i] = railN;
+                }
+                else
+                    LastRailFaceForce[i] = 0.0;
+            }
             LastPadForce[i] = force;
             PeakPadForce = Math.Max(PeakPadForce, force);
+            if (double.IsFinite(SeatedAt))
+                PeakSeatedPadN[i] = Math.Max(PeakSeatedPadN[i], force);
         }
         if (Landed)
             PadTrace.Add((Time, f.PadPort, f.PadStbd, Core.Clamps[0].Delta, Core.Clamps[1].Delta));

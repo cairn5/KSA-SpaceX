@@ -4,9 +4,11 @@ Five moving subparts, parented to the tower part root:
     Carriage            rides the rails on the tower's two front faces; translates on world Z.
     ChopstickPort       +Y arm, hinged on a vertical axis at (hinge_x, +hinge_y); rides the carriage.
     ChopstickStarboard  -Y arm, its mirror image (its own mesh).
-    CatchStripPort      the sprung catch strip on the port rail (KSAStarbase.dll's CatchStrips): modelled raised
-                        STRIP_S above the rail top, translates down to flush on world Z; rides the port arm.
-    CatchStripStarboard its mirror image on the starboard rail (its own mesh); rides the starboard arm.
+    RailCapPort         the port arm's rail cap, the catch rail along the arm's whole top on its struts: the shock
+                        absorber (KSAStarbase.dll's sprung rail, CatchStrips). Modelled raised RAIL_CAP_STROKE above the
+                        catch datum, it translates straight down (world Z, the arm's up) to it, where it rests on the
+                        fixed sleeves of its struts; rides the port arm.
+    RailCapStarboard    its mirror image on the starboard arm (its own mesh); rides the starboard arm.
 
 Shapes from the photos (research/dl/img/fullstack.jpg; Commons "Tower_and_Booster.jpg" for the arm profile,
 "Starbase launch tower arm, detail" for the root and the white rams, "Construction of Starbase launch tower arm"
@@ -18,7 +20,10 @@ for the pipe members, the Pad 1 aerial crop_pad1.png for the plan):
     axis with three knuckles; the two arms' knuckles interleave (port above each lug level, starboard below)
     between the carriage's knuckle plates. Two stabilizer posts hang under the inner bottom chord near the
     booster station; the catch (landing) rail runs along the inner top edge on dark dampers, flat, with nothing
-    standing on it (no catch-point sleds: the pins land on the bare rail); one catch pad per arm on the inner
+    standing on it (no catch-point sleds: the pins land on the bare rail). As on the real tower, that rail and its
+    struts are the part that moves down under the pins (the user, 2026-11-29 22:20): the rail cap, its own subpart,
+    sprung up by the stroke and pressed down onto the dampers' fixed sleeves (the hard stop, where the arm's catch-rail
+    collider stands, its top the datum). One catch pad per arm on the inner
     face, 4 m below the rail top at the vehicle station, is the only arm surface that meets a hull (the
     bumpers sit just behind the rail face, the stabilizer pads 0.15 m behind it); a narrow walkway (handrails) runs along
     the outer top chord and the outer root
@@ -38,9 +43,17 @@ for the pipe members, the Pad 1 aerial crop_pad1.png for the plan):
 Travel limits are NOT SPEC's (for the SPEC owner; checked with work/chopsticks/clash.py against all components):
   - datum 35..129, not 30..135: below ~34 the parked arms' stabilizers and catch beams reach the mount ring and
     the BQD hood; above ~129.8 the top platform's handrails reach the crown overhang (137.5 m).
-  - arm yaw -8..+60, not -12..+60: the ship catch closes the pads to 4.55 m from the vehicle axis (about
-    -3.4 deg) and needs reach either side of that for a lateral miss (about +/-1.7 m at -8); at -8 the inner
-    rail ends are still 1.95 m apart, and both arms at -12 cross near the tips.
+  - the catch beams are parallel when closed on the 9 m ship: at yaw 0 each rail face stands RAIL_FACE_CLOSED
+    (hull radius + the catch's snug gap + the pad's proud) from the vehicle axis, so the pads sit snug and the beams
+    run straight along the hull instead of pinching in toward the tips. The hinges are SPEC's (0.7 m apart): the
+    beams moved in about them (the root frame narrows to meet them), the hinge points did not.
+  - arm yaw ARM_YAW_MIN..+60 per arm, and a PAIR limit instead of a per-arm inner stop: the two arms rotate together
+    (a swing toward an off-axis ship, each beam staying parallel to the other) and the closing arm of a swing may go
+    well past yaw 0; what must not happen is the pair spreading in so far that the facing rail faces, tips and pads
+    meet, or the root members meet at the hinges. That rule is KSAStarbase.dll's (CatchGeometry.PairGap, the
+    TowerLimiter's pair rule, [[catchArms]] pairClearM / railRootAlongM / railTipAlongM). ARM_YAW_MIN itself is the
+    lockstep clash sweep's (the closing arm's root against the carriage and the other arm, the opening arm moving
+    the other way with it): see ARM_YAW_MIN below.
   - interlock with the QD arm (qd_arm.py): the starboard arm sweeps the QD arm (QD_NOTE below).
 
 The arm datum (top of the catch rail) is SPEC carriage_rest_z at the modelled pose. All geometry is built in
@@ -84,14 +97,52 @@ PAD_R = 0.5              # catch pad: a sphere (collider, and the visual dome) p
 PAD_PROUD = 0.08         #   vehicle station (hinge_to_booster out from the hinge), PAD_DZ below the rail top;
 PAD_DZ = -4.0            #   its innermost point PAD_PROUD in front of the rail face, so it stays the first
                          #   surface on a 4.5 m hull for an along-arm miss up to ~0.9 m
-                         #   (sqrt(e^2 + 5.05^2) - 5.05 <= 0.08); 4 m below the datum is plain hull
-STRIP_S = 0.40           # sprung catch strip (KSAStarbase.dll CatchStrips, [[catchArms]] stripStrokeM): its top
-STRIP_HALF = 4.0         #   STRIP_S above the rail top at rest, over the rail's width at the vehicle station
-STRIP_T = 0.12           #   +/- STRIP_HALF along the arm (the DLL's footprint, CatchStrips.FootprintAlongM), on
-STRIP_RATE = 1.0         #   pistons down into the rail. MESH ONLY, NO _ColPrim_: the spring is a force on the ship
-                         #   (a strip collider would arrest her rigidly at first touch), the rail's collider is the
-                         #   hard stop, and with no collider Bundle's arm measures and AFC's keep-outs are unchanged.
-                         #   The catch poses it under the pins; it goes back up by itself (returns) at STRIP_RATE m/s
+                         #   (sqrt(e^2 + 5.02^2) - 5.02 <= 0.08); 4 m below the datum is plain hull
+CATCH_SNUG = 0.02        # KSAStarbase.dll's snug gap (PadSpringSpec.SnugGapM): the pads this far off the hull, closed
+
+
+def rail_face_closed(S):
+    """The rail face's distance from the vehicle axis with the arms at yaw 0: the closed pose on the 9 m ship, pads
+    snug (CATCH_SNUG) and the beams parallel to the hull. Each beam is built this far from the axis (port coordinates;
+    the hinges stay at SPEC hinge_y)."""
+    return S["booster_d"] / 2.0 + CATCH_SNUG + PAD_PROUD
+
+
+def tips_cross_deg(S):
+    """The angle k (deg) at which the two catch rails' tips meet with both arms closed in by k: hy + a cos k = L sin k,
+    a the rail face's offset from the hinge line, L the arm length (the facing tips, the first parts of the beams to
+    meet)."""
+    hy, a, L = S["hinge_y"], rail_face_closed(S) - S["hinge_y"], S["arm_length"]
+    rho, beta = math.hypot(L, a), math.atan2(a, L)
+    return math.degrees(math.asin(hy / rho) + beta)
+
+
+HINGE_MARGIN_DEG = 1.0   # the hinge columns meet this much later than the rail tips would
+
+
+def hinge_column_angle(S):
+    """The hinge column's direction from its axis (rad, port coordinates, from +X): the root bisector, unless that
+    would let the two columns meet before the rail tips do. The column's inner corner nearest the axis stands at
+    hy + (HCOL_D - HCOL_W/2) sin t - (HCOL_W/2) cos t from the centre line; it reaches it (the other arm's column
+    comes to the same place) at t0, so the columns stand at least t0 + tips_cross_deg + HINGE_MARGIN_DEG out: with
+    the beams parallel when closed the root narrows and its bisector alone (32.7 deg) would let the columns meet at
+    k 5.7, before the tips (7.6). The two arms closing together are the DLL's pair rule's; this keeps the hinge out
+    of it."""
+    hy, d, w = S["hinge_y"], HCOL_D - HCOL_W / 2.0, HCOL_W / 2.0
+    rho, beta = math.hypot(d, w), math.atan2(w, d)             # d sin t - w cos t = rho sin(t - beta) = -hy
+    t0 = beta - math.asin(hy / rho)
+    return t0 + math.radians(tips_cross_deg(S) + HINGE_MARGIN_DEG)
+RAIL_CAP_STROKE = 0.40   # the rail cap's travel (KSAStarbase.dll's sprung rail, [[catchArms]] railCapStrokeM; Bundle
+                         #   checks the actuator against it): at rest its top stands this far above the catch datum, the
+                         #   whole rail on its struts; pressed fully down it is the original rail exactly (top at the
+                         #   datum, bottom on the dampers' sleeves 0.45 m above the top chord, so nothing sinks into the
+                         #   arm and the arm's top did not have to move). MESH ONLY, NO _ColPrim_: the spring is a force
+                         #   on the ship (a rail collider posed under her would arrest her rigidly at first touch), and
+                         #   the arm's own catch-rail collider at the fully-down place is the hard stop, so Bundle's arm
+                         #   measures, the datum (107 m at CATCH-READY) and AFC's keep-outs are unchanged
+RAIL_CAP_RATE = 1.0      # m/s: the catch poses the cap under the pins; it goes back up by itself (returns) when free
+STRUT_R = 0.12           # the cap's struts (stainless rods), sliding in the dampers' sleeves (r 0.2, the original dark
+                         #   damper cylinders, fixed to the arm)
 
 # Carriage (tower-local offsets from the tower centre, along a face normal)
 SKATE_N = (6.37, 6.60)   # skate cheeks either side of the rail heads (tower.py: head a+0.25..a+0.45; the
@@ -117,12 +168,16 @@ HCOL_W = 1.40            #   mass at the carriage end of each arm), centred HCOL
                          #   (<= 0.47 m from the axis inside the arm's swept sector)
 MEMBER_START = HCOL_D    # root members start at the hinge column's centre line
 X_NOSE = -22.17          # carriage nose (chamfered corner) front face, world x: knuckles reach -22.10
-ARM_YAW_MIN = -8.0       # local closing limit, NOT SPEC arm_yaw_min (-12): both arms at -12 cross at the tips
-                         #   (at -8 the inner rail ends are 1.95 m apart). The ship catch's floor (pads 4.55 m
-                         #   from the axis) is about -3.4 deg; -8 leaves about +/-1.7 m of lateral reach. At
-                         #   -2 the rail (inner edge 5.9 -> 5.15 at the booster axis) is 0.55 m under the
-                         #   booster's catch pins (y 4.5..5.7); SPEC.md item 17 estimates ~3 deg. Stopping at
-                         #   the hull when a vehicle is there is the catch controller's job (KSAStarbase.dll).
+ARM_YAW_MIN = -28.0      # per-arm closing limit, NOT SPEC arm_yaw_min: the closing arm of a pair swing (the other
+                         #   opening with it). The clash sweep (pair_sweep.py beside this file, 2026-11-29: each
+                         #   arm alone against the carriage and the tower, both turned together, and every pose
+                         #   on a 1 deg grid inside the pair rule): each arm alone first meets the carriage at
+                         #   -41, the two turned together touch each other at a 36.5 deg swing, and the first
+                         #   contact inside the pair rule is the closing arm at -32 with the other at +19 (their
+                         #   hinge columns, the pair near its limit). -28 keeps 4 deg of that. The swing's real
+                         #   limit is the ship's pins (they leave the rails past about 15 deg off the arms'
+                         #   normal), and two arms both closed in are the DLL's pair rule's (module docstring).
+                         #   Stopping at the hull when a vehicle is there is the catch controller's job.
 QD_NOTE = ("interlock (qd_arm.py, work/band.py sweep): with the QD arm out the carriage and arms can't pass it, so "
            "the carriage parks above it (datum >= ~110) or below it (<= ~85); retracted to -75 deg or more, nothing hits")
 CAR_MIN_DATUM = 35.0     # local travel limits, NOT SPEC carriage_min_z/max_z (30/135): below ~34 the parked
@@ -145,13 +200,13 @@ def build(sb, ctx):
     root = ctx["tower_root"]
 
     carriage = _build_carriage(sb, S, Z, coll, root)
-    arms, strips = {}, {}
+    arms, caps = {}, {}
     for side, name, mesh_id in ((1, "Chopstick port", "ChopstickPort"),
                                 (-1, "Chopstick starboard", "ChopstickStarboard")):
         arms[side] = _build_arm(sb, S, Z, side, name, mesh_id, coll, root, carriage)
-        strips[side] = _build_strip(sb, S, Z, side, coll, root, arms[side])
+        caps[side] = _build_rail_cap(sb, S, Z, side, coll, root, arms[side])
     return {"carriage": carriage, "chopstick_port": arms[1], "chopstick_starboard": arms[-1],
-            "catch_strip_port": strips[1], "catch_strip_starboard": strips[-1]}
+            "rail_cap_port": caps[1], "rail_cap_starboard": caps[-1]}
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -344,8 +399,8 @@ def _build_arm(sb, S, Z, side, name, mesh_id, coll, root, carriage):
     xb0 = hx + S["arm_root_splay"]                 # start of the straight catch beam
     xtip = hx + S["arm_length"]                    # tip (end of the overhung top chords + rail)
     xe = xtip - TRUSS_END                          # last truss vertical
-    y_in = S["arm_gap_parked"] / 2.0               # inner edge (port coordinates; mirrored by `side`)
-    y_out = y_in + bw
+    y_in = rail_face_closed(S)                     # inner edge (port coordinates; mirrored by `side`): parallel and
+    y_out = y_in + bw                              #   snug on the 9 m hull at yaw 0
     yic = y_in + CHORD_R                           # chord centre lines
     yoc = y_out - CHORD_R
     zt, zb, zk = Z + TOP_CHORD_DZ, Z + BOT_CHORD_DZ, Z + KNEE_DZ
@@ -393,13 +448,11 @@ def _build_arm(sb, S, Z, side, name, mesh_id, coll, root, carriage):
     mb.box(p(xtip - 0.25, 0.5 * (yic + yoc), zt + 0.1), (0.5, bw, 1.2), mat="steel_dark")   # end plate (ends
                                                                                              # at the tip)
 
-    # ---- catch rail on dampers (inner top edge): flat, nothing on it (the pins land on the bare rail) -----
-    ry = y_in + RAIL_W / 2.0
-    rail_x0 = xb0 - 0.5
-    mb.box(p(0.5 * (rail_x0 + xtip), ry, Z - RAIL_H / 2), (xtip - rail_x0, RAIL_W, RAIL_H), mat="steel_dark")
-    mb.box(p(0.5 * (rail_x0 + xtip), ry, Z - 0.03), (xtip - rail_x0, RAIL_W * 0.8, 0.08), mat="black")  # wear strip
-    for x in _frange(rail_x0 + 0.6, xtip - 0.6, 4.5):                                # damper cylinders (dark:
-        T(p(x, ry, zt + CHORD_R - 0.05), p(x, ry, Z - RAIL_H), 0.2, "black")           #   no colour on the arms)
+    # ---- the catch rail's dampers (inner top edge): their fixed sleeves, on which the rail cap (its own subpart,
+    # _build_rail_cap) rests fully pressed; the cap's struts slide in them --------------------------------------
+    ry, rail_x0 = rail_line(S)
+    for x in _strut_xs(S):                                                           # damper sleeves (dark: no
+        T(p(x, ry, zt + CHORD_R - 0.05), p(x, ry, Z - RAIL_H), 0.2, "black")           #   colour on the arms)
 
     # ---- bumpers on the inner face around the station, just behind the rail face (RECESS) ---------------
     zm = 0.5 * (zt + zb)
@@ -452,9 +505,10 @@ def _build_arm(sb, S, Z, side, name, mesh_id, coll, root, carriage):
     # strut making a big X with the outer fan (fullstack.jpg zoom), no ladder of verticals.
     Bi, Bo = (xb0, yic), (xb0, yoc)
     s0 = MEMBER_START
-    ab = 0.5 * (math.atan2(Bi[1] - hy0, Bi[0] - hx) + math.atan2(Bo[1] - hy0, Bo[0] - hx))
-    db = Vector((math.cos(ab), math.sin(ab), 0))                                      # root bisector (port)
-    rz = Matrix.Rotation(side * ab, 3, 'Z')
+    ab = max(0.5 * (math.atan2(Bi[1] - hy0, Bi[0] - hx) + math.atan2(Bo[1] - hy0, Bo[0] - hx)),
+             hinge_column_angle(S))
+    db = Vector((math.cos(ab), math.sin(ab), 0))                                      # root bisector (port), or
+    rz = Matrix.Rotation(side * ab, 3, 'Z')                                           #   the hinge column's angle
 
     def U(B, t):                                                                      # top line
         return along(B, 0.0, zt, s0).lerp(p(B[0], B[1], zt), t)
@@ -529,6 +583,9 @@ def _build_arm(sb, S, Z, side, name, mesh_id, coll, root, carriage):
     zbox0, zbox1 = zb - CHORD_R, Z - RAIL_H
     sb.collider("Box", f"{tag}CatchBeam", arm, p(0.5 * (xb0 + xtip), yc_mid, 0.5 * (zbox0 + zbox1)),
                 (xtip - xb0, bw, zbox1 - zbox0))
+    # the catch rail where the rail cap rests fully pressed: the hard stop under the sprung cap (whose spring is a force
+    # on the ship, so the cap itself has no collider); its top is the datum, its inner face the rail face (Bundle
+    # measures both)
     sb.collider("Box", f"{tag}CatchRail", arm, p(0.5 * (rail_x0 + xtip), ry, Z - RAIL_H / 2),
                 (xtip - rail_x0, RAIL_W, RAIL_H))
     for B, k in ((Bi, "Inner"), (Bo, "Outer")):
@@ -546,33 +603,50 @@ def _build_arm(sb, S, Z, side, name, mesh_id, coll, root, carriage):
     return arm
 
 
-def _build_strip(sb, S, Z, side, coll, root, arm):
-    """The sprung catch strip on this arm's rail ("a rail within the rail", reports/catch-shock-strips-design.md T5):
-    a dark rubber-topped plate across the rail's width at the vehicle station +/- STRIP_HALF, modelled raised STRIP_S
-    above the rail top, on stainless pistons down into the rail. Its own mesh (no trailing digit), no collider: the
-    DLL pushes the ship from a pure function (CatchStrips) and poses this under the pins, so it is only for the eye.
-    Translates down STRIP_S to flush with the rail, riding the arm; returns to rest by itself."""
+def rail_line(S):
+    """The catch rail's centre line across the arm and its root end (port coordinates, the arm at yaw 0): over the
+    beam's inner top edge, from just inside the catch beam's root to the tip."""
+    return rail_face_closed(S) + RAIL_W / 2.0, S["hinge_x"] + S["arm_root_splay"] - 0.5
+
+
+def _strut_xs(S):
+    """The rail cap's struts (and the dampers' sleeves they slide in), along the arm (world x at yaw 0)."""
+    _, rail_x0 = rail_line(S)
+    xtip = S["hinge_x"] + S["arm_length"]
+    return _frange(rail_x0 + 0.6, xtip - 0.6, 4.5)
+
+
+def _build_rail_cap(sb, S, Z, side, coll, root, arm):
+    """The rail cap of this arm: the original catch rail (a RAIL_W x RAIL_H dark box with its black wear strip on top)
+    along the arm's whole top, root to tip, on stainless struts, modelled raised RAIL_CAP_STROKE above the catch datum.
+    It is the shock absorber, as on the real tower: the pins land on it anywhere along the rail and press it straight
+    down (world Z, the arm's up; the arm turns about a vertical hinge) until it rests on the dampers' fixed sleeves, the
+    fully-down place where the rail stood before and where the arm's catch-rail collider is (the hard stop). The struts
+    reach down to the top chord at rest and slide on into the sleeves and the chord as it goes down, so neither end shows
+    a gap. Its own mesh (no trailing digit), no collider: KSAStarbase.dll pushes the ship from a pure function
+    (CatchStrips, over the rail's whole run) and poses the cap under the pins, so the cap is only for the eye. Rides the
+    arm; goes back up by itself (returns)."""
     hx = S["hinge_x"]
-    y_in = S["arm_gap_parked"] / 2.0               # the rail's inner edge (port coordinates; mirrored by `side`)
-    pad_x = hx + S["hinge_to_booster"]             # the vehicle station
+    xtip = hx + S["arm_length"]
+    ry, rail_x0 = rail_line(S)
+    zt = Z + TOP_CHORD_DZ
+    top = Z + RAIL_CAP_STROKE
 
     def p(x, y, z):
         return Vector((x, side * y, z))
 
-    sx0, sx1 = pad_x - STRIP_HALF, pad_x + STRIP_HALF
-    sy0, sy1 = y_in + 0.02, y_in + RAIL_W - 0.02
-    top = Z + STRIP_S
     mb = sb.MeshBuilder()
-    mb.box(p(0.5 * (sx0 + sx1), 0.5 * (sy0 + sy1), top - STRIP_T / 2), (sx1 - sx0, sy1 - sy0, STRIP_T), mat="black")   # strip
-    mb.box(p(0.5 * (sx0 + sx1), 0.5 * (sy0 + sy1), top - STRIP_T - 0.04), (sx1 - sx0 - 0.2, sy1 - sy0 - 0.2, 0.08),
-           mat="steel_dark")                                                                  # its backing plate
-    for x in _frange(sx0 + 0.6, sx1 - 0.6, 1.7):                                              # pistons into the rail
-        for y in (sy0 + 0.25, sy1 - 0.25):
-            mb.tube(p(x, y, Z - 0.1), p(x, y, top - STRIP_T - 0.08), 0.09, seg=8, mat="stainless", smooth=False)
-    origin = p(pad_x, 0.5 * (sy0 + sy1), top)
+    xm = 0.5 * (rail_x0 + xtip)
+    mb.box(p(xm, ry, top - RAIL_H / 2), (xtip - rail_x0, RAIL_W, RAIL_H), mat="steel_dark")      # the rail
+    mb.box(p(xm, ry, top - 0.03), (xtip - rail_x0, RAIL_W * 0.8, 0.08), mat="black")             # wear strip
+    z_lo = zt + CHORD_R - 0.05                     # the struts' feet at rest: the top chord's top (the sleeves' foot)
+    for x in _strut_xs(S):
+        mb.tube(p(x, ry, z_lo), p(x, ry, top - RAIL_H), STRUT_R, seg=8, mat="stainless", smooth=False)
+    origin = p(xm, ry, top)
     tag = "Port" if side > 0 else "Starboard"
-    strip = _to_object(mb, sb.SUB + "CatchStrip" + tag, "Catch strip " + tag.lower(), coll, root, origin)
-    sb.actuator(strip, "translate", (0, 0, 1), lo=-STRIP_S, hi=0.0, rate=STRIP_RATE, pivot=origin, rides=arm, returns=True)
-    strip["ksa_note"] = ("mesh only, no collider: the catch strip's spring is a force on the ship (KSAStarbase.dll "
-                         "CatchStrips); the catch poses this under the pins")
-    return strip
+    cap = _to_object(mb, sb.SUB + "RailCap" + tag, "Rail cap " + tag.lower(), coll, root, origin)
+    sb.actuator(cap, "translate", (0, 0, 1), lo=-RAIL_CAP_STROKE, hi=0.0, rate=RAIL_CAP_RATE, pivot=origin, rides=arm,
+                returns=True)
+    cap["ksa_note"] = ("mesh only, no collider: the rail cap's spring is a force on the ship (KSAStarbase.dll "
+                       "CatchStrips), the arm's catch-rail collider is the hard stop; the catch poses this under the pins")
+    return cap

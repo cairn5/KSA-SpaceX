@@ -77,7 +77,7 @@ internal static class StripSpringChecks
         Check("strips: the drag on a sliding pin opposes the slide and is at most mu Fn", TowerVec3.Dot(drag, slide) < 0.0 && drag.Length() <= d.Friction * 1e5 + 1e-6
             && drag.X == 0.0, $"{drag.Length():0} N");
         Check("strips: no drag with no push", CatchStrips.Drag(0.0, 0.5 * c, d.Friction, slide) == TowerVec3.Zero);
-        Check("strips: the default stroke is under AFC's drop rule (sqrt(2 g S) under 3 m/s)", Math.Sqrt(2.0 * G * d.StrokeM) < 3.0 && d.StrokeM <= CatchDeclarationFile.MaxStripStrokeM);
+        Check("strips: the default stroke is under AFC's drop rule (sqrt(2 g S) under 3 m/s)", Math.Sqrt(2.0 * G * d.StrokeM) < 3.0 && d.StrokeM <= CatchDeclarationFile.MaxRailCapStrokeM);
     }
 
     private static void Footprint()
@@ -93,10 +93,22 @@ internal static class StripSpringChecks
         Step(open, a, p, 0.0, Ship(p, 0.2, vx: -0.5), 95e3, (openPhi, Stbd(a).PhiOfValue(-35.0)));
         Check("strips: no push with the arms open (the pins not over the rails), however low", !open.Sides[0].Over && !open.Sides[1].Over
             && open.Total == TowerVec3.Zero && !open.Latched && !open.Caught);
+        // 2026-11-30: the whole catch rail is the sprung part (the rail cap), so a pin anywhere along it is carried, and only
+        // one off its ends is not (it was a strip 8 m long at the station, and a pin 5 m along it got no push).
         var along = new CatchStrips(a.Strips);
         Step(along, a, p, 0.0, Ship(p, 0.2, ey: 5.0, vx: -0.5), 95e3, floor);
-        Check("strips: no push 5 m along the arms from the station (the strip is the station +/- 4 m)", along.Total == TowerVec3.Zero
-            && !along.Sides[0].Over && !along.Sides[1].Over);
+        Check("rail caps: pins 5 m along the arms from the station both press (the whole rail is the cap)", along.Sides[0].Over && along.Sides[1].Over
+            && Math.Abs(along.Sides[0].X - 0.2) < 1e-9 && along.Sides[0].Fn > 0.0 && along.Sides[1].Fn > 0.0, $"{along.Sides[0].X:0.000} / {along.Sides[1].X:0.000}");
+        double toTip = a.RailTipAlongM - a.PadAlongM, toRoot = a.RailRootAlongM - a.PadAlongM;
+        var nearTip = new CatchStrips(a.Strips);
+        Step(nearTip, a, p, 0.0, Ship(p, 0.2, ey: toTip - 0.5, vx: -0.5), 95e3, floor);
+        var pastTip = new CatchStrips(a.Strips);
+        Step(pastTip, a, p, 0.0, Ship(p, 0.2, ey: toTip + 0.5, vx: -0.5), 95e3, floor);
+        var pastRoot = new CatchStrips(a.Strips);
+        Step(pastRoot, a, p, 0.0, Ship(p, 0.2, ey: toRoot - 0.5, vx: -0.5), 95e3, floor);
+        Check("rail caps: a pin 0.5 m inside the rail's tip presses; 0.5 m past its tip or its root, nothing", nearTip.Sides[0].Over && nearTip.Sides[0].Fn > 0.0
+            && pastTip.Total == TowerVec3.Zero && !pastTip.Sides[0].Over && pastRoot.Total == TowerVec3.Zero && !pastRoot.Sides[0].Over,
+            $"tip {toTip:0.0} m, root {toRoot:0.0} m from the station");
         var off = new CatchStrips(a.Strips with { StrokeM = 0.0 });
         Step(off, a, p, 0.0, Ship(p, 0.2, vx: -0.5), 95e3, floor);
         Check("strips: a stroke of 0 turns them off", off.Total == TowerVec3.Zero && !off.Caught && !CatchSim.NoStrips.Enabled);
@@ -204,7 +216,7 @@ internal static class StripSpringChecks
                 zeroAt = t;
         }
         Check("strips: the fade starts after three whole readings with both rails loaded", double.IsFinite(fadeStart));
-        Check("strips: the fade only falls, 1 to 0 over stripFadeS", monotonic && s.Fade == 0.0 && Math.Abs(halfAt - fadeStart - 0.5) < 0.02
+        Check("strips: the fade only falls, 1 to 0 over railCapFadeS", monotonic && s.Fade == 0.0 && Math.Abs(halfAt - fadeStart - 0.5) < 0.02
             && Math.Abs(zeroAt - fadeStart - a.Strips.FadeS) < 0.02, $"half {halfAt - fadeStart:0.000} s, zero {zeroAt - fadeStart:0.000} s");
         Check("strips: the fade never takes rail plus spring above the weight (the spring alone at most support W)", worst <= a.Strips.Support + 1e-9, $"{worst:0.000} W");
         Check("strips: faded out, the strips push nothing and are not Caught", s.Total == TowerVec3.Zero && !s.Caught);

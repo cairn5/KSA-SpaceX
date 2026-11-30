@@ -44,48 +44,6 @@ unit = "m"
 
 [[actuator]]
 part = "KSAStarbase_Prefab_TowerA"
-name = "STRIP-PORT"
-label = "PORT STRIP"
-subpart = "KSAStarbase_Subpart_CatchStripPort"
-kind = "translate"
-axisX = 1
-axisY = 0
-axisZ = 0
-pivotX = 120.4
-pivotY = 16.0105
-pivotZ = 21.9945
-rides = "PORT"
-min = -0.4
-max = 0
-rate = 1
-accel = 1
-displayBase = 0
-unit = "m"
-returns = true
-
-[[actuator]]
-part = "KSAStarbase_Prefab_TowerA"
-name = "STRIP-STBD"
-label = "STARBOARD STRIP"
-subpart = "KSAStarbase_Subpart_CatchStripStarboard"
-kind = "translate"
-axisX = 1
-axisY = 0
-axisZ = 0
-pivotX = 120.4
-pivotY = 16.0105
-pivotZ = -21.9945
-rides = "STBD"
-min = -0.4
-max = 0
-rate = 1
-accel = 1
-displayBase = 0
-unit = "m"
-returns = true
-
-[[actuator]]
-part = "KSAStarbase_Prefab_TowerA"
 name = "PORT"
 label = "PORT ARM"
 subpart = "KSAStarbase_Subpart_ChopstickPort"
@@ -97,7 +55,7 @@ pivotX = 120
 pivotY = 10.5
 pivotZ = 0.35
 rides = "CARRIAGE"
-min = -68
+min = -88
 max = 0
 rate = 6
 accel = 6
@@ -118,7 +76,7 @@ pivotX = 120
 pivotY = 10.5
 pivotZ = -0.35
 rides = "CARRIAGE"
-min = -68
+min = -88
 max = 0
 rate = 6
 accel = 6
@@ -145,6 +103,48 @@ accel = 4
 contactRate = 2
 displayBase = -80
 unit = "deg"
+
+[[actuator]]
+part = "KSAStarbase_Prefab_TowerA"
+name = "RAILCAP-PORT"
+label = "PORT RAIL CAP"
+subpart = "KSAStarbase_Subpart_RailCapPort"
+kind = "translate"
+axisX = 1
+axisY = 0
+axisZ = 0
+pivotX = 120.4
+pivotY = 17.3864
+pivotZ = 21.7776
+rides = "PORT"
+min = -0.4
+max = 0
+rate = 1
+accel = 1
+displayBase = 0
+unit = "m"
+returns = true
+
+[[actuator]]
+part = "KSAStarbase_Prefab_TowerA"
+name = "RAILCAP-STBD"
+label = "STARBOARD RAIL CAP"
+subpart = "KSAStarbase_Subpart_RailCapStarboard"
+kind = "translate"
+axisX = 1
+axisY = 0
+axisZ = 0
+pivotX = 120.4
+pivotY = 17.3864
+pivotZ = -21.7776
+rides = "STBD"
+min = -0.4
+max = 0
+rate = 1
+accel = 1
+displayBase = 0
+unit = "m"
+returns = true
 
 [[interlock]]
 # while the guard is not clear, the blocked actuator may not enter [from, to]; while it is inside, the
@@ -174,12 +174,12 @@ values = "CARRIAGE=0;PORT=0;STBD=0;QD=0"
 [[preset]]
 part = "KSAStarbase_Prefab_TowerA"
 name = "CATCH-READY"
-values = "QD=0;CARRIAGE=-13;PORT=-35;STBD=-35"
+values = "QD=0;CARRIAGE=-13;PORT=-31;STBD=-31"
 
 [[preset]]
 part = "KSAStarbase_Prefab_TowerA"
 name = "CLOSE"
-values = "PORT=-62;STBD=-62"
+values = "PORT=-60;STBD=-60"
 
 [[catchArms]]
 # the ship catch's two arms (KSAStarbase.dll). Geometry measured from the arms' colliders, in the arm's frame
@@ -189,25 +189,28 @@ part = "KSAStarbase_Prefab_TowerA"
 port = "PORT"
 starboard = "STBD"
 datumUpM = 0
-railFaceM = 5.55
+railFaceM = 4.25
 padAlongM = 21.5
 padUpM = -4
-padOffsetM = 5.97
+padOffsetM = 4.67
 padRadiusM = 0.5
 armTopM = 0
 armBottomM = -7.5
+railRootAlongM = 9
+railTipAlongM = 35
 standoffM = 12
 closeSlope = 0.25
 catchRate = 12
 clampN = 100000
-stripPort = "STRIP-PORT"
-stripStbd = "STRIP-STBD"
-stripStrokeM = 0.4
-stripSupport = 0.95
-stripDampingRatio = 1
-stripRampM = 0.05
-stripFriction = 0.95
-stripFadeS = 1
+pairClearM = 1
+railCapPort = "RAILCAP-PORT"
+railCapStbd = "RAILCAP-STBD"
+railCapStrokeM = 0.4
+railCapSupport = 0.95
+railCapDampingRatio = 1
+railCapRampM = 0.05
+railCapFriction = 0.95
+railCapFadeS = 1
 
 [[catchPoint]]
 # the ship's catch pins (KSAStarbase.dll), from the two pin spheres on KSAStarship_Prefab_NoseA in KSAStarshipAssets.xml

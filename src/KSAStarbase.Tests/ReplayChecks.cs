@@ -60,8 +60,12 @@ internal static class ReplayChecks
     /// </summary>
     public const string Flight1501 = "20261129-150055", Flight1511 = "20261129-151100";
 
-    /// <summary>The flights whose hull came down out of the far arm's reach, where the arms are to hold off her (CatchCore.ReachCommitS): 10:46 (2-4 m across) and 15:01.</summary>
-    public static readonly HashSet<string> OutOfReach = [Flight1046, Flight1501];
+    /// <summary>
+    /// The flights whose hull came down out of the far arm's reach, where the arms are to hold off her (CatchCore.ReachCommitS):
+    /// 15:01. Changed deliberately 2026-11-29 (the pair swings toward an off-axis ship, its reach the pins' on the turned rails,
+    /// about 6.2 m): 10:46 (2-4 m across) is in reach now and caught; 15:01 drifted out past 6.2 m in its last second.
+    /// </summary>
+    public static readonly HashSet<string> OutOfReach = [Flight1501];
 
     /// <summary>
     /// When AFC's engine went out in each strip flight, s before the log's end (the cycle log's first zero-throttle row;
@@ -192,17 +196,24 @@ internal static class ReplayChecks
         {
             // Never onto a hull the far arm cannot reach (15:01: the near arm hugged her 0.03-0.15 m off, the flaps and pins
             // had no room, and she was lost onto it): both held off her once the close was near.
+            // Changed deliberately 2026-11-29 (the pair swing): 15:01 is in reach until her last second, so the arms are on her
+            // when she drifts out; the hold is judged once it has had the arms' time to open off her (HullOpenMarginS plus a
+            // second at the arms' speed), or by the wave-off coming first.
             List<Frame> held = rp.Frames.Where(f => f.Present && f.ReachHold && f.Alongside).ToList();
-            double face = held.Count == 0 ? double.NaN : held.Min(f => f.FaceGap);
-            Check($"{who}: out of the far arm's reach: the reach hold keeps every arm face at least 1 m off her hull", held.Count > 0 && face >= 1.0,
-                $"{held.Count / Replay.Fps:0.00} s held, nearest face {face:0.00} m");
+            double from = held.Count == 0 ? double.NaN : held[0].T + 1.0 + CatchCore.HullOpenMarginS;
+            List<Frame> settled = held.Where(f => f.T >= from).ToList();
+            double face = settled.Count == 0 ? double.NaN : settled.Min(f => f.FaceGap);
+            var wavedAt = rp.States.FirstOrDefault(x => x.S == CatchState.Abort);
+            Check($"{who}: out of the far arm's reach: the reach hold keeps every arm face at least 1 m off her hull once it has had the arms' time to open",
+                held.Count > 0 && (settled.Count == 0 ? wavedAt.S == CatchState.Abort && wavedAt.T < from : face >= 1.0),
+                $"{held.Count / Replay.Fps:0.00} s held, nearest face {face:0.00} m from {from:0.00} s, waved off at {wavedAt.T:0.00} s");
             Check($"{who}: out of the far arm's reach: neither rail closed under her as the pins come down",
                 rp.Arrived && Math.Min(rp.RailGapAtArrival[0], rp.RailGapAtArrival[1]) >= 1.0, rails);
             // Waved off with the aborts off too, before the pins reach the strips (review 2026-11-29: nothing told AFC,
             // which flew to its plan end and cut the engine over open arms).
             var waved = rp.States.FirstOrDefault(x => x.S == CatchState.Abort);
-            Check($"{who}: out of the far arm's reach: waved off (OUT OF REACH AT THE STRIPS) before the pins reach the strip tops",
-                waved.Why == "OUT OF REACH AT THE STRIPS" && waved.T < rp.StripT(), rp.Timeline() + $" | {waved.S} at {waved.T:0.00} s (strips {rp.StripT():0.00} s), dz {waved.Dz:0.00}: {waved.Why}");
+            Check($"{who}: out of the far arm's reach: waved off (OUT OF REACH AT THE RAIL CAPS) before the pins reach the strip tops",
+                waved.Why == "OUT OF REACH AT THE RAIL CAPS" && waved.T < rp.StripT(), rp.Timeline() + $" | {waved.S} at {waved.T:0.00} s (strips {rp.StripT():0.00} s), dz {waved.Dz:0.00}: {waved.Why}");
         }
         else
         {
@@ -297,8 +308,8 @@ internal static class ReplayChecks
     /// The snug on the recorded flights (the user, 2026-11-29: "the arm should actually make contact with the booster
     /// slightly below the pins, and then basically hold position"), against the same replay with no snug: a pad on the
     /// hull below the pins before the pins reach the strip tops wherever the ship came within the snug's gates (CatchCore:
-    /// in reach, within 1.2 m across and 0.8 m along, leaning at most 5 deg and rolled at most 12; 10:46 came down 2-4 m
-    /// across the arms, out of their reach, and is only reported), both pads in the flights listed in
+    /// in reach (her pins over both rails at the snug's gap, the pair swung about her), within 0.8 m along, leaning at most
+    /// 5 deg; 10:46 came down 2-4 m across the arms, out of the old arms' reach), both pads in the flights listed in
     /// <see cref="SnugBothBefore"/> (13:20 leaned 1.8-4 deg to the last 0.3 m, so the floor kept the far pad the room to
     /// right herself; 13:24's starboard arm was still closing onto her from ARMED), nothing of the arms on the hull but the
     /// pads' spring (their colliders and every inner face kept off it), the push within its cap, and the hold costing the
@@ -315,8 +326,8 @@ internal static class ReplayChecks
         double bothT = both < 0 ? double.NaN : rp.Frames[both].T, oneT = one < 0 ? double.NaN : rp.Frames[one].T;
         // Within the snug's gates at some frame of CLOSE before CONTACT with the lower pin within a metre of its strip top.
         bool gates = rp.Frames.Exists(f => f.Present && f.StripX != null && f.S == CatchState.Close && !f.Contact && f.T < touchT
-            && Math.Min(f.StripH[0], f.StripH[1]) <= CatchCore.SnugAboveStripM && Math.Abs(f.CEz) <= CatchCore.SnugLateralM && Math.Abs(f.CEy) <= CatchCore.SnugAlongM
-            && f.TiltDeg <= CatchCore.SnugTiltDeg && f.RollDeg <= CatchCore.SnugRollDeg && !f.Flags[0].HasFlag(ArmFlags.OutOfReach) && !f.Flags[1].HasFlag(ArmFlags.OutOfReach));
+            && Math.Min(f.StripH[0], f.StripH[1]) <= CatchCore.SnugAboveStripM && f.SnugInReach && Math.Abs(f.CEy) <= CatchCore.SnugAlongM
+            && f.TiltDeg <= CatchCore.SnugTiltDeg && !f.Flags[0].HasFlag(ArmFlags.OutOfReach) && !f.Flags[1].HasFlag(ArmFlags.OutOfReach));
         Check($"{who}: the snug's gates met before the strips in the flights expected to meet them", gates == !SnugOutOfGates.Contains(rp.Log.Name), $"gates met: {gates}");
         if (gates)
             Check($"{who}: a pad on the hull (its spring pushing) before the pins reach the strip tops", oneT < touchT, $"pad {oneT:0.00} s, strips {touchT:0.00} s");
@@ -356,8 +367,8 @@ internal static class ReplayChecks
     /// <summary>The flights whose ship came in upright and aligned enough for both pads to be on her before the strips (see <see cref="Snugged"/>).</summary>
     public static readonly HashSet<string> SnugBothBefore = [Flight1050, Flight1328, Flight1336];
 
-    /// <summary>The flights never within the snug's gates before the strips: 10:46, 2-4 m across the arms and out of their reach to the end, and 15:01, 2.5-6.7 m.</summary>
-    public static readonly HashSet<string> SnugOutOfGates = [Flight1046, Flight1501];
+    /// <summary>The flights never within the snug's gates before the strips: 15:01, 2.5-6.7 m across (10:46, 2-4 m across, is in the pair swing's reach since 2026-11-29).</summary>
+    public static readonly HashSet<string> SnugOutOfGates = [Flight1501];
 
     /// <summary>
     /// The ship counts as high above this catch point height, m: above the 86 m where the centre's capped lead first moves
@@ -536,6 +547,9 @@ internal static class ReplayChecks
         public ArmMode[] Mode;
         public double WeightN, RollDeg, PinTiltDeg;
         public bool Caught, Contact, Held, Latched;
+
+        // The pins within reach of both rails at the snug's gap (the core's SnugInReach: across the arms the pair swings about her).
+        public bool SnugInReach;
 
         // The snug and the pads (PadSnugChecks): the snug holding, each pad's spring push (N), the gap the arms close by,
         // the pads' contact points under the lower pin (m, the lesser), the least gap of every arm face to the hull (the
@@ -757,6 +771,7 @@ internal static class ReplayChecks
             fr.Mode = new ArmMode[2];
             fr.WeightN = mass * CatchSim.G;
             fr.RollDeg = core.RollDeg;
+            fr.SnugInReach = core.SnugInReach;
             fr.PinTiltDeg = core.PinTiltDeg;
             fr.Caught = core.Strips.Caught;
             fr.Latched = core.Strips.Latched;
@@ -920,7 +935,7 @@ internal static class ReplayChecks
                     int j = i;
                     ArmFlags fl = sink.Aggregate(ArmFlags.None, (x, f) => x | f.Flags[j]);
                     Console.WriteLine($"      {(i == 0 ? "port" : "stbd")}: pad gap {R(f => f.PadGap[j])} m, rail gap {R(f => f.RailGap[j])} m, pin centre past the rail face {R(f => -f.PinRail[j])} m, "
-                        + $"pin along the arm from the station {R(f => f.PinAlong[j])} m (strip footprint +-{CatchStrips.FootprintAlongM:0}), over its strip {sink.Count(f => f.StripOver[j]) / Fps:0.00} s of {sink.Count / Fps:0.00}; "
+                        + $"pin along the arm from the station {R(f => f.PinAlong[j])} m (the rail cap runs {Arms.RailRootAlongM - Arms.PadAlongM:0.0} to +{Arms.RailTipAlongM - Arms.PadAlongM:0.0}), over its strip {sink.Count(f => f.StripOver[j]) / Fps:0.00} s of {sink.Count / Fps:0.00}; "
                         + $"phi {R(f => f.Phi[j])} deg against the floor {R(f => f.Floor[j])}; modes {string.Join(",", sink.Select(f => f.Mode[j]).Distinct())}; flags {fl}");
                 }
             }

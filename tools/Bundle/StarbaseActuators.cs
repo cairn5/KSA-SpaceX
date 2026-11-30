@@ -146,7 +146,7 @@ static partial class StarbaseActuators
                 Kv(sb, "contactRate", a.ContactRate);
             Kv(sb, "displayBase", a.DisplayBase + a.Rest);
             Kv(sb, "unit", a.Unit);
-            // A catch strip goes back to rest by itself whenever nothing drives it (ActuatorSpec.Returns).
+            // A rail cap goes back to rest by itself whenever nothing drives it (ActuatorSpec.Returns).
             if (a.Returns)
                 sb.AppendLine("returns = true");
         }

@@ -91,28 +91,45 @@ internal sealed record CatchArmsSpec(
     /// <summary>The catch point's height above the datum where the closing line meets the standoff (above it the arms wait), m.</summary>
     public double FunnelTopDz(double r) => GapM + Math.Max(0.0, StandoffM - r - GapM) / CloseSlope;
 
-    /// <summary>The sprung strips on the rails (<see cref="CatchStrips"/>): the spring's settings; a stroke of 0 turns them off.</summary>
+    /// <summary>The arms' sprung rail caps (<see cref="CatchStrips"/>): the spring's settings (<c>railCap*</c>); a stroke of 0 turns it off.</summary>
     public StripSpec Strips { get; init; } = StripSpec.Default;
 
     /// <summary>
-    /// The translate actuators that pose each rail's strip for the eye (<c>stripPort</c>, <c>stripStbd</c>), or empty.
-    /// The spring is a force on the ship whether or not they exist: a tower whose prefab has no strips yet runs the
+    /// The translate actuators that pose each arm's rail cap for the eye (<c>railCapPort</c>, <c>railCapStbd</c>), or empty.
+    /// The spring is a force on the ship whether or not they exist: a tower whose prefab has no rail caps yet runs the
     /// spring with nothing to show it.
     /// </summary>
-    public string StripPort { get; init; } = "";
+    public string RailCapPort { get; init; } = "";
 
-    /// <inheritdoc cref="StripPort"/>
-    public string StripStarboard { get; init; } = "";
+    /// <inheritdoc cref="RailCapPort"/>
+    public string RailCapStarboard { get; init; } = "";
 
-    /// <summary>The snug and the pads' spring (<see cref="CatchPads"/>): how close the pads close on the hull before the pins reach the strips, and what they push; a cap of 0 turns the spring off.</summary>
+    /// <summary>The snug and the pads' spring (<see cref="CatchPads"/>): how close the pads close on the hull before the pins reach the rail caps, and what they push; a cap of 0 turns the spring off.</summary>
     public PadSpringSpec Pads { get; init; } = PadSpringSpec.Default;
+
+    /// <summary>
+    /// The pair rule (2026-11-29, the user: the two arms rotate together, so both can move without moving relative to one
+    /// another): each arm may close past its rest pose as far as its own range (a swing of the pair toward an off-axis
+    /// ship), but the two rail faces never come nearer each other than this, m (<see cref="CatchGeometry.PairGap"/>, at the
+    /// rail's root and tip and the pads). <c>pairClearM</c>; 0 turns the rule off.
+    /// </summary>
+    public double PairClearM { get; init; } = DefaultPairClearM;
+
+    /// <summary>The pair rule's clearance by default, m (the tower's record declares it: tools/blender/starbase/build_starbase.py).</summary>
+    public const double DefaultPairClearM = 1.0;
+
+    /// <summary>The rail's run along the arm from the hinge, m: where the pair rule measures the faces' gap (<c>railRootAlongM</c>, <c>railTipAlongM</c>; Bundle measures them from the rail's collider).</summary>
+    public double RailRootAlongM { get; init; } = 9.0;
+
+    /// <inheritdoc cref="RailRootAlongM"/>
+    public double RailTipAlongM { get; init; } = 35.0;
 }
 
 /// <summary>
 /// The snug and the pads' spring, from [[catchArms]] (2026-11-29, the user: "the arm should actually make contact with the
 /// booster slightly below the pins, and then basically hold position"). In CLOSE, once the pins are within a metre of the
 /// strip tops with both arms on their floor, the arms close from <see cref="CatchArmsSpec.GapM"/> to <see cref="SnugGapM"/>
-/// off the hull (the pads look touching) and hold a cradle about where the ship is, walking it over to the catch axis.
+/// off the hull (the pads look touching) and hold a cradle about where the ship is (no carry back to the catch axis).
 /// The touch is a force, as the strips' is (a collider posed into a lit, hovering hull arrests it rigidly, and AFC does not
 /// read a vehicle contact as its own): each pad pushes the hull horizontally once it is within <see cref="RangeM"/>,
 /// k (range - gap) plus a damper on the closing speed, never pulling, at most <see cref="CapN"/>. A centred ship is squeezed
@@ -130,11 +147,11 @@ internal sealed record PadSpringSpec(double RangeM, double Stiffness, double Dam
 }
 
 /// <summary>
-/// The sprung catch strips' settings, from [[catchArms]] (reports/catch-shock-strips-design.md section 3): a strip
+/// The sprung rail caps' settings, from [[catchArms]] railCap* (reports/catch-shock-strips-design.md section 3, where it was a strip): a cap
 /// rides <see cref="StrokeM"/> above each rail top, and a ship's pins coming down on it meet a spring that carries
 /// <see cref="Support"/> of her weight fully compressed (k = Support W / stroke), critically damped by default
 /// (<see cref="DampingRatio"/>; c = 2 zeta sqrt(k M)), the damper ramped in over <see cref="RampM"/> so the first touch
-/// is no force step. <see cref="Friction"/> caps the sideways drag of the strip under a sliding pin (mu Fn), and
+/// is no force step. <see cref="Friction"/> caps the sideways drag of the cap under a sliding pin (mu Fn), and
 /// <see cref="FadeS"/> is how long the spring takes to hand the whole weight to the rails once they carry the pins.
 /// Support below 1 puts the spring's rest point just below the rail top (stroke / Support, 0.42 m for 0.95), so a
 /// critically damped approach reaches the rail at about 0.08 m/s instead of creeping toward it for ever. The stroke is
@@ -144,7 +161,7 @@ internal sealed record StripSpec(double StrokeM, double Support, double DampingR
 {
     public static readonly StripSpec Default = new(0.40, 0.95, 1.0, 0.05, 0.95, 1.0);
 
-    /// <summary>The strips are on (a stroke above zero).</summary>
+    /// <summary>The sprung rail is on (a stroke above zero).</summary>
     public bool Enabled => StrokeM > 0.0;
 }
 

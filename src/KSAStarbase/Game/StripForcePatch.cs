@@ -100,9 +100,9 @@ internal static class StripForcePatch
         harmony.Patch(target, postfix: new HarmonyMethod(patch) { priority = Priority.Normal });
         Applied = true;
         if (Reaction)
-            Log.Info($"{ReactionVariable}=1: the catch strips push back on the tower too.");
+            Log.Info($"{ReactionVariable}=1: the rail caps push back on the tower too.");
         if (Test)
-            Log.Info($"{TestVariable}=1: STRIP TEST is on: an armed catch pushes its ship up with {TestShare:0.0} of her weight.");
+            Log.Info($"{TestVariable}=1: SPRING TEST is on: an armed catch pushes its ship up with {TestShare:0.0} of her weight.");
     }
 
     /// <summary>The start of a tower tick, main thread: the snapshots of the last ticks age by one; a tick off 1x clears them (the catch does not push in warp or pause).</summary>
@@ -130,7 +130,7 @@ internal static class StripForcePatch
     internal static void LogFirstHit()
     {
         if (Volatile.Read(ref _hitLogged) == 0 && Hits > 0 && Interlocked.Exchange(ref _hitLogged, 1) == 0)
-            Log.Info("The catch strips pushed a ship (first hit of the force patch).");
+            Log.Info("The rail caps pushed a ship (first hit of the force patch).");
     }
 
     /// <summary>The unload: the patch is off (Harmony.UnpatchAll took it), no push, and the counters start again.</summary>
@@ -162,7 +162,7 @@ internal static class StripForcePatch
         }
         catch (Exception ex)
         {
-            Log.WarnOnce("strip-force:" + ex.GetType().Name, $"The catch strips' push could not be applied (logged once): {ex.Message}");
+            Log.WarnOnce("strip-force:" + ex.GetType().Name, $"The rail caps' push could not be applied (logged once): {ex.Message}");
         }
     }
 }

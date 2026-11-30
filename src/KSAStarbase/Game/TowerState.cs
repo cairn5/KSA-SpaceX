@@ -37,7 +37,7 @@ internal sealed class TowerState
     public readonly Part Part;
 
     /// <summary>
-    /// The subpart each actuator moves, by actuator index; null for a catch strip the prefab does not have (its spring
+    /// The subpart each actuator moves, by actuator index; null for a rail cap the prefab does not have (its spring
     /// still pushes, with nothing to show it). Empty when the part did not bind.
     /// </summary>
     public readonly Part?[] Subparts;
@@ -149,12 +149,12 @@ internal sealed class TowerState
                 found ??= subParts[k];
                 count++;
             }
-            // A catch strip the prefab was built without (its declaration came first): the tower binds without it, and the
-            // catch runs the strip's spring with nothing to show it.
-            if (count == 0 && CatchRegistry.IsStrip(spec.PartId, actuator.Name))
+            // A rail cap the prefab was built without (its declaration came first): the tower binds without it, and the
+            // catch runs the cap's spring with nothing to show it.
+            if (count == 0 && CatchRegistry.IsRailCap(spec.PartId, actuator.Name))
             {
-                Log.WarnOnce($"bind-strip:{spec.PartId}:{actuator.Name}",
-                    $"Catch strip {actuator.Name} of {where} has no subpart '{actuator.SubpartId}' in the prefab, so it is not shown; its spring still works.");
+                Log.WarnOnce($"bind-railcap:{spec.PartId}:{actuator.Name}",
+                    $"Rail cap {actuator.Name} of {where} has no subpart '{actuator.SubpartId}' in the prefab, so it is not shown; its spring still works.");
                 continue;
             }
             if (count != 1 || found == null)

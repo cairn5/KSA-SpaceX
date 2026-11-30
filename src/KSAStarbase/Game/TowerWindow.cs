@@ -386,14 +386,14 @@ internal static class TowerWindow
         ImGui.TableNextColumn();
         ImGui.Text(Fmt("{0:0.0} {1}", a.Display(m.Current[index]), unit));
 
-        // A catch strip has no slider: the catch poses it under the pins and it springs back by itself, and a manual move
-        // would take the tower from the catch (the CATCH section reads it out under STRIPS).
-        if (CatchRegistry.IsStrip(t.Spec.PartId, a.Name))
+        // A rail cap has no slider: the catch poses it under the pins and it springs back by itself, and a manual move
+        // would take the tower from the catch (the CATCH section reads it out under RAIL CAPS).
+        if (CatchRegistry.IsRailCap(t.Spec.PartId, a.Name))
         {
             ImGui.TableNextColumn();
             ImGui.TextDisabled(Fmt("{0:0.00} m: THE CATCH POSES IT", a.Display(m.Current[index])));
             ImGui.TableNextColumn();
-            ImGui.TextDisabled(t.State.Subparts.Length > index && t.State.Subparts[index] == null ? "NOT IN THE PREFAB" : "STRIP");
+            ImGui.TextDisabled(t.State.Subparts.Length > index && t.State.Subparts[index] == null ? "NOT IN THE PREFAB" : "SPRUNG");
             return;
         }
 

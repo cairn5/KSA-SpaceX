@@ -26,6 +26,9 @@ internal struct CatchForces
 {
     public CatchSensorStatus Status;
     public double RailPort, RailStbd, PadPort, PadStbd, Other;
+
+    /// <summary>The contacts filed under other on each side (port +Z of the ship axis, as the rails and pads), N; <see cref="Other"/> is their sum.</summary>
+    public double OtherPort, OtherStbd;
     public bool RailContactPort, RailContactStbd;
     public int Contacts;
 
@@ -49,6 +52,8 @@ internal struct CatchForces
     public readonly double PadOf(int arm) => arm == 0 ? PadPort : PadStbd;
 
     public readonly double RailOf(int arm) => arm == 0 ? RailPort : RailStbd;
+
+    public readonly double OtherOf(int arm) => arm == 0 ? OtherPort : OtherStbd;
 
     public static CatchForces None(CatchSensorStatus status) => new() { Status = status };
 }
@@ -106,6 +111,10 @@ internal static class CatchContactClassifier
                 break;
             default:
                 into.Other += f;
+                if (port)
+                    into.OtherPort += f;
+                else
+                    into.OtherStbd += f;
                 break;
         }
     }
@@ -185,6 +194,8 @@ internal sealed class CatchForceGate
             _est.PadPort += w * (raw.PadPort - _est.PadPort);
             _est.PadStbd += w * (raw.PadStbd - _est.PadStbd);
             _est.Other += w * (raw.Other - _est.Other);
+            _est.OtherPort += w * (raw.OtherPort - _est.OtherPort);
+            _est.OtherStbd += w * (raw.OtherStbd - _est.OtherStbd);
             BlendedCount++;
             CatchForces blended = _est;
             blended.RailContactPort = raw.RailContactPort;

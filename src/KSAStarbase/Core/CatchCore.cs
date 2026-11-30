@@ -105,11 +105,18 @@ internal sealed class CatchCore
     public const int MaxSubsteps = 60;
     public const double OmegaStarSlewDegPerFrame = 2.0;
     public const double AccelFilterS = 0.2;
+    /// <summary>
+    /// The capture box about the target, across and along the arms, m. Across: about the pins' reach with the pair swung
+    /// toward her (<see cref="InReach"/>; 5 m off at the pads is a 13 deg swing, and an unrolled ship's pins reach the
+    /// turned rails to about 6.2 m, where the rail line sets the floor); the reach hold judges a ship in the box by the pins
+    /// themselves.
+    /// </summary>
     public const double CaptureLateralM = 5.0;
     public const double CaptureAlongM = 3.0;
     public const double ReachBelowDz = 6.0;
     public const double AlongArmLimitM = 0.8, AlongArmBelowDz = 2.0;
-    public const double RollLimitDeg = 8.0, RollBelowDz = 3.0;
+    /// <summary>The roll abort holds below this catch point height, m; its limit is the pins' at each arm's rail face on its floor (<see cref="RollLimitDeg"/>).</summary>
+    public const double RollBelowDz = 3.0;
     public const double PinTiltLimitDeg = 2.0, PinTiltBelowDz = 1.0;
     public const double AxisTiltLimitDeg = 5.0;
 
@@ -188,9 +195,6 @@ internal sealed class CatchCore
     /// <summary>The sensor is read as blind once it shows no rail load for this long while the geometry has both pins resting on the rails, s.</summary>
     public const double SensorBlindS = 0.5;
 
-    /// <summary>The clamp's approach ends once either pad pushes with this share of the clamp force, whatever the geometry says.</summary>
-    public const double ApproachForceShare = 0.5;
-
     /// <summary>In CLOSE the arm follows a closing floor this far behind, s of the floor's rate.</summary>
     public const double CloseLeadS = 0.15;
 
@@ -200,27 +204,54 @@ internal sealed class CatchCore
     /// </summary>
     public const double SnugAboveStripM = 1.0;
 
-    /// <summary>The snug starts only for a catch point within these of the target across and along the arms, m (each arm reaches an upright hull 1.48-1.76 m off at the pads' touch).</summary>
-    public const double SnugLateralM = 1.2, SnugAlongM = 0.8;
+    /// <summary>
+    /// The snug starts only for a catch point within this of the target along the arms, m: the pad stays the first arm
+    /// surface on the hull for an along-arm miss up to about 0.9 m. Across the arms there is no distance gate: the pair
+    /// swings about her, and only the pins' reach of the turned rails counts (<see cref="SnugInReach"/>; it was 1.2 m while
+    /// each arm stopped at its own -8 deg, 1.48-1.76 m of reach).
+    /// </summary>
+    public const double SnugAlongM = 0.8;
 
     /// <summary>
-    /// The snug starts only for a ship leaning at most this, and with her pin line at most this off the rails, deg. A
-    /// leaning hull still gets its room to right itself (the floor keeps the seated pose), so the lean only keeps the far
-    /// pad off her until she is upright; past 12 deg of roll the pins are off the rails' faces at the snug's gap.
+    /// The snug starts only for a ship leaning at most this, deg, and with her pin line within the pins' reach of the
+    /// rails (<see cref="SnugInReach"/>: each pin over its rail with the pads at the snug's gap). A leaning hull still gets
+    /// its room to right itself (the floor keeps the seated pose), so the lean only keeps the far pad off her until she is
+    /// upright.
     /// </summary>
-    public const double SnugTiltDeg = 5.0, SnugRollDeg = 12.0;
+    public const double SnugTiltDeg = 5.0;
 
-    /// <summary>Before CONTACT the snug lets go (the arms back out to the floor's gap) past these: the lean and the roll by this much more, the catch point this much further off, deg and m.</summary>
-    public const double SnugEndTiltDeg = 2.0, SnugEndRollDeg = 4.0, SnugEndOffM = 0.3;
+    /// <summary>
+    /// The roll abort's limit this frame, deg: the least, over the two arms on their floors about her, of the roll to that
+    /// arm past which her pin leaves its rail (<see cref="ArmFrame.PinRollLimitDeg"/>: the rail's face where the arm
+    /// stands, not a face assumed at the pad's station; review 2026-11-30: past about 4.8 m across the rail line sets the
+    /// floor, R + gap from the face, and the old fixed R + gap + proud aborted a ship 5.05 m out whose pins were over both
+    /// rails). About 13.2 deg near the target (the pads set the floor), 14.4 deg 5 m across and 14.6 deg at 5.2 m, where the
+    /// rail line does (an unrolled ship's swing is 13.1 and 13.6 deg there). NaN with no
+    /// ship, or with both faces past her pin's reach unrolled (a matter of reach: <see cref="InReach"/> and the rails' check).
+    /// </summary>
+    public double RollLimitDeg = double.NaN;
+
+    /// <summary>
+    /// Whether each arm at its angle in <paramref name="phi"/> (within its range) has the ship's pin on its side over its
+    /// rail by <see cref="RailOverlapM"/> plus <paramref name="margin"/> (<see cref="ArmFrame.PinPastFace"/>), for a ship
+    /// at <paramref name="seated"/>: the catch's reach across the arms, whatever the pair's swing and her roll.
+    /// </summary>
+    private static bool PinsOnRails(in CatchInput inp, in ShipAxis seated, CatchPointSpec p, double[] phi, double margin)
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            ArmFrame f = FrameOf(inp, i);
+            if (!(f.PinPastFace(Math.Clamp(phi[i], f.PhiMin, f.PhiMax), seated, p) >= RailOverlapM + margin))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>Before CONTACT the snug lets go (the arms back out to the floor's gap) past these: the lean by this much more, the catch point this much further off along the arms, deg and m; or a pin off its rail's face (<see cref="SnugReachLost"/>).</summary>
+    public const double SnugEndTiltDeg = 2.0, SnugEndOffM = 0.3;
 
     /// <summary>The gap the arms close by goes from the floor's to the snug's, and back, at this, m/s.</summary>
     public const double SnugRateMps = 0.1;
-
-    /// <summary>
-    /// The cradle the snug holds: about where the ship's pins put her axis when it starts, walked over to the target at
-    /// this, m/s, so a ship off the axis is centred gently (only the offset from the cradle pushes) and not shoved.
-    /// </summary>
-    public const double CradleMps = 0.1;
 
     /// <summary>
     /// The snug's hold gives this much past the snug's gap: an arm whose cradle is further than this off the hull follows
@@ -299,9 +330,11 @@ internal sealed class CatchCore
     /// The reach hold (2026-11-29, 15:01: the near arm hugged a hull 2.5-6.7 m across the arms that the far arm could never
     /// reach, and the ship was lost onto it): once the close is near (the time to go within <see cref="ReachCommitS"/>, the
     /// pins within <see cref="ReachCommitBelowM"/> of their strips, or an arm's scheduled gap inside the flaps' reach plus
-    /// <see cref="FlapClearM"/>), either arm's rail face, the arm on its closing
-    /// stop, further from the hull's axis at the datum than the pins reach holds both arms at the flaps' reach plus
-    /// <see cref="FlapClearM"/> off the hull, until she is back in reach. It works with the aborts off.
+    /// <see cref="FlapClearM"/>), a ship no arm can close on with her pin over its rail (<see cref="InReach"/>: each arm on
+    /// its floor about her as she will seat, within its range, the pin on its side past its rail face by
+    /// <see cref="RailOverlapM"/>; the pair swings toward an off-axis ship, so the pins' angle to the turned rails is what
+    /// limits the reach across the arms, about 5 m) holds both arms at the flaps' reach plus <see cref="FlapClearM"/> off
+    /// the hull, until she is back in reach. It works with the aborts off.
     /// </summary>
     public const double ReachCommitS = 1.5, ReachCommitBelowM = 6.0;
 
@@ -316,6 +349,20 @@ internal sealed class CatchCore
 
     /// <summary>The reach hold has lasted down to <see cref="ReachWaveOffBelowM"/>: the ship is waved off.</summary>
     public bool ReachLost;
+
+    /// <summary>
+    /// Each arm can close on her floor's gap with her pin on its side over its rail, where she will seat (the reach hold's
+    /// test before its commit, every frame of a capture under way); <see cref="SnugInReach"/> the same at the snug's gap, and
+    /// <see cref="SnugReachLost"/> a pin off its rail's face altogether there (the snug lets go).
+    /// </summary>
+    public bool InReach, SnugInReach, SnugReachLost;
+
+    /// <summary>
+    /// The pair as posed this frame, deg: its swing, half the port arm's angle less the starboard's (both turned together,
+    /// toward port positive: the swing toward an off-axis ship), and its spread, half their sum (both closed in negative, 0
+    /// parallel at rest); and the pair rule's gap between the rail faces, m (<see cref="CatchGeometry.PairGap"/>).
+    /// </summary>
+    public double SwingDeg = double.NaN, SpreadDeg = double.NaN, PairGapM = double.NaN;
 
     /// <summary>
     /// The first touch (the user, 2026-11-29: "once one bumper makes contact, treat that as the new correct landing
@@ -386,7 +433,15 @@ internal sealed class CatchCore
     public double FloorNearRad => 0.02 / Spec.PadAlongM;
     public const double SeatAboveM = 0.3;
     public const double CreepMps = 0.3;
+    /// <summary>
+    /// The clamp's approach: its speed far from the declared hull (and the release's back-off), the speed it closes the last
+    /// <see cref="ApproachSlowM"/> at without a force command to size it by, and that last stretch. With one, the last
+    /// stretch is closed at <see cref="TouchMps"/> instead.
+    /// </summary>
     public const double ApproachMps = 0.02, ApproachSlowMps = 0.001, ApproachSlowM = 0.002;
+
+    /// <summary>Each arm's speed onto the hull in the clamp's last stretch this frame, m/s (<see cref="TouchMps"/>), and how fast her own motion moves her surface at that arm's face, m/s.</summary>
+    public readonly double[] TouchSpeedMps = [double.NaN, double.NaN], HullSwingMps = [double.NaN, double.NaN];
     public const double StillMps = 0.02, HullStillMps = 0.002, ContactStillMps = 0.1, ContactNearM = 0.03;
 
     public readonly CatchArmsSpec Spec;
@@ -429,9 +484,16 @@ internal sealed class CatchCore
     private readonly double[] _floor = new double[2], _floorRate = new double[2];
     private readonly double[] _pose = new double[2];
     private double _snapshotAt = double.NaN;
-    private double _approachGap;
+    // Each arm's gap in the clamp's approach and the release's back-off (m off the declared hull, negative inside it), the
+    // hull as its own pad found it (the declared hull plus this, m; the force loop poses about it) and its settle timer.
+    private readonly double[] _armGap = new double[2], _hullAt = new double[2], _approachSettle = new double[2];
+    // Each side's other force at CLAMP's first reading (N; NaN until it), and whether its pad has read the hull since CLAMP.
+    private readonly double[] _otherAt = new double[2];
+    private readonly bool[] _padFelt = new bool[2];
+    // Each arm's recent swing at its face (when, and how fast her own motion moves her surface at the arm's nearest face,
+    // m/s) over her last free swing period on the pins (TouchMps).
+    private readonly Queue<(double T, double U)>[] _swing = [new(), new()];
     private bool _approachDone, _releaseBackOff, _releaseDone;
-    private double _approachSettle;
     private bool _floorReached;
     private TowerVec3 _lastV;
     private bool _haveLastV;
@@ -501,6 +563,20 @@ internal sealed class CatchCore
     public CatchState State => Machine.State;
 
     private static ArmFrame FrameOf(in CatchInput inp, int i) => i == 0 ? inp.Port : inp.Stbd;
+
+    /// <summary>
+    /// The most closed angle arm <paramref name="i"/> may take with the other arm at <paramref name="phiOther"/>: its own
+    /// closing limit, or the pair rule's (<see cref="CatchGeometry.PairMin"/>: the two rail faces never nearer each other
+    /// than <see cref="CatchArmsSpec.PairClearM"/>). The arms rotate together (a swing of the pair toward an off-axis ship
+    /// takes the closing arm well past rest, the other opening with it); only the two closing in on each other is limited.
+    /// With a ship between them each arm's floor about her hull is the nearer limit.
+    /// </summary>
+    private static double ClosingLimit(in CatchInput inp, int i, double phiOther)
+        => CatchGeometry.PairMin(FrameOf(inp, i), FrameOf(inp, 1 - i), phiOther, i == 0);
+
+    // Arm i's angle now: the plant's while it drives the arm, else where the game has it.
+    private double ArmAngle(in CatchInput inp, int i)
+        => Modes[i] is ArmMode.Position or ArmMode.Approach ? Plants[i].Theta : FrameOf(inp, i).PhiOfValue(i == 0 ? inp.PortValue : inp.StbdValue);
 
     /// <summary>A ship found resting on the rails after a load: HOLD, no clamp, NO-OPEN, the arms where they are.</summary>
     public void Adopt(in CatchInput inp)
@@ -605,7 +681,7 @@ internal sealed class CatchCore
         for (int i = 0; i < 2; i++)
         {
             ArmFrame f = FrameOf(inp, i);
-            Plants[i].ThetaMin = f.PhiMin;
+            Plants[i].ThetaMin = ClosingLimit(inp, i, ArmAngle(inp, 1 - i));
             Plants[i].ThetaMax = f.PhiMax;
             // The limiter held the arm short of its pose (its range, an interlock band): the plant is where the arm is.
             if ((i == 0 ? inp.PortClamped : inp.StbdClamped) && Modes[i] is ArmMode.Position or ArmMode.Approach)
@@ -658,7 +734,7 @@ internal sealed class CatchCore
             _accel = default;
             _lastTilt = double.NaN;
             _tiltRate = 0.0;
-            Dz = Ez = Ey = CEz = CEy = RollDeg = PinTiltDeg = AxisTiltDeg = PinHeight = double.NaN;
+            Dz = Ez = Ey = CEz = CEy = RollDeg = RollLimitDeg = PinTiltDeg = AxisTiltDeg = PinHeight = double.NaN;
         }
 
         // 3. The plan, if it can be trusted.
@@ -693,6 +769,10 @@ internal sealed class CatchCore
                 floor[i] = FloorAngle(f, ax, point!, r + g, datum, out ArmReach rl);
                 reachFloor |= rl;
             }
+            // The roll error is the pin line's angle to the arms' normal where they close on her (their floors): the
+            // rails turn with the pair's swing toward an off-axis ship.
+            RollDeg = CatchGeometry.RollDeg(ax, inp.Port, Math.Clamp(floor[0], inp.Port.PhiMin, inp.Port.PhiMax),
+                inp.Stbd, Math.Clamp(floor[1], inp.Stbd.PhiMin, inp.Stbd.PhiMax));
             signals.InBox = Math.Abs(Ez) <= CaptureLateralM && Math.Abs(Ey) <= CaptureAlongM;
             // The hull alongside the arms: anywhere from its base to its tip within their band (soon: along its predicted path).
             double bandLow = datum + Spec.ArmBottomM - HullBandMarginM, bandHigh = datum + Spec.ArmTopM + HullBandMarginM;
@@ -765,21 +845,31 @@ internal sealed class CatchCore
                 && (fz.Other > UnexpectedN || fz.PadPort > UnexpectedN || fz.PadStbd > UnexpectedN);
             signals.Reach = reachFloor.HasFlag(ArmReach.OutOfReach) && Dz < ReachBelowDz;
             signals.AlongArm = Math.Abs(Ey) > AlongArmLimitM && Dz < AlongArmBelowDz;
-            signals.Roll = RollDeg > RollLimitDeg && Dz < RollBelowDz;
+            // The roll: each arm on its floor about her, her pin line's angle to that arm's normal against the roll its rail
+            // face, where it stands, leaves her pin (the geometry the rails' check judges, the cause told apart: a face her pin
+            // reaches unrolled, so the roll is what takes it off). The rails turn with the pair's swing toward an off-axis ship.
+            bool rolledOff = false;
+            double rollLimit = double.PositiveInfinity;
+            for (int i = 0; i < 2; i++)
+            {
+                ArmFrame f = FrameOf(inp, i);
+                double phiF = Math.Clamp(floor[i], f.PhiMin, f.PhiMax);
+                double lim = f.PinRollLimitDeg(phiF, ax, point!, RailOverlapM);
+                if (double.IsNaN(lim))
+                    continue;
+                rollLimit = Math.Min(rollLimit, lim);
+                rolledOff |= f.RollToDeg(phiF, ax) > lim;
+            }
+            RollLimitDeg = double.IsPositiveInfinity(rollLimit) ? double.NaN : rollLimit;
+            signals.Roll = rolledOff && Dz < RollBelowDz;
             signals.PinTilt = PinTiltDeg > PinTiltLimitDeg && Dz < PinTiltBelowDz;
             signals.AxisTilt = AxisTiltDeg > AxisTiltLimitDeg && Dz < AxisTiltBelowDz;
             signals.Missed = PinHeight < -MissedBelowPinsM;
-            // At the floor, each rail's face must be inside its pin's reach (pin-line tilt with a tall arm face, a roll, a reach limit).
+            // At the floor, each rail's face must be inside its pin's reach (pin-line tilt with a tall arm face, a roll, the
+            // pair's swing, a reach limit): the pins as they are, each over its own arm's rail by RailOverlapM, with the arms on
+            // their floors about her as she is.
             if (Dz < RailsBelowDz)
-            {
-                for (int i = 0; i < 2; i++)
-                {
-                    ArmFrame f = FrameOf(inp, i);
-                    double face = f.RailDistance(Math.Max(floor[i], f.PhiMin), ax.At(datum));
-                    double reachOut = point!.PinCentreOut * Math.Sqrt(Math.Max(0.0, 1.0 - Math.Pow(Math.Sin(RollDeg * TowerKinematics.DegToRad), 2)));
-                    signals.RailsMissed |= face > reachOut - RailOverlapM;
-                }
-            }
+                signals.RailsMissed = !PinsOnRails(inp, ax, point!, floor, 0.0);
 
             // The time budget: how long the governor needs to the floor, against how long until the pins seat.
             TimeToSeat = SeatTime(now, ax, point!, datum, plan);
@@ -911,7 +1001,7 @@ internal sealed class CatchCore
         CatchState before = Machine.State;
         Machine.Step(now, dt, signals, cmd);
         CatchState after = Machine.State;
-        if (after != before || (after == CatchState.Hold && !Machine.Clamped && Modes[0] == ArmMode.Force))
+        if (after != before || (after == CatchState.Hold && !Machine.Clamped && (Modes[0] == ArmMode.Force || Modes[1] == ArmMode.Force)))
             OnEnter(before, after, inp);
         if (after is CatchState.Standby or CatchState.Armed && !Machine.NoOpen)
         {
@@ -1000,7 +1090,7 @@ internal sealed class CatchCore
                     break;
                 case CatchState.Clamp when Modes[i] == ArmMode.Approach:
                 case CatchState.Release when Modes[i] == ArmMode.Approach:
-                    star = fl = present ? FloorAngle(f, ax, point!, r + _approachGap, datum, out _) : _pose[i];
+                    star = fl = present ? FloorAngle(f, ax, point!, r + _armGap[i], datum, out _) : _pose[i];
                     break;
                 default:
                     star = fl = Plants[i].Theta;
@@ -1027,7 +1117,7 @@ internal sealed class CatchCore
         _snapshotAt = now;
 
         // 7. Clamp, approach and release, then the poses.
-        Advance(inp, fz, dt, present, ax, point, r, datum, setpoint, signals.HullStill, signals.SensorOn);
+        Advance(inp, fz, dt, present, ax, point, r, setpoint, signals.SensorOn);
         Pose(inp, present, ax, r);
 
         // 8. The pads' push for the next frame, at the arms as posed: in while the snug holds, out over PadFadeS after
@@ -1049,15 +1139,16 @@ internal sealed class CatchCore
     /// <summary>
     /// The snug, after the machine's step: starts in CLOSE before CONTACT at a pad's first touch (<see cref="TouchN"/>,
     /// its cradle latched where her pins put her axis and kept there), or once the lower pin is within
-    /// <see cref="SnugAboveStripM"/> of its strip top with both arms in reach and on their floor, the catch point within
-    /// <see cref="SnugLateralM"/> and <see cref="SnugAlongM"/> of the target and the ship upright and aligned enough;
-    /// latches the cradle where her pins put her axis; lets go before CONTACT if any of that is lost by more than its
-    /// margin; ends with CLOSE. An arm still closing onto its floor (one late from ARMED, 13:24) only goes on closing, to the
-    /// snug's gap instead of the floor's. The gap the arms close by ramps to the snug's and back at
-    /// <see cref="SnugRateMps"/>. The cradle walks to the target at <see cref="CradleMps"/>, and comes along at once with a
-    /// ship moving toward the target (each way across and along the arms), so the hold only ever resists her moving off
-    /// it: in 13:36 AFC brought the ship back to the axis at 0.4 m/s in her last metres, which a cradle walking at 0.1 m/s
-    /// would have pushed against with the near pad's cap.
+    /// <see cref="SnugAboveStripM"/> of its strip top with both arms in reach and on their floor, her pins within reach
+    /// of the rails at the snug's gap (<see cref="SnugInReach"/>: across the arms the pair swings about her), the catch
+    /// point within <see cref="SnugAlongM"/> of the target along the arms and the ship upright enough; latches the cradle
+    /// where her pins put her axis; lets go before CONTACT if any of that is lost by more than its margin (a pin off its
+    /// rail's face, <see cref="SnugReachLost"/>); ends with CLOSE. An arm still closing onto its floor (one late from ARMED,
+    /// 13:24) only goes on closing, to the snug's gap instead of the floor's. The gap the arms close by ramps to the snug's
+    /// and back at <see cref="SnugRateMps"/>. The cradle stays where it latched (2026-11-29, the user: no carry back, the
+    /// arms stay where they are once she is caught; it used to walk her to the target at 0.1 m/s), and comes along at
+    /// once with a ship moving toward the target herself (each way across and along the arms), so the hold only ever
+    /// resists her moving off it: in 13:36 AFC brought the ship back to the axis at 0.4 m/s in her last metres.
     /// </summary>
     private void UpdateSnug(in CatchInput inp, bool present, in ShipAxis ax, CatchPointSpec? point, double datum, CatchState after, ArmReach reach,
         double[] floor, double dt)
@@ -1077,10 +1168,12 @@ internal sealed class CatchCore
                 // Only before CONTACT: the snug is the pads on her before the pins bear (one started holds on to SEATED). After
                 // a pad's first touch, where she is is the centre: no height or offset gates, only the reach and her lean.
                 bool place = Touched ? !ReachHolding
-                    : overStrip <= SnugAboveStripM && Math.Abs(CEz) <= SnugLateralM && Math.Abs(CEy) <= SnugAlongM && !ReachHolding
+                    : overStrip <= SnugAboveStripM && SnugInReach && Math.Abs(CEy) <= SnugAlongM && !ReachHolding
                         && Math.Max(SchedGapM[0], SchedGapM[1]) <= Spec.GapM + 1e-6;
+                // Across the arms only the pins' reach counts (SnugInReach: her pin line to the rails, the pair swung about
+                // her); her roll to the arms is in it.
                 if (SnugEnabled && !Machine.Contact && place && Modes[0] == ArmMode.Position && Modes[1] == ArmMode.Position && !outOfReach
-                    && AxisTiltDeg <= SnugTiltDeg && RollDeg <= SnugRollDeg)
+                    && AxisTiltDeg <= SnugTiltDeg && SnugInReach)
                 {
                     Snug = true;
                     SnugAt = inp.Now;
@@ -1089,8 +1182,8 @@ internal sealed class CatchCore
                     CradleZ = seated.C.Z;
                 }
             }
-            else if (!Machine.Contact && (outOfReach || ReachHolding || AxisTiltDeg > SnugTiltDeg + SnugEndTiltDeg || RollDeg > SnugRollDeg + SnugEndRollDeg
-                || (!Touched && (Math.Abs(CEz) > SnugLateralM + SnugEndOffM || Math.Abs(CEy) > SnugAlongM + SnugEndOffM))))
+            else if (!Machine.Contact && (outOfReach || ReachHolding || AxisTiltDeg > SnugTiltDeg + SnugEndTiltDeg || SnugReachLost
+                || (!Touched && Math.Abs(CEy) > SnugAlongM + SnugEndOffM)))
             {
                 Snug = false;
                 SnugAt = CradleY = CradleZ = double.NaN;
@@ -1099,23 +1192,12 @@ internal sealed class CatchCore
         if (Snug)
         {
             CloseGapM = Math.Max(snugGap, CloseGapM - SnugRateMps * dt);
-            // A ship moving toward the target takes the cradle with her, each way (past it, the cradle stops on it).
+            // A ship moving toward the target takes the cradle with her, each way (past it, the cradle stops on it): the
+            // hold only ever resists her moving off it. The cradle never walks her anywhere itself (2026-11-29, the user:
+            // no carry back; the arms stay where they caught her), so a ship caught off the axis stays where she came in.
             ShipAxis seated = CatchGeometry.SeatedPose(ax, point!, datum);
             CradleY = Toward(CradleY, seated.C.Y, inp.TargetY);
             CradleZ = Toward(CradleZ, seated.C.Z, inp.TargetZ);
-            double dy = inp.TargetY - CradleY, dz = inp.TargetZ - CradleZ, d = Math.Sqrt(dy * dy + dz * dz);
-            // After a pad's first touch the centre is where she came in: the cradle stays there (and still follows her toward the target).
-            double step = Touched ? 0.0 : CradleMps * dt;
-            if (d <= step)
-            {
-                CradleY = inp.TargetY;
-                CradleZ = inp.TargetZ;
-            }
-            else
-            {
-                CradleY += dy * step / d;
-                CradleZ += dz * step / d;
-            }
         }
         else if (after == CatchState.Close || (after == CatchState.Armed && Machine.Closing))
             CloseGapM = Math.Min(Spec.GapM, CloseGapM + SnugRateMps * dt);
@@ -1159,12 +1241,12 @@ internal sealed class CatchCore
         if (_stallFor >= StallS - 1e-9)
         {
             StallContact = true;
-            StallWhy = $"THE PINS STALLED {Math.Max(0.0, high):0.00} M OVER THE STRIPS";
+            StallWhy = $"THE PINS STALLED {Math.Max(0.0, high):0.00} M OVER THE RAIL CAPS";
         }
         else if (_onePinFor >= OnePinS - 1e-9)
         {
             StallContact = true;
-            StallWhy = $"ONE PIN ON ITS STRIP, THE OTHER STALLED {Math.Max(0.0, Math.Max(a.HeightM, b.HeightM)):0.00} M OVER ITS OWN";
+            StallWhy = $"ONE PIN ON ITS RAIL CAP, THE OTHER STALLED {Math.Max(0.0, Math.Max(a.HeightM, b.HeightM)):0.00} M OVER ITS OWN";
         }
     }
 
@@ -1182,6 +1264,7 @@ internal sealed class CatchCore
         }
         StripTau = double.NaN;
         Touched = _touchNow = _backstopIn = SchedDone = ReachHolding = ReachLost = FlapsAlongside = false;
+        InReach = SnugInReach = SnugReachLost = false;
         TouchArm = -1;
         TouchedAt = double.NaN;
         _riseFor = 0.0;
@@ -1238,7 +1321,12 @@ internal sealed class CatchCore
             bool driven = Modes[i] is ArmMode.Position or ArmMode.Approach;
             double th = driven ? Controllers[i].ThetaR : f.PhiOfValue(i == 0 ? inp.PortValue : inp.StbdValue);
             double om = driven ? Controllers[i].OmegaR : 0.0;
-            TravelS[i] = Controllers[i].TimeToFloor(th, om, Math.Max(floor[i], f.PhiMin), f.PhiMin, f.PhiMax, FloorNearRad, 8.0);
+            // The travel to where the schedule closes it: the floor's gap about the hull as the close judges her (_about: her
+            // catch point's vertical while she is high or leaning, her axis once alongside). About her measured axis alone, a
+            // ship leaning high up puts it metres across at the datum, which only the old -8 deg stop used to bound: with the
+            // pair's swing to -28 it made the arms fall due seconds early and chase her (replay 15:11, 2026-11-29).
+            double travelTo = Math.Max(f.Target(r + g, _about, out _), f.PhiMin);
+            TravelS[i] = Controllers[i].TimeToFloor(th, om, travelTo, f.PhiMin, f.PhiMax, FloorNearRad, 8.0);
             // Only for a ship in the capture box (as ARMED judges it): one off it is ARMED's to hold open for and wave off.
             if (!Due[i] && !climbing && inBox && double.IsFinite(tau) && tau <= TravelS[i] + DueLeadS + DueMarginS)
             {
@@ -1256,14 +1344,31 @@ internal sealed class CatchCore
                 _easeS[i] = disc >= 0.0 ? _rateM[i] / a : span;
             }
         }
-        // The reach hold: each arm's rail face, the arm on its closing stop, within the pins' reach of the hull's axis at
-        // the datum, judged once the close is near.
-        bool reachBad = false;
+        // The reach hold: each arm on its floor about her as she will seat, within its range, with her pin on its side over
+        // its rail (PinsOnRails), judged once the close is near. The pair swings toward an off-axis ship (each arm's floor is
+        // about her), so what limits the reach across the arms is the pins' angle to the turned rails, not an arm's stop.
+        // Her pin line as the catch asks for it (along the tower's Z, the catch's pin line, as the flight computer lands her):
+        // her own roll on the way in is hers to right (it is judged at the floor, RailsMissed, and by the snug), and the
+        // reach is the pair's swing to her place.
+        ShipAxis seatedNow = CatchGeometry.SeatedPose(ax, point, datum);
+        ShipAxis aligned = seatedNow with { Pin = new TowerVec3(0.0, 0.0, 1.0) };
+        var reachPhi = new double[2];
+        var snugPhi = new double[2];
+        bool beyond = false;
+        double snugGap = Math.Min(Spec.Pads.SnugGapM, Spec.GapM);
         for (int i = 0; i < 2; i++)
         {
             ArmFrame f = FrameOf(inp, i);
-            reachBad |= f.RailDistance(f.PhiMin, ax.At(datum)) > point.PinCentreOut - RailOverlapM;
+            reachPhi[i] = f.Target(r + g, aligned, out ArmReach rr);
+            snugPhi[i] = f.Target(r + snugGap, seatedNow, out _);
+            beyond |= rr.HasFlag(ArmReach.OutOfReach);
         }
+        bool reachBad = beyond || !PinsOnRails(inp, aligned, point, reachPhi, 0.0);
+        InReach = !reachBad;
+        // The snug's reach: the pins over both rails with the pads at the snug's gap, and still on them (past the faces at
+        // all) for the snug to hold on.
+        SnugInReach = !beyond && PinsOnRails(inp, seatedNow, point, snugPhi, 0.0);
+        SnugReachLost = beyond || !PinsOnRails(inp, seatedNow, point, snugPhi, -RailOverlapM);
         // Near: soon, low, or an arm about to come within the flaps' reach of her (its last scheduled gap).
         double flapGap = point.FlapReachM + FlapClearM;
         bool committed = tau <= ReachCommitS || hp <= ReachCommitBelowM || Math.Min(_gapLatch[0], _gapLatch[1]) < flapGap;
@@ -1662,20 +1767,23 @@ internal sealed class CatchCore
                 }
                 break;
             case CatchState.Clamp:
-                _approachGap = Spec.GapM;
                 _approachDone = false;
-                _approachSettle = 0.0;
                 for (int i = 0; i < 2; i++)
                 {
+                    // Start each arm's approach from where it is, not from the floor, in the measure it is posed by
+                    // (PoseOnHull: its nearest face's true gap, which a rocking hull's tilt does not move).
+                    _armGap[i] = inp.Ship.Present && inp.Ship.Point is { } pp
+                        ? Math.Clamp(FrameOf(inp, i).FaceGap(Plants[i].Theta, inp.Ship.Axis, pp.BodyRadiusM), 0.0, Spec.GapM + 0.2) : Spec.GapM;
+                    _hullAt[i] = 0.0;
+                    _approachSettle[i] = 0.0;
+                    _otherAt[i] = double.NaN;
+                    _padFelt[i] = false;
                     Clamps[i].Reset();
                     if (Modes[i] != ArmMode.Position && Modes[i] != ArmMode.Approach)
                         Plants[i].Reset(Plants[i].Theta, 0.0);
                     Controllers[i].Reset(Plants[i].Theta, Plants[i].Omega);
                     Modes[i] = ArmMode.Approach;
                 }
-                // Start the approach from where the arms are, not from the floor.
-                if (inp.Ship.Present && inp.Ship.Point is { } pp)
-                    _approachGap = Math.Clamp(Math.Min(GapNow(inp, 0, pp), GapNow(inp, 1, pp)), 0.0, Spec.GapM + 0.2);
                 break;
             case CatchState.Hold:
                 for (int i = 0; i < 2; i++)
@@ -1687,7 +1795,7 @@ internal sealed class CatchCore
                         if (Modes[i] == ArmMode.Force && inp.Ship.Present && inp.Ship.Point is { } hp)
                         {
                             ArmFrame f = FrameOf(inp, i);
-                            _pose[i] = Math.Clamp(f.Target(hp.BodyRadiusM, inp.Ship.Axis, out _), f.PhiMin, f.PhiMax);
+                            _pose[i] = Math.Clamp(f.Target(hp.BodyRadiusM + _hullAt[i], inp.Ship.Axis, out _, padOnHull: true), f.PhiMin, f.PhiMax);
                             Plants[i].Theta = _pose[i];
                             Clamps[i].Reset();
                         }
@@ -1723,12 +1831,10 @@ internal sealed class CatchCore
     private void BeginBackOff(in CatchInput inp)
     {
         _releaseBackOff = true;
-        _approachGap = 0.0;
-        if (inp.Ship.Present && inp.Ship.Point is { } p)
+        for (int i = 0; i < 2; i++)
         {
-            // From the gap the arms have now.
-            double gap = Math.Min(GapNow(inp, 0, p), GapNow(inp, 1, p));
-            _approachGap = Math.Clamp(gap, 0.0, Spec.GapM);
+            // Each from the gap it has now (inside the declared hull for an arm whose pad found her there).
+            _armGap[i] = inp.Ship.Present && inp.Ship.Point is { } p ? Math.Clamp(GapNow(inp, i, p), Math.Min(0.0, _hullAt[i]), Spec.GapM) : 0.0;
         }
         for (int i = 0; i < 2; i++)
         {
@@ -1750,78 +1856,118 @@ internal sealed class CatchCore
         int n = (int)Math.Ceiling(dt / SubstepS - 1e-9);
         n = Math.Clamp(n, 1, MaxSubsteps);
         double h = dt / n;
-        for (int i = 0; i < 2; i++)
+        // Substep by substep, both arms together: the pair rule's limit on each arm moves with the other's angle.
+        double[] other = [ArmAngle(inp, 0), ArmAngle(inp, 1)];
+        for (int k = 0; k < n; k++)
         {
-            if (Modes[i] is not (ArmMode.Position or ArmMode.Approach))
-                continue;
-            ArmFrame f = FrameOf(inp, i);
-            ArmPlant plant = Plants[i];
-            ArmController ctrl = Controllers[i];
-            for (int k = 0; k < n; k++)
+            for (int i = 0; i < 2; i++)
             {
+                if (Modes[i] is not (ArmMode.Position or ArmMode.Approach) || ClampApproach(i))
+                    continue;
+                ArmFrame f = FrameOf(inp, i);
+                ArmPlant plant = Plants[i];
+                ArmController ctrl = Controllers[i];
+                double lo = ClosingLimit(inp, i, other[1 - i]);
+                plant.ThetaMin = lo;
                 // The targets at the substep's start: the governor moves the reference to where they are at its end.
                 double t = k * h;
                 double star = _star[i] + _starRate[i] * t;
                 double fl = _floor[i] + _floorRate[i] * t;
-                ctrl.Govern(h, star, _omegaStar[i], fl, _floorRate[i], f.PhiMin, f.PhiMax);
+                ctrl.Govern(h, star, _omegaStar[i], fl, _floorRate[i], lo, f.PhiMax);
                 double tau = ctrl.Command(plant, h, fl, _floorRate[i]);
                 plant.Step(tau, h);
+                other[i] = plant.Theta;
             }
         }
     }
 
-    // The approach and the release's back-off move a gap at a braked rate; the clamp steps its force loop.
-    private void Advance(in CatchInput inp, in CatchForces fz, double dt, bool present, in ShipAxis ax, CatchPointSpec? point, double r, double datum, double setpoint, bool hullStill, bool sensorOn)
+    // The approach and the release's back-off move each arm's gap at a braked rate; the clamp steps its force loop.
+    //
+    // The approach closes whatever the hull does: the arms follow her measured axis, and once she is seated (the engine
+    // cut, the pads' spring and the strips faded) nothing but the pads' own contact can still her. It used to wait for a
+    // hull still to 2 mm/s, and a ship rocking on her pins (20:50 on 2026-11-29: 0-3 deg, 0.4 m/s at a 6 s period) held
+    // it off for 45-110 s, or until she broke up on the rails. With the sensor, each arm closes until its own pad touches
+    // (TouchN, as in CLOSE), on past the declared hull as far as it may start outside it (the gap), and then takes the hull
+    // as where that reading puts it: the gap of the arm as posed plus the reading over the stiffness estimate. Its force
+    // loop poses about that, from the first touch, while the other arm closes on. A hull a few mm off its declared radius
+    // at one pad (a faceted collider, a lean) left that pad short of her for good: the approach ended for both arms on the
+    // other's push, and the force loop's trim reaches 0.25 mm, so its pad read nothing and CLAMP never settled.
+    private void Advance(in CatchInput inp, in CatchForces fz, double dt, bool present, in ShipAxis ax, CatchPointSpec? point, double r, double setpoint, bool sensorOn)
     {
         CatchState s = Machine.State;
-        // The pads already push (the hull is not quite where it was measured): the approach is over, and the force loop
-        // takes the arms from there, rather than the pose driving on into the hull.
-        bool pressing = sensorOn && setpoint > 0.0
-            && Math.Max(fz.PadPort, fz.PadStbd) > ApproachForceShare * setpoint;
-        if (s == CatchState.Clamp && Modes[0] == ArmMode.Approach && present && point != null && pressing)
+        bool feel = sensorOn && setpoint > 0.0;
+        for (int i = 0; i < 2; i++)
+            UpdateTouchSpeed(inp, i, present, ax, point, r, setpoint);
+        if (s == CatchState.Clamp && present && point != null)
         {
-            _approachGap = 0.0;
-            _approachDone = true;
             for (int i = 0; i < 2; i++)
             {
-                Clamps[i].Reset();
-                Modes[i] = ArmMode.Force;
-            }
-        }
-        if (s == CatchState.Clamp && Modes[0] == ArmMode.Approach && present && point != null)
-        {
-            if (hullStill || _approachGap <= 0.0)
-            {
-                double v = _approachGap > ApproachSlowM ? Math.Min(ApproachMps, ApproachSlowMps + (_approachGap - ApproachSlowM) * 10.0) : ApproachSlowMps;
-                _approachGap = Math.Max(0.0, _approachGap - v * dt);
-            }
-            if (_approachGap <= 0.0)
-            {
-                bool arrived = true;
-                for (int i = 0; i < 2; i++)
-                    arrived &= Math.Abs(Plants[i].Theta - _star[i]) < 1e-6 && Math.Abs(Plants[i].Omega) < 1e-5;
-                _approachSettle += dt;
-                if (arrived || _approachSettle > 3.0)
+                if (Modes[i] != ArmMode.Approach)
+                    continue;
+                ArmFrame f = FrameOf(inp, i);
+                double pad = feel ? fz.PadOf(i) : 0.0;
+                if (sensorOn && double.IsNaN(_otherAt[i]))
+                    _otherAt[i] = fz.OtherOf(i);
+                // A rise on its side in what the sensor files under other is a touch too: a pad it does not see as one
+                // (the normal off the lateral, the point off the pad), or the hull on the arm's frame.
+                double unseen = feel ? fz.OtherOf(i) - _otherAt[i] : 0.0;
+                if (feel && (pad > TouchN || unseen > TouchN))
                 {
-                    _approachDone = true;
-                    for (int i = 0; i < 2; i++)
-                    {
-                        Clamps[i].Reset();
-                        Modes[i] = ArmMode.Force;
-                    }
+                    bool seen = pad > TouchN;
+                    _padFelt[i] |= seen;
+                    // The reading is of the arm where the game has it (the plant lags its reference on the approach). A
+                    // blended reading has moved only its share of the way from the nothing it read the frame before.
+                    // An unseen touch is the arm's first surface on her, the rail's face where it meets her before the pad
+                    // (FaceGap): by the pad's gap, a ship 1.3 m along the arm was taken 84 mm further off than the rail
+                    // that touched her, and the force loop posed the rail back off her (arms2, 2026-11-29).
+                    double phiNow = f.PhiOfValue(i == 0 ? inp.PortValue : inp.StbdValue);
+                    double posed = seen ? f.PadGap(phiNow, ax, r) : f.FaceGap(phiNow, ax, r);
+                    double reading = seen ? pad : unseen;
+                    double touch = fz.Blended && fz.Share > 0.0 ? reading / fz.Share : reading;
+                    double kHat = KHat(inp, ax, f, point), found = posed + touch / kHat;
+                    // A hull found within the trim's reach of where she is declared (the command over the stiffness, either
+                    // way) is taken as declared: one touch's reading is noisier than the trim's average of them. An unseen
+                    // touch is taken where it puts her (its reading over the pad's stiffness errs outward if it was not the
+                    // pad), since no reading will move the trim off it: the trim then leans on her by its cap, twice the
+                    // command, and no more.
+                    _hullAt[i] = seen && Math.Abs(found) <= setpoint / kHat ? 0.0 : found;
+                    ToForce(i);
+                    continue;
+                }
+                // The last stretch at the speed whose first touch costs no more than the command (TouchMps), the rest at
+                // up to ApproachMps easing onto it; the arm posed about her as measured, so her rocking is no speed onto her.
+                double g = _armGap[i];
+                double slow = feel ? TouchSpeedMps[i] : ApproachSlowMps;
+                double v = g > ApproachSlowM ? Math.Min(ApproachMps, slow + (g - ApproachSlowM) * 10.0) : slow;
+                double deepest = feel ? -Spec.GapM : 0.0;
+                _armGap[i] = Math.Max(deepest, g - v * dt);
+                PoseOnHull(i, f, ax, r + _armGap[i], dt);
+                if (_armGap[i] > deepest)
+                    continue;
+                // At the declared hull without a reading to go by, or as far past it as the approach goes with one that
+                // never came: the force loop from the declared hull, a frame after the arm is posed there (a reading
+                // comes a frame late).
+                bool arrived = _approachSettle[i] > 0.0;
+                _approachSettle[i] += dt;
+                if (arrived || _approachSettle[i] > 3.0)
+                {
+                    _hullAt[i] = 0.0;
+                    ToForce(i);
                 }
             }
+            _approachDone = Modes[0] == ArmMode.Force && Modes[1] == ArmMode.Force;
         }
-        if (s == CatchState.Release && _releaseBackOff && Modes[0] == ArmMode.Approach)
+        if (s == CatchState.Release && _releaseBackOff)
         {
-            _approachGap = Math.Min(Spec.GapM, _approachGap + ApproachMps * dt);
-            if (_approachGap >= Spec.GapM)
+            bool done = true;
+            for (int i = 0; i < 2; i++)
             {
-                bool arrived = true;
-                for (int i = 0; i < 2; i++)
-                    arrived &= Math.Abs(Plants[i].Theta - _star[i]) < 1e-4 && Math.Abs(Plants[i].Omega) < 1e-3;
-                _releaseDone |= arrived;
+                if (Modes[i] != ArmMode.Approach)
+                    continue;
+                _armGap[i] = Math.Min(Spec.GapM, _armGap[i] + ApproachMps * dt);
+                done &= _armGap[i] >= Spec.GapM && Math.Abs(Plants[i].Theta - _star[i]) < 1e-4 && Math.Abs(Plants[i].Omega) < 1e-3;
             }
+            _releaseDone |= done;
         }
 
         for (int i = 0; i < 2; i++)
@@ -1831,16 +1977,117 @@ internal sealed class CatchCore
             ArmFrame f = FrameOf(inp, i);
             ClampLoop c = Clamps[i];
             // RELEASE takes F_cmd down to zero over the ramp from where it was.
-            c.Step(dt, s == CatchState.Release ? 0.0 : setpoint, sensorOn ? fz.PadOf(i) : double.NaN, KHat(inp, ax, f, point), fz.Share);
-            double phi = f.Target(r - c.Delta, ax, out _);
+            double kHat = KHat(inp, ax, f, point);
+            // Where the rail meets her before the pad (ArmFrame.RailFirst: her catch point about 0.9 m or more along the arm
+            // from it), the rail's face is the clamp's surface: what the sensor files under other on this side, over its
+            // reading at CLAMP's start, is this arm's push, and the hull is walked in to until the rail bears (arms2,
+            // 2026-11-29: the pads read nothing and CLAMP never settled).
+            bool railFirst = f.RailFirst(r + _hullAt[i] - c.Delta, ax);
+            if (sensorOn && double.IsNaN(_otherAt[i]))
+                _otherAt[i] = fz.OtherOf(i);
+            double push = sensorOn ? fz.PadOf(i) + (railFirst ? Math.Max(0.0, fz.OtherOf(i) - _otherAt[i]) : 0.0) : double.NaN;
+            c.Step(dt, s == CatchState.Release ? 0.0 : setpoint, push, kHat, fz.Share);
+            _padFelt[i] |= sensorOn && c.Filtered > TouchN;
+            // The trim can only lean on the hull its pad found by up to the command again, and never back off it: a hull
+            // taken a little too near or too far (a lagging blended reading at the switch, a hull settling) leaves the trim
+            // pinned at an end with the force still off. There the hull it poses about moves instead, at the interference's
+            // own rate limit, until the trim has room again, whether she is still or not: the pads pose on the axis line
+            // itself (PadTarget), so a hull rocking on her pins no longer pins the trim each way in turn, and a pad left
+            // pushing harder than the command on a swinging hull would otherwise squeeze on until she stilled. On in only
+            // once its pad has read her: a pad the sensor does not see reads nothing however far in it goes, and keeps the
+            // trim's cap (twice the command).
+            if (s != CatchState.Release && c.Command > 0.0 && (c.Pinned < 0 || (c.Pinned > 0 && (_padFelt[i] || railFirst))))
+            {
+                double walk = c.Spec.MaxDeltaRateMps * dt * Math.Clamp(fz.Share, 0.0, 1.0);
+                // Never on in past the hull as far as the approach may go; out (away from her) as far as it needs.
+                _hullAt[i] = c.Pinned > 0 ? Math.Max(Math.Min(_hullAt[i], -Spec.GapM), _hullAt[i] - walk) : _hullAt[i] + walk;
+            }
+            double phi = f.Target(r + _hullAt[i] - c.Delta, ax, out _, padOnHull: true);
             double omega = dt > 0.0 ? (phi - Plants[i].Theta) / dt : 0.0;
             Plants[i].Theta = phi;
             Plants[i].Omega = omega;
             Plants[i].Torque = c.Torque(Spec.PadAlongM);
         }
-        if (s == CatchState.Release && !_releaseBackOff && Modes[0] == ArmMode.Force
+        if (s == CatchState.Release && !_releaseBackOff && Modes[0] == ArmMode.Force && Modes[1] == ArmMode.Force
             && Clamps[0].Command <= 1.0 && Clamps[1].Command <= 1.0 && Clamps[0].Delta <= 1e-9 && Clamps[1].Delta <= 1e-9)
             BeginBackOff(inp);
+    }
+
+    // An arm in the clamp's approach: posed about the hull as measured each frame (PoseOnHull), not driven by its plant.
+    private bool ClampApproach(int i) => Machine.State == CatchState.Clamp && Modes[i] == ArmMode.Approach;
+
+    // The clamp's approach poses the arm d off the hull as measured, as its force loop does once it touches, and in the
+    // force loop's measure (its nearest face's true gap, padOnHull): the arm's drive follows a hull rocking on her pins
+    // with room to spare (a few mm/s at the pad for the 4 deg swing of arms3 p3, against the arm's 3.8 m/s), where its
+    // plant's reference governor followed the gap without the hull's rate and lagged her swing, and the floor's measure
+    // (the gap over the cosine of her tilt) moved the true gap by 5 mm/s as her 4 deg rock changed her tilt: at 30 fps
+    // the old approach met a 4.2 deg swing at 440 kN.
+    private void PoseOnHull(int i, in ArmFrame f, in ShipAxis ax, double d, double dt)
+    {
+        double phi = Math.Clamp(f.Target(d, ax, out _, padOnHull: true), Plants[i].ThetaMin, f.PhiMax);
+        Plants[i].Omega = dt > 0.0 ? (phi - Plants[i].Theta) / dt : 0.0;
+        Plants[i].Theta = phi;
+        _star[i] = _floor[i] = phi;
+        Controllers[i].Reset(phi, Plants[i].Omega);
+    }
+
+    /// <summary>
+    /// Arm <paramref name="i"/>'s speed onto the hull for the clamp's last stretch (<see cref="TouchSpeedMps"/>), from the
+    /// contact's physics. The tower's colliders are teleported once a frame, so a pad that closes at u meets the hull with
+    /// up to u Δt of interference by the end of the first frame in contact, which the solver's contact spring answers with
+    /// k̂ u Δt (k̂ the stiffness estimate the clamp poses by: the hull's effective mass at the pad times (2π ContactHz)²):
+    /// within the force command F at u = F / (k̂ Δt), Δt the longer of this frame and the next. On top, the hull's own
+    /// motion: the pad is posed once a frame about where she will be at mid-frame, so at the frame's ends she stands
+    /// nearer by half of what her motion moves her surface at the arm's nearest face in a frame (<see cref="HullSwingMps"/>,
+    /// from her measured velocity and turn rate). Of that, only what she swings above her slowest over her last free swing
+    /// period on the pins counts (T = 2π √((I + m d²) / (m g d)), d her centre of mass under the pin line): a pad cannot
+    /// wait out a steady drift, but on a hull rocking on her pins it waits for the end of a swing and meets her there, as
+    /// she turns. Without a force command, or before any frame time is known, the approach's own slow speed.
+    /// </summary>
+    private void UpdateTouchSpeed(in CatchInput inp, int i, bool present, in ShipAxis ax, CatchPointSpec? point, double r, double setpoint)
+    {
+        Queue<(double T, double U)> q = _swing[i];
+        if (!present || point == null)
+        {
+            q.Clear();
+            TouchSpeedMps[i] = HullSwingMps[i] = double.NaN;
+            return;
+        }
+        ArmFrame f = FrameOf(inp, i);
+        const double e = 0.02;
+        double phi = Plants[i].Theta;
+        double u = Math.Abs(f.FaceGap(phi, ax.Advanced(e), r) - f.FaceGap(phi, ax, r)) / e;
+        if (!double.IsFinite(u))
+            u = 0.0;
+        HullSwingMps[i] = u;
+        double now = inp.Now, period = SwingPeriodS(inp, ax, f.DatumX);
+        q.Enqueue((now, u));
+        while (q.Count > 1 && q.Peek().T < now - period)
+            q.Dequeue();
+        double slowest = q.Min(x => x.U);
+        double frame = Math.Max(inp.Dt, inp.DtNext);
+        if (!(frame > 0.0) || !(setpoint > 0.0))
+        {
+            TouchSpeedMps[i] = ApproachSlowMps;
+            return;
+        }
+        double kHat = KHat(inp, ax, f, point);
+        TouchSpeedMps[i] = Math.Max(0.0, setpoint / (kHat * frame) - 0.5 * (u - slowest));
+    }
+
+    /// <summary>The ship's free swing period hanging on her pins (a rigid pendulum about the pin line at the datum), s; 0 when her centre of mass is not below it.</summary>
+    private static double SwingPeriodS(in CatchInput inp, in ShipAxis ax, double datum)
+    {
+        double comX = ax.C.X - ax.A.X * inp.Ship.ComToCatchM, d = datum - comX, m = inp.Ship.MassKg, g = inp.Gravity;
+        if (!(d > 0.0) || !(m > 0.0) || !(g > 0.0))
+            return 0.0;
+        return 2.0 * Math.PI * Math.Sqrt((Math.Max(0.0, inp.Ship.InertiaAcross) + m * d * d) / (m * g * d));
+    }
+
+    private void ToForce(int i)
+    {
+        Clamps[i].Reset();
+        Modes[i] = ArmMode.Force;
     }
 
     private double KHat(in CatchInput inp, in ShipAxis ax, in ArmFrame f, CatchPointSpec point)
@@ -1854,30 +2101,25 @@ internal sealed class CatchCore
     private void Pose(in CatchInput inp, bool present, in ShipAxis ax, double r)
     {
         double lead = Math.Max(0.0, inp.DtNext) * 0.5;
+        var posed = new double[2];
+        for (int i = 0; i < 2; i++)
+            posed[i] = PoseAngle(inp, i, present, ax, r, lead);
+        // The pair rule on the poses too: an arm driven by the plant is never posed into the other (each held off the
+        // other's pose; an arm on the hull, frozen or not driven is where it is).
+        for (int i = 0; i < 2; i++)
+            if (Modes[i] is ArmMode.Position or ArmMode.Approach)
+                posed[i] = Math.Max(posed[i], Math.Min(ClosingLimit(inp, i, posed[1 - i]), FrameOf(inp, i).PhiMax));
+        // The pair as posed: its swing (both turned together, toward port +) and spread (both closed in, -), and the rail faces' gap.
+        SwingDeg = (posed[0] - posed[1]) / 2.0 / TowerKinematics.DegToRad;
+        SpreadDeg = (posed[0] + posed[1]) / 2.0 / TowerKinematics.DegToRad;
+        PairGapM = CatchGeometry.PairGap(inp.Port, posed[0], inp.Stbd, posed[1]);
         for (int i = 0; i < 2; i++)
         {
             ArmFrame f = FrameOf(inp, i);
             ArmPlant p = Plants[i];
             ref ArmReadout o = ref Arms[i];
             o.Mode = Modes[i];
-            double phi;
-            switch (Modes[i])
-            {
-                case ArmMode.Position:
-                case ArmMode.Approach:
-                    phi = p.Theta + p.Omega * lead;
-                    break;
-                case ArmMode.Force:
-                    phi = present ? f.Target(r - Clamps[i].Delta, PredictPose ? ax.Advanced(lead) : ax, out _) : p.Theta;
-                    break;
-                case ArmMode.Frozen:
-                    phi = _pose[i];
-                    break;
-                default:
-                    phi = f.PhiOfValue(i == 0 ? inp.PortValue : inp.StbdValue);
-                    break;
-            }
-            phi = Math.Clamp(phi, f.PhiMin, f.PhiMax);
+            double phi = posed[i];
             if (Modes[i] != ArmMode.Frozen)
                 _pose[i] = phi;
             o.PoseValue = f.ValueOfPhi(phi);
@@ -1890,8 +2132,37 @@ internal sealed class CatchCore
             o.ClampMeasuredN = Clamps[i].Filtered;
             o.DeltaM = Clamps[i].Delta;
             o.GapM = present ? f.PadGap(phi, ax, r) : double.NaN;
-            o.GapTargetM = Modes[i] == ArmMode.Force ? -Clamps[i].Delta
+            o.GapTargetM = Modes[i] == ArmMode.Force ? _hullAt[i] - Clamps[i].Delta
                 : present && Modes[i] is ArmMode.Position or ArmMode.Approach ? f.PadGap(_star[i], ax, r) : double.NaN;
         }
+    }
+
+    // Arm i's pose for the frame, by its mode, inside its range.
+    private double PoseAngle(in CatchInput inp, int i, bool present, in ShipAxis ax, double r, double lead)
+    {
+        ArmFrame f = FrameOf(inp, i);
+        ArmPlant p = Plants[i];
+        double phi;
+        switch (Modes[i])
+        {
+            case ArmMode.Approach when present && ClampApproach(i):
+                // The clamp's approach, as its force loop: about the hull predicted at mid-step.
+                phi = Math.Max(f.Target(r + _armGap[i], PredictPose ? ax.Advanced(lead) : ax, out _, padOnHull: true), p.ThetaMin);
+                break;
+            case ArmMode.Position:
+            case ArmMode.Approach:
+                phi = p.Theta + p.Omega * lead;
+                break;
+            case ArmMode.Force:
+                phi = present ? f.Target(r + _hullAt[i] - Clamps[i].Delta, PredictPose ? ax.Advanced(lead) : ax, out _, padOnHull: true) : p.Theta;
+                break;
+            case ArmMode.Frozen:
+                phi = _pose[i];
+                break;
+            default:
+                phi = f.PhiOfValue(i == 0 ? inp.PortValue : inp.StbdValue);
+                break;
+        }
+        return Math.Clamp(phi, f.PhiMin, f.PhiMax);
     }
 }

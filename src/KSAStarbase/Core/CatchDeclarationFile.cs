@@ -13,16 +13,16 @@ namespace KSAStarbase;
 /// part = "KSAStarbase_Prefab_TowerA"   # the tower part; its [[tower]] may be in any mod's file
 /// port = "PORT"                        # the two hinge actuators
 /// starboard = "STBD"
-/// datumUpM = 0       railFaceM = 5.55
-/// padAlongM = 21.5   padUpM = -4.0   padOffsetM = 5.97   padRadiusM = 0.5
-/// armTopM = 0        armBottomM = -7.5
+/// datumUpM = 0       railFaceM = 4.25
+/// padAlongM = 21.5   padUpM = -4.0   padOffsetM = 4.67   padRadiusM = 0.5
+/// armTopM = 0        armBottomM = -7.5   railRootAlongM = 9   railTipAlongM = 35   pairClearM = 1   # the pair rule
 /// standoffM = 12     gapM = 0.05     blendM = 2.0   closeSlope = 0.25
 /// inertia = 7.5e7    torque = 3.18e7 damping = 2e6   catchRate = 12   actuatorLagS = 0.05
 /// clampN = 100000    clampMaxN = 300000   clampGain = 0.8   clampFilterS = 0.25
 /// clampMaxDeltaM = 0.00025   clampMaxDeltaRate = 0.00005   contactHz = 30   clampRampS = 2
-/// stripPort = "STRIP-PORT"   stripStbd = "STRIP-STBD"   # optional: the strips' translate actuators, for the eye
-/// stripStrokeM = 0.40   stripSupport = 0.95   stripDampingRatio = 1.0   # 0 stroke: no strips
-/// stripRampM = 0.05     stripFriction = 0.95  stripFadeS = 1.0
+/// railCapPort = "RAILCAP-PORT"   railCapStbd = "RAILCAP-STBD"   # optional: the rail caps' translate actuators, for the eye
+/// railCapStrokeM = 0.40   railCapSupport = 0.95   railCapDampingRatio = 1.0   # 0 stroke: no sprung rail
+/// railCapRampM = 0.05     railCapFriction = 0.95  railCapFadeS = 1.0
 /// snugGapM = 0.02   padSpringRangeM = 0.07   padSpringK = 300000   padSpringC = 150000   padSpringCapN = 15000   # 0 cap: no pad spring
 ///
 /// [[catchPoint]]
@@ -54,8 +54,9 @@ internal static class CatchDeclarationFile
         "part", "port", "starboard", "datumUpM", "railFaceM", "padAlongM", "padUpM", "padOffsetM", "padRadiusM",
         "armTopM", "armBottomM", "standoffM", "gapM", "blendM", "closeSlope", "inertia", "torque", "damping", "catchRate",
         "actuatorLagS", "clampN", "clampMaxN", "clampGain", "clampFilterS", "clampMaxDeltaM", "clampMaxDeltaRate",
-        "contactHz", "clampRampS", "stripPort", "stripStbd", "stripStrokeM", "stripSupport", "stripDampingRatio", "stripRampM",
-        "stripFriction", "stripFadeS", "snugGapM", "padSpringRangeM", "padSpringK", "padSpringC", "padSpringCapN",
+        "contactHz", "clampRampS", "railCapPort", "railCapStbd", "railCapStrokeM", "railCapSupport", "railCapDampingRatio", "railCapRampM",
+        "railCapFriction", "railCapFadeS", "snugGapM", "padSpringRangeM", "padSpringK", "padSpringC", "padSpringCapN",
+        "pairClearM", "railRootAlongM", "railTipAlongM",
     };
 
     private static readonly HashSet<string> PointKeys = new(StringComparer.Ordinal)
@@ -168,10 +169,10 @@ internal static class CatchDeclarationFile
         else if (stbd == port)
             problems.Add("the same actuator as port and starboard");
         double datumUp = Num(e, "datumUpM", 0.0, problems);
-        double railFace = Num(e, "railFaceM", 5.55, problems, positive: true);
+        double railFace = Num(e, "railFaceM", 4.25, problems, positive: true);
         double padAlong = Num(e, "padAlongM", 21.5, problems, positive: true);
         double padUp = Num(e, "padUpM", -4.0, problems);
-        double padOffset = Num(e, "padOffsetM", 5.97, problems, positive: true);
+        double padOffset = Num(e, "padOffsetM", 4.67, problems, positive: true);
         double padRadius = Num(e, "padRadiusM", 0.5, problems, positive: true);
         double top = Num(e, "armTopM", 0.0, problems);
         double bottom = Num(e, "armBottomM", -7.5, problems);
@@ -202,23 +203,23 @@ internal static class CatchDeclarationFile
             problems.Add("a clampN above its clampMaxN");
         StripSpec sd = StripSpec.Default;
         var strips = new StripSpec(
-            Num(e, "stripStrokeM", sd.StrokeM, problems, nonNegative: true),
-            Num(e, "stripSupport", sd.Support, problems, positive: true),
-            Num(e, "stripDampingRatio", sd.DampingRatio, problems, nonNegative: true),
-            Num(e, "stripRampM", sd.RampM, problems, positive: true),
-            Num(e, "stripFriction", sd.Friction, problems, nonNegative: true),
-            Num(e, "stripFadeS", sd.FadeS, problems, positive: true));
+            Num(e, "railCapStrokeM", sd.StrokeM, problems, nonNegative: true),
+            Num(e, "railCapSupport", sd.Support, problems, positive: true),
+            Num(e, "railCapDampingRatio", sd.DampingRatio, problems, nonNegative: true),
+            Num(e, "railCapRampM", sd.RampM, problems, positive: true),
+            Num(e, "railCapFriction", sd.Friction, problems, nonNegative: true),
+            Num(e, "railCapFadeS", sd.FadeS, problems, positive: true));
         // Fully compressed, the spring may not carry more than the ship: the pins would never come down to the rails.
         if (double.IsFinite(strips.Support) && strips.Support > 1.0)
-            problems.Add("a stripSupport above 1");
-        // The most AFC's drop rule allows: a ship stalled at the strip top falls under its 3 m/s safe drop.
-        if (double.IsFinite(strips.StrokeM) && strips.StrokeM > MaxStripStrokeM)
-            problems.Add($"a stripStrokeM above {MaxStripStrokeM.ToString("0.##", CultureInfo.InvariantCulture)} m");
-        string stripPort = Text(e, "stripPort"), stripStbd = Text(e, "stripStbd");
-        if (stripPort.Length > 0 && (stripPort == stripStbd || stripPort == port || stripPort == stbd))
-            problems.Add("a stripPort that is another actuator of the catch");
-        if (stripStbd.Length > 0 && (stripStbd == port || stripStbd == stbd))
-            problems.Add("a stripStbd that is another actuator of the catch");
+            problems.Add("a railCapSupport above 1");
+        // The most AFC's drop rule allows: a ship stalled on the rail caps at rest falls under its 3 m/s safe drop.
+        if (double.IsFinite(strips.StrokeM) && strips.StrokeM > MaxRailCapStrokeM)
+            problems.Add($"a railCapStrokeM above {MaxRailCapStrokeM.ToString("0.##", CultureInfo.InvariantCulture)} m");
+        string railCapPort = Text(e, "railCapPort"), railCapStbd = Text(e, "railCapStbd");
+        if (railCapPort.Length > 0 && (railCapPort == railCapStbd || railCapPort == port || railCapPort == stbd))
+            problems.Add("a railCapPort that is another actuator of the catch");
+        if (railCapStbd.Length > 0 && (railCapStbd == port || railCapStbd == stbd))
+            problems.Add("a railCapStbd that is another actuator of the catch");
         PadSpringSpec pd = PadSpringSpec.Default;
         var pads = new PadSpringSpec(
             Num(e, "padSpringRangeM", pd.RangeM, problems, positive: true),
@@ -229,6 +230,11 @@ internal static class CatchDeclarationFile
         // The snug only closes in from the floor's gap, never out past it.
         if (double.IsFinite(pads.SnugGapM) && double.IsFinite(gap) && pads.SnugGapM > gap)
             problems.Add("a snugGapM above its gapM");
+        double pairClear = Num(e, "pairClearM", CatchArmsSpec.DefaultPairClearM, problems, nonNegative: true);
+        double railRoot = Num(e, "railRootAlongM", 9.0, problems, nonNegative: true);
+        double railTip = Num(e, "railTipAlongM", 35.0, problems, positive: true);
+        if (double.IsFinite(railRoot) && double.IsFinite(railTip) && railTip <= railRoot)
+            problems.Add("a railTipAlongM that is not past its railRootAlongM");
         string label = part.Length > 0 ? $"the catch arms of '{part}'" : "catch arms";
         if (problems.Count > 0)
         {
@@ -241,14 +247,17 @@ internal static class CatchDeclarationFile
         {
             CloseSlope = slope,
             Strips = strips,
-            StripPort = stripPort,
-            StripStarboard = stripStbd,
+            RailCapPort = railCapPort,
+            RailCapStarboard = railCapStbd,
             Pads = pads,
+            PairClearM = pairClear,
+            RailRootAlongM = railRoot,
+            RailTipAlongM = railTip,
         };
     }
 
-    /// <summary>The longest strip stroke, m: a ship stalled with her pins at the strip top drops onto the rails at √(2 g S), under AFC's 3 m/s safe drop up to about 0.46 m.</summary>
-    internal const double MaxStripStrokeM = 0.45;
+    /// <summary>The longest rail cap stroke, m: a ship stalled with her pins on the caps at rest drops onto the hard stop at √(2 g S), under AFC's 3 m/s safe drop up to about 0.46 m.</summary>
+    internal const double MaxRailCapStrokeM = 0.45;
 
     private static CatchPointSpec? ReadPoint(Entry e, string where, string source, List<string> notes)
     {
@@ -392,15 +401,15 @@ internal static class CatchRegistry
                 notes.Add($"{a.Source}: the catch arms of '{a.PartId}' are left out, because {why}.");
                 continue;
             }
-            // A strip actuator the tower does not have (a prefab built before the strips) costs only the look: the spring
-            // is a force on the ship, so the arms are kept and their strips run with nothing to show them.
-            foreach ((string strip, string arm) in new[] { (a.StripPort, a.Port), (a.StripStarboard, a.Starboard) })
+            // A rail cap actuator the tower does not have (a prefab built before the rail caps) costs only the look: the
+            // spring is a force on the ship, so the arms are kept and their caps' spring runs with nothing to show it.
+            foreach ((string cap, string arm) in new[] { (a.RailCapPort, a.Port), (a.RailCapStarboard, a.Starboard) })
             {
-                if (strip.Length == 0 || !a.Strips.Enabled)
+                if (cap.Length == 0 || !a.Strips.Enabled)
                     continue;
-                string stripWhy = StripActuatorProblem(tower!, strip, arm);
-                if (stripWhy.Length > 0)
-                    notes.Add($"{a.Source}: the catch strip '{strip}' of '{a.PartId}' is not shown, because {stripWhy}; its spring still works.");
+                string capWhy = RailCapActuatorProblem(tower!, cap, arm);
+                if (capWhy.Length > 0)
+                    notes.Add($"{a.Source}: the rail cap '{cap}' of '{a.PartId}' is not shown, because {capWhy}; its spring still works.");
             }
             kept.Add(a);
         }
@@ -411,10 +420,10 @@ internal static class CatchRegistry
     private static bool IsHinge(TowerSpec tower, string name)
         => tower.IndexOf(name) is int i and >= 0 && tower.Actuators[i].Kind == ActuatorKind.Hinge;
 
-    /// <summary>Why <paramref name="strip"/> cannot show the strip of <paramref name="arm"/>: no such actuator, not a translate, or not riding that arm; empty when it can.</summary>
-    internal static string StripActuatorProblem(TowerSpec tower, string strip, string arm)
+    /// <summary>Why <paramref name="cap"/> cannot show the rail cap of <paramref name="arm"/>: no such actuator, not a translate, or not riding that arm; empty when it can.</summary>
+    internal static string RailCapActuatorProblem(TowerSpec tower, string cap, string arm)
     {
-        int i = tower.IndexOf(strip);
+        int i = tower.IndexOf(cap);
         if (i < 0)
             return "the tower has no actuator of that name";
         ActuatorSpec s = tower.Actuators[i];
@@ -425,9 +434,9 @@ internal static class CatchRegistry
         return "";
     }
 
-    /// <summary>Whether <paramref name="actuator"/> is a catch strip of the tower <paramref name="towerPartId"/> (named by its [[catchArms]]).</summary>
-    internal static bool IsStrip(string? towerPartId, string actuator)
-        => ArmsOf(towerPartId) is { } a && actuator.Length > 0 && (actuator == a.StripPort || actuator == a.StripStarboard);
+    /// <summary>Whether <paramref name="actuator"/> is a rail cap of the tower <paramref name="towerPartId"/> (named by its [[catchArms]]).</summary>
+    internal static bool IsRailCap(string? towerPartId, string actuator)
+        => ArmsOf(towerPartId) is { } a && actuator.Length > 0 && (actuator == a.RailCapPort || actuator == a.RailCapStarboard);
 
     internal static void Reset()
     {

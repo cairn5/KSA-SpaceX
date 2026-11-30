@@ -1,15 +1,18 @@
 namespace KSAStarbase;
 
-/// <summary>One rail's strip in a frame: whether the pin is over it, how far it is pressed, and what it pushes.</summary>
+/// <summary>One arm's rail cap in a frame: whether the pin is over it, how far it is pressed, and what it pushes.</summary>
 internal struct StripSide
 {
-    /// <summary>The pin's centre is over the strip: past the rail's inner face, within <see cref="CatchStrips.FootprintAlongM"/> of the vehicle station along the arm.</summary>
+    /// <summary>
+    /// The pin's centre is over the rail cap: past the rail's inner face and within the rail's run along the arm
+    /// (<see cref="CatchArmsSpec.RailRootAlongM"/> to <see cref="CatchArmsSpec.RailTipAlongM"/> from the hinge), anywhere along it.
+    /// </summary>
     public bool Over;
 
     /// <summary>How far the pin's centre is past the rail's inner face, m (negative: still inside it, over the hull side).</summary>
     public double PastM;
 
-    /// <summary>The pin's underside above the strip top (the datum plus the stroke), m; negative once it presses.</summary>
+    /// <summary>The pin's underside above the rail cap's top at rest (the datum plus the stroke), m; negative once it presses.</summary>
     public double HeightM;
 
     /// <summary>The compression, 0 to the stroke, m, and its rate (the pin's sink rate, + down), m/s.</summary>
@@ -18,13 +21,13 @@ internal struct StripSide
     /// <summary>The spring's push up the tower's +X, N, never below zero.</summary>
     public double Fn;
 
-    /// <summary>The strip's drag on a sliding pin, across the tower's +X, N.</summary>
+    /// <summary>The cap's drag on a sliding pin, across the tower's +X, N.</summary>
     public TowerVec3 Ft;
 
     /// <summary>Where the force acts: the pin's underside, tower frame.</summary>
     public TowerVec3 At;
 
-    /// <summary>The strip's pose for the eye: -X while the pin presses it, springing back to 0 after (the actuator's value).</summary>
+    /// <summary>The rail cap's pose for the eye: -X while the pin presses it, springing back to 0 after (its actuator's value, m along the arm's up).</summary>
     public double Value;
 
     /// <summary>The whole force on the ship, tower frame.</summary>
@@ -32,11 +35,15 @@ internal struct StripSide
 }
 
 /// <summary>
-/// The sprung catch strips, pure (reports/catch-shock-strips-design.md section 3). Each rail carries a strip
-/// <see cref="StripSpec.StrokeM"/> above its top: a massless spring and damper in parallel (Kelvin-Voigt), so its force is
+/// The arms' sprung rail caps, pure (the spring of reports/catch-shock-strips-design.md section 3; the type and its
+/// settings record keep that design's "strip" name). Each arm's whole catch rail, root to tip on its struts, is the
+/// shock absorber, as on the real tower (the user, 2026-11-29 22:20): it stands <see cref="StripSpec.StrokeM"/> above the
+/// datum at rest and a pin anywhere along it presses it straight down onto the arm's fixed sleeves, where the rail
+/// collider (the hard stop) has its top at the datum. It was a strip 8 m long at the vehicle station on the fixed rail
+/// before. A massless spring and damper in parallel (Kelvin-Voigt), so its force is
 /// a function of where the pin is and how fast it sinks, worked out once a tower tick from the measured ship and held
 /// over the next frame. KSA can only teleport a tower collider (one refit a frame, no surface velocity), and a collider
-/// at rest arrests a ship rigidly at first touch (7e6-4e7 Pa on two pins), so the strip has no collider: the game side
+/// at rest arrests a ship rigidly at first touch (7e6-4e7 Pa on two pins), so the cap has no collider: the game side
 /// applies <see cref="StripSide.Force"/> to the ship's body as a disturbance, which costs the pins nothing in
 /// PartContactLoad, and the rail collider under it stays the hard stop.
 /// <list type="bullet">
@@ -56,9 +63,6 @@ internal sealed class CatchStrips
 {
     /// <summary>A strip bears once it pushes with this share of the latched weight.</summary>
     public const double BearingShare = 0.05;
-
-    /// <summary>The strip's footprint along the arm, m either side of the vehicle station (the pad's along-arm place).</summary>
-    public const double FootprintAlongM = 4.0;
 
     /// <summary>
     /// A strip pushes only with its pin clearly over it: its push is scaled by how far the pin's centre is past the rail's
@@ -206,7 +210,9 @@ internal sealed class CatchStrips
             double phi = i == 0 ? phiPort : phiStbd;
             TowerVec3 pin = i == 0 ? portPin : stbdPin;
             s.PastM = -f.RailDistance(phi, pin);
-            s.Over = s.PastM >= 0.0 && Math.Abs(f.Qu(phi, pin) - f.Spec.PadAlongM) <= FootprintAlongM;
+            // Over the rail cap anywhere along its run (the whole rail is the cap), not only at the vehicle station.
+            double along = f.Qu(phi, pin);
+            s.Over = s.PastM >= 0.0 && along >= f.Spec.RailRootAlongM && along <= f.Spec.RailTipAlongM;
             s.HeightM = pin.X - p.PinSphereR - datum - stroke;
             s.X = s.Over ? Math.Clamp(-s.HeightM, 0.0, stroke) : 0.0;
             TowerVec3 v = ax.V + TowerVec3.Cross(ax.Omega, pin - ax.C);

@@ -62,7 +62,7 @@ internal static class TowerActuators
         // Time warp (and pause, and the editor's speed 0): the limiter holds, the commands wait for 1x.
         bool held = Math.Abs(Universe.GetSimulationSpeed() - 1.0) > 1e-9;
         HeldByWarp = held;
-        // The catch strips' pushes age by a tick, and none is applied off 1x.
+        // The rail caps' pushes age by a tick, and none is applied off 1x.
         StripForcePatch.NextFrame(held);
 
         _awakeNext.Clear();
@@ -118,7 +118,7 @@ internal static class TowerActuators
                 LaunchTowers.TakeOver(s, TowerOwner.Manual);
             }
         }
-        // An actuator that returns (a catch strip) goes back to rest in any tick nothing drives it: its command, set
+        // An actuator that returns (a rail cap) goes back to rest in any tick nothing drives it: its command, set
         // directly, so the tower stays with whoever holds it.
         for (int i = 0; i < s.Spec.Actuators.Length; i++)
             if (s.Spec.Actuators[i].Returns && !s.Motion.Driven[i] && s.Motion.Command[i] != 0.0)
@@ -159,7 +159,7 @@ internal static class TowerActuators
         TowerKinematics.Compose(spec.Actuators, s.Pivots, s.Applied, d);
         for (int i = 0; i < n; i++)
         {
-            // A catch strip the prefab does not have yet (TowerState.Bind) has nothing to pose.
+            // A rail cap the prefab does not have yet (TowerState.Bind) has nothing to pose.
             if (s.Subparts[i] is not { } sub)
                 continue;
             TowerVec3 position = d[i].Apply(TowerState.ToTower(sub.PositionParentAsmbSafe));

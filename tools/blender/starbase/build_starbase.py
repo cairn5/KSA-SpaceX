@@ -142,9 +142,10 @@ ACTUATORS = {
     "Chopstick port":     ("PORT",     "PORT ARM",     60.0, 0.0,  3.0),
     "Chopstick starboard": ("STBD",     "STARBOARD ARM", 60.0, 0.0, 3.0),
     "QdArm":              ("QD",       "QD ARM",      -80.0, 0.0,  2.0),
-    # the sprung catch strips (chopsticks.py): mesh only, posed by the catch, back up by themselves; no contact rate
-    "Catch strip port":      ("STRIP-PORT", "PORT STRIP",      0.0, 0.0, 0.0),
-    "Catch strip starboard": ("STRIP-STBD", "STARBOARD STRIP", 0.0, 0.0, 0.0),
+    # the arms' rail caps (chopsticks.py): the whole catch rail on its struts, the shock absorber; mesh only, posed
+    # under the pins by the catch, back up by themselves; no contact rate
+    "Rail cap port":      ("RAILCAP-PORT", "PORT RAIL CAP",      0.0, 0.0, 0.0),
+    "Rail cap starboard": ("RAILCAP-STBD", "STARBOARD RAIL CAP", 0.0, 0.0, 0.0),
 }
 PRESETS = [   # modelled values (CARRIAGE: metres from the park datum, SPEC carriage_rest_z = 120); Bundle writes
               # them as offsets from rest
@@ -154,8 +155,9 @@ PRESETS = [   # modelled values (CARRIAGE: metres from the park datum, SPEC carr
     # datum 107 m: one carriage height (the 23.5 m frame, chopsticks.py CAR_BELOW + CAR_ABOVE) below the top of the
     # carriage rails (tower.py RAIL_Z1, 137.0 m), so the hull below the arms stays clear of the mount and the lower
     # tower (user, 2026-11-29; it was datum 100). Inside the QD band, so QD retracts first.
-    ("CATCH-READY", "QD=-80;CARRIAGE=-13;PORT=25;STBD=25"),
-    ("CLOSE",       "PORT=-2;STBD=-2"),
+    # PORT/STBD 29: the old 25 deg pose's distance from the ship with the beams parallel when closed (rail faces 15 m out)
+    ("CATCH-READY", "QD=-80;CARRIAGE=-13;PORT=29;STBD=29"),
+    ("CLOSE",       "PORT=0;STBD=0"),         # parallel and snug on the 9 m ship (chopsticks.py rail_face_closed)
 ]
 
 
@@ -210,15 +212,22 @@ def _declare(sb, ctx):
                       "closeSlope": 0.25,         # the old closing line by height (no longer flown by the arms; still read)
                       "catchRate": 12.0,          # deg/s, catch arm speed (manual moves keep the actuator rate)
                       "clampN": 100000.0,         # N per arm, held on contact
-                      # the sprung strips (reports/catch-shock-strips-design.md): a spring force on the ship from a
-                      # pure function, the strips' meshes posed under the pins; Held and the cut need both bearing
-                      "stripPort": "STRIP-PORT", "stripStbd": "STRIP-STBD",
-                      "stripStrokeM": 0.40,       # 0.4 m above the rail top: the most AFC's drop rule takes unchanged
-                      "stripSupport": 0.95,       # fully pressed they carry 0.95 W, so she settles onto the rails
-                      "stripDampingRatio": 1.0,   # critically damped: about 0.08 m/s onto the rails
-                      "stripRampM": 0.05,         # the damper ramps in over 5 cm: no force step at first touch
-                      "stripFriction": 0.95,      # a sliding pin's drag on the strip, at most mu Fn
-                      "stripFadeS": 1.0},         # once both rails carry the pins the spring hands them the weight in 1 s
+                      # the pair rule (chopsticks.py, the DLL's CatchGeometry.PairGap and the tower limiter): each arm
+                      # closes past yaw 0 as far as its own limit (ARM_YAW_MIN, for a swing of the pair), but the two
+                      # rail faces (root, tip, the pads) never come nearer each other than this. A margin: the catch's
+                      # 12 deg/s with the drive's 0.05 s lag carries a 35 m tip 0.37 m past its command; 1 m covers both
+                      # tips (pair_sweep.py finds no contact anywhere inside it)
+                      "pairClearM": 1.0,
+                      # the sprung rail caps (chopsticks.py; the spring as reports/catch-shock-strips-design.md): a
+                      # spring force on the ship from a pure function wherever a pin is over its rail, the caps posed
+                      # under the pins; Held and the cut need both bearing
+                      "railCapPort": "RAILCAP-PORT", "railCapStbd": "RAILCAP-STBD",
+                      "railCapStrokeM": 0.40,       # 0.4 m above the datum at rest (chopsticks.RAIL_CAP_STROKE): the most AFC's drop rule takes unchanged
+                      "railCapSupport": 0.95,       # fully pressed they carry 0.95 W, so she settles onto the hard stop
+                      "railCapDampingRatio": 1.0,   # critically damped: about 0.08 m/s onto the stop
+                      "railCapRampM": 0.05,         # the damper ramps in over 5 cm: no force step at first touch
+                      "railCapFriction": 0.95,      # a sliding pin's drag on the cap, at most mu Fn
+                      "railCapFadeS": 1.0},         # once both rails carry the pins the spring hands them the weight in 1 s
     })
 
 

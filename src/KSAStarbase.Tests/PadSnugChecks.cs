@@ -416,13 +416,21 @@ internal static class PadSnugChecks
             double s7 = Math.Sin(7.0 * TowerKinematics.DegToRad), c7 = Math.Cos(7.0 * TowerKinematics.DegToRad);
             CatchSim lean = new CatchSim(CatchSim.ConstDecel(2.4, out double r1, 20.0, axis: new TowerVec3(c7, s7, 0.0))) { PlanUntil = r1 }.Run(40.0);
             Check("snug gates: a ship leaning 7 deg is not snugged", double.IsNaN(lean.SnugAt) && double.IsNaN(lean.FirstPadAt), $"snug {lean.SnugAt:0.00}");
-            // 2.5 m across (13:36's offset): out of the snug's reach, no snug.
+            // Changed deliberately 2026-11-29 (the pair swings about her, no carry back): 2.5 m across (13:36's offset) is snugged
+            // now, its cradle where she came in (it used to walk her to the axis); 4.3 m across with her pin line rolled 8 deg
+            // against the swing is out of the pins' reach of the rails at the snug's gap: no snug.
             CatchSim wide = new CatchSim(CatchSim.ConstDecel(2.4, out double r2, ez: 2.5)) { PlanUntil = r2 }.Run(40.0);
-            Check("snug gates: a catch point 2.5 m across the arms is not snugged", double.IsNaN(wide.SnugAt) && double.IsNaN(wide.FirstPadAt), $"snug {wide.SnugAt:0.00}");
-            // Rolled 14 deg: no snug.
-            double a = 14.0 * TowerKinematics.DegToRad;
+            Check("snug gates: a catch point 2.5 m across the arms is snugged about her, the cradle where she came in", double.IsFinite(wide.SnugAt)
+                && Math.Abs(wide.CradleZAtSnug - 2.5) < 0.05, $"snug {wide.SnugAt:0.00}, cradle Z {wide.CradleZAtSnug:0.000}");
+            double ra = 8.0 * TowerKinematics.DegToRad;
+            CatchSim rolledOut = new CatchSim(CatchSim.ConstDecel(2.4, out double r2b, ez: 4.3, pin: new TowerVec3(0.0, Math.Sin(ra), Math.Cos(ra)))) { PlanUntil = r2b }.Run(40.0);
+            Check("snug gates: 4.3 m across rolled 8 deg against the swing (out of the pins' reach) is not snugged", double.IsNaN(rolledOut.SnugAt)
+                && double.IsNaN(rolledOut.FirstPadAt), $"snug {rolledOut.SnugAt:0.00}");
+            // Rolled 16 deg: no snug (changed deliberately 2026-11-29 from 14: the snug's roll is the pins' reach of the rails at its gap,
+            // 14.7 deg with the beams parallel when closed; it was a fixed 12).
+            double a = 16.0 * TowerKinematics.DegToRad;
             CatchSim roll = new CatchSim(CatchSim.ConstDecel(2.4, out double r3, pin: new TowerVec3(0.0, Math.Sin(a), Math.Cos(a)))) { PlanUntil = r3 }.Run(40.0);
-            Check("snug gates: a ship rolled 14 deg off the rails is not snugged", double.IsNaN(roll.SnugAt), $"snug {roll.SnugAt:0.00}");
+            Check("snug gates: a ship rolled 16 deg off the rails is not snugged", double.IsNaN(roll.SnugAt), $"snug {roll.SnugAt:0.00}");
             // Leaning 3 deg along the arms: snugged, nothing touching.
             double s3 = Math.Sin(3.0 * TowerKinematics.DegToRad), c3 = Math.Cos(3.0 * TowerKinematics.DegToRad);
             CatchSim l3 = Heaved(CatchSim.ConstDecel(2.4, out double r4, axis: new TowerVec3(c3, s3, 0.0)), r4).Run(40.0);

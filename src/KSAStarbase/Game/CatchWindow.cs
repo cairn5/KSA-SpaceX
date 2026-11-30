@@ -10,7 +10,7 @@ namespace KSAStarbase;
 /// RELEASE / FORCE RELEASE (two clicks), the clamp setpoint and CLAMP, the feed-forward source, and a DUMMY TARGET for
 /// the first game test; then the state, its reason and alarm, NO-OPEN, the ship's errors, the time budget, each arm's
 /// angle, speed, torque, pad gap, mode and flags, the sensor, the CONTACT and SEATED lamps and the plan's age; and the
-/// STRIPS (each strip's compression and push, the fade, the push applied) with STRIP TEST. The window only presses
+/// RAIL CAPS (each arm's rail cap: its compression and push, the fade, the push applied) with SPRING TEST. The window only presses
 /// buttons; the tick does the rest.
 /// </summary>
 internal static class CatchWindow
@@ -179,10 +179,12 @@ internal static class CatchWindow
         CatchCore core = c.Core;
         ImGui.Text(Fmt("dz {0:0.00} m   e_z {1:+0.00;-0.00} m   e_y {2:+0.00;-0.00} m   pins {3:0.00} m", core.Dz, core.Ez, core.Ey, core.PinHeight));
         ImGui.Text(Fmt("      catch point off the target: e_z {0:+0.00;-0.00} m   e_y {1:+0.00;-0.00} m (ARMED's capture box)", core.CEz, core.CEy));
-        ImGui.Text(Fmt("roll {0:0.0} deg   pin tilt {1:0.0} deg   axis tilt {2:0.0} deg", core.RollDeg, core.PinTiltDeg, core.AxisTiltDeg));
+        ImGui.Text(Fmt("roll {0:0.0} deg (to the arms, limit {1:0.0})   pin tilt {2:0.0} deg   axis tilt {3:0.0} deg", core.RollDeg, core.RollLimitDeg, core.PinTiltDeg, core.AxisTiltDeg));
+        ImGui.Text(Fmt("pair: swing {0:+0.00;-0.00} deg   spread {1:+0.00;-0.00} deg   rail faces {2:0.00} m apart{3}", core.SwingDeg, core.SpreadDeg, core.PairGapM,
+            core.InReach ? "" : "   OUT OF THE PINS' REACH"));
         ImGui.Text(Fmt("time to floor {0:0.00} s   to seat {1:0.00} s ({2})", core.TimeToFloor, core.TimeToSeat, core.SeatSource.ToString().ToUpperInvariant()));
         string Due(int i) => core.Due[i] ? Fmt("due at {0:0.00} s, gap {1:0.00} m", core.DueTau[i], core.SchedGapM[i]) : Fmt("waits ({0:0.00} s travel)", core.TravelS[i]);
-        ImGui.Text(Fmt("strips in {0:0.00} s   port {1}   stbd {2}{3}{4}{5}", core.StripTau, Due(0), Due(1),
+        ImGui.Text(Fmt("rail caps in {0:0.00} s   port {1}   stbd {2}{3}{4}{5}", core.StripTau, Due(0), Due(1),
             core.Touched ? (core.TouchArm == 0 ? "   PORT PAD TOUCHED" : "   STBD PAD TOUCHED") : "", core.FlapsAlongside ? "   FLAPS ALONGSIDE" : "",
             core.ReachHolding ? "   REACH HOLD" : ""));
         if (core.ReachHolding)
@@ -199,6 +201,9 @@ internal static class CatchWindow
             if (a.Mode == ArmMode.Force)
                 ImGui.Text(Fmt("      clamp {0:0.0} kN, measured {1:0.0} kN, interference {2:0.000} mm{3}", a.ClampN / 1000.0,
                     a.ClampMeasuredN / 1000.0, a.DeltaM * 1000.0, c.Forces.Status == CatchSensorStatus.On ? "" : " (EST)"));
+            else if (a.Mode == ArmMode.Approach && core.State == CatchState.Clamp)
+                ImGui.Text(Fmt("      onto her at {0:0.00} mm/s at the last (a touch within the command), her swing at the arm {1:0.0} mm/s",
+                    core.TouchSpeedMps[i] * 1000.0, core.HullSwingMps[i] * 1000.0));
         }
         CatchForces f = c.Forces;
         string sensor = f.Status switch
@@ -232,19 +237,19 @@ internal static class CatchWindow
             ImGui.TextColored(in WarnInk, "STALL: " + core.StallWhy + ": CONTACT, THE ENGINE IS TO BE CUT.");
     }
 
-    // The sprung strips: each one's compression and push, the fade, and what the force patch applies.
+    // The sprung rail caps: each one's compression and push, the fade, and what the force patch applies.
     private static void Strips(CatchController c)
     {
         CatchStrips st = c.Core.Strips;
         if (!st.Spec.Enabled)
         {
-            ImGui.TextDisabled(TowerPatches.StripsApplied ? "STRIPS OFF (stripStrokeM 0): CONTACT ON THE RAILS." : "STRIPS OFF: THEIR FORCE PATCH IS NOT ON. CONTACT ON THE RAILS.");
+            ImGui.TextDisabled(TowerPatches.StripsApplied ? "RAIL CAPS OFF (railCapStrokeM 0): CONTACT ON THE HARD STOP." : "RAIL CAPS OFF: THEIR FORCE PATCH IS NOT ON. CONTACT ON THE HARD STOP.");
             return;
         }
         double w = st.Latched ? st.WeightN : double.NaN;
         string Side(int i) => Fmt("x {0:0.000} m, F {1:0} kN{2}", st.Sides[i].X, st.Sides[i].Fn / 1000.0,
             st.Latched ? Fmt(" ({0:0.00} W)", st.Sides[i].Fn / w) : "");
-        ImGui.Text(Fmt("STRIPS: port {0}   stbd {1}   fade {2:0.00}{3}", Side(0), Side(1), st.Fade, st.Caught ? "   BOTH BEARING" : ""));
+        ImGui.Text(Fmt("RAIL CAPS: port {0}   stbd {1}   fade {2:0.00}{3}", Side(0), Side(1), st.Fade, st.Caught ? "   BOTH BEARING" : ""));
         StripForce? applied = StripForcePatch.Current;
         string push = "";
         if (applied != null && ReferenceEquals(applied.Owner, c))
@@ -252,11 +257,11 @@ internal static class CatchWindow
             double fx = applied.ForceBody.X, fy = applied.ForceBody.Y, fz = applied.ForceBody.Z;
             push = Fmt("   applying {0:0} kN", Math.Sqrt(fx * fx + fy * fy + fz * fz) / 1000.0);
         }
-        string shown = c.StripPort >= 0 && c.StripStbd >= 0 ? "" : "   FORCE ONLY (NO STRIP ACTUATORS)";
+        string shown = c.RailCapPort >= 0 && c.RailCapStbd >= 0 ? "" : "   FORCE ONLY (NO RAIL CAP ACTUATORS)";
         ImGui.Text(Fmt("      k {0:0.00} MN/m  c {1:0.00} MN s/m  latched {2:0} t{3}{4}", st.K / 1e6, st.C / 1e6, st.MassKg / 1000.0, push, shown));
-        ImGui.Checkbox(Fmt("STRIP TEST: +{0:0.0} W UP THROUGH THE CENTRE OF MASS##KSAStarbaseStripTest", StripForcePatch.TestShare), ref StripForcePatch.Test);
+        ImGui.Checkbox(Fmt("SPRING TEST: +{0:0.0} W UP THROUGH THE CENTRE OF MASS##KSAStarbaseStripTest", StripForcePatch.TestShare), ref StripForcePatch.Test);
         if (StripForcePatch.Test)
-            ImGui.TextColored(in WarnInk, "STRIP TEST ON: AFC SHOULD READ +0.1 g ON TOP OF WHAT IT FLIES. TURN IT OFF BEFORE A CATCH.");
+            ImGui.TextColored(in WarnInk, "SPRING TEST ON: AFC SHOULD READ +0.1 g ON TOP OF WHAT IT FLIES. TURN IT OFF BEFORE A CATCH.");
     }
 
     private static void Dummy(CatchController c)

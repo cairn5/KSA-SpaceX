@@ -243,7 +243,7 @@ internal sealed class CatchMachine
                 // Held off a hull either arm cannot reach down to the strips: the flight computer must hear it (aborts off too).
                 if (s.Ship && s.ReachLost)
                 {
-                    Abort("OUT OF REACH AT THE STRIPS");
+                    Abort("OUT OF REACH AT THE RAIL CAPS");
                     return;
                 }
                 bool was = Closing;
@@ -297,7 +297,7 @@ internal sealed class CatchMachine
                     {
                         Contact = NoOpen = true;
                         ContactTime = now;
-                        Reason = s.ContactStall ? "CONTACT: THE PINS STALLED OVER THE STRIPS" : "CONTACT";
+                        Reason = s.ContactStall ? "CONTACT: THE PINS STALLED OVER THE RAIL CAPS" : "CONTACT";
                     }
                     break;
                 }
@@ -376,7 +376,7 @@ internal sealed class CatchMachine
     private bool PreContactAborts(double dt, in CatchSignals s)
     {
         if (s.ReachLost)
-            return Abort("OUT OF REACH AT THE STRIPS");
+            return Abort("OUT OF REACH AT THE RAIL CAPS");
         if (!Aborts)
             return false;
         if (s.LongFrame)

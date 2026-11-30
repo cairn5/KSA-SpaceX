@@ -61,52 +61,52 @@ internal static class DeclarationChecks
 
     /// <summary>
     /// The tower as the next Blender build and Bundle export will write it (2026-11-29, T5): the fixture's four actuators
-    /// and the two catch strips, translates down 0.4 m riding each arm, that go back to rest by themselves. The fixture
-    /// file itself stays the four-actuator tower the kinematics and limiter checks are written for; the strips' pivots
+    /// and the two rail caps (each arm's whole catch rail on its struts), translates down 0.4 m riding each arm, that go back to rest by themselves. The fixture
+    /// file itself stays the four-actuator tower the kinematics and limiter checks are written for; the caps' pivots
     /// here stand in for the export's.
     /// </summary>
-    internal static readonly string[] StripActuators =
+    internal static readonly string[] RailCapActuators =
     [
-        "[[actuator]]", "part = \"KSAStarbase_Prefab_TowerA\"", "name = \"STRIP-PORT\"", "label = \"PORT STRIP\"", "subpart = \"KSAStarbase_Subpart_CatchStripPort\"",
+        "[[actuator]]", "part = \"KSAStarbase_Prefab_TowerA\"", "name = \"RAILCAP-PORT\"", "label = \"PORT RAIL CAP\"", "subpart = \"KSAStarbase_Subpart_RailCapPort\"",
         "kind = \"translate\"", "axisX = 1", "axisY = 0", "axisZ = 0", "pivotX = 120.4", "pivotY = 16.0105", "pivotZ = 21.9945", "rides = \"PORT\"",
         "min = -0.4", "max = 0", "rate = 1", "accel = 1", "displayBase = 0", "unit = \"m\"", "returns = true",
-        "[[actuator]]", "part = \"KSAStarbase_Prefab_TowerA\"", "name = \"STRIP-STBD\"", "label = \"STARBOARD STRIP\"", "subpart = \"KSAStarbase_Subpart_CatchStripStarboard\"",
+        "[[actuator]]", "part = \"KSAStarbase_Prefab_TowerA\"", "name = \"RAILCAP-STBD\"", "label = \"STARBOARD RAIL CAP\"", "subpart = \"KSAStarbase_Subpart_RailCapStarboard\"",
         "kind = \"translate\"", "axisX = 1", "axisY = 0", "axisZ = 0", "pivotX = 120.4", "pivotY = 16.0105", "pivotZ = -21.9945", "rides = \"STBD\"",
         "min = -0.4", "max = 0", "rate = 1", "accel = 1", "displayBase = 0", "unit = \"m\"", "returns = true",
     ];
 
     private static void Strips()
     {
-        string[] lines = FixtureLines().Concat(StripActuators).ToArray();
+        string[] lines = FixtureLines().Concat(RailCapActuators).ToArray();
         TowerSpec? tower = ParseOne(lines, "KSAStarship/" + TowerDeclarationFile.FileName, out List<string> notes);
-        Check("strips: the tower with its two strips reads with no notes, six actuators", tower != null && notes.Count == 0 && tower.Actuators.Length == 6,
+        Check("rail caps: the tower with its two strips reads with no notes, six actuators", tower != null && notes.Count == 0 && tower.Actuators.Length == 6,
             string.Join(" | ", notes));
         if (tower == null || tower.Actuators.Length != 6)
             return;
-        int port = tower.IndexOf("PORT"), stbd = tower.IndexOf("STBD"), sp = tower.IndexOf("STRIP-PORT"), ss = tower.IndexOf("STRIP-STBD");
+        int port = tower.IndexOf("PORT"), stbd = tower.IndexOf("STBD"), sp = tower.IndexOf("RAILCAP-PORT"), ss = tower.IndexOf("RAILCAP-STBD");
         ActuatorSpec a = tower.Actuators[sp], b = tower.Actuators[ss];
-        Check("strips: each strip translates up its axis 0.4 m down to 0, riding its own arm, after it", a.Kind == ActuatorKind.Translate && b.Kind == ActuatorKind.Translate
+        Check("rail caps: each strip translates up its axis 0.4 m down to 0, riding its own arm, after it", a.Kind == ActuatorKind.Translate && b.Kind == ActuatorKind.Translate
             && a.Parent == port && b.Parent == stbd && sp > port && ss > stbd && a.Min == -0.4 && a.Max == 0.0 && Near(a.Axis, new TowerVec3(1, 0, 0))
-            && a.SubpartId == "KSAStarbase_Subpart_CatchStripPort" && b.SubpartId == "KSAStarbase_Subpart_CatchStripStarboard" && a.Label == "PORT STRIP");
-        Check("strips: the strips go back to rest by themselves (returns), nothing else does", a.Returns && b.Returns
+            && a.SubpartId == "KSAStarbase_Subpart_RailCapPort" && b.SubpartId == "KSAStarbase_Subpart_RailCapStarboard" && a.Label == "PORT RAIL CAP");
+        Check("rail caps: the strips go back to rest by themselves (returns), nothing else does", a.Returns && b.Returns
             && tower.Actuators.Where(x => x != a && x != b).All(x => !x.Returns));
-        Check("strips: the strips' rest pose keeps the interlock", tower.InterlocksAllow(new double[6]));
-        Check("strips: a strip names a translate riding its arm", CatchRegistry.StripActuatorProblem(tower, "STRIP-PORT", "PORT") == ""
-            && CatchRegistry.StripActuatorProblem(tower, "STRIP-STBD", "STBD") == "" && CatchRegistry.StripActuatorProblem(tower, "STRIP-PORT", "STBD").Contains("does not ride")
-            && CatchRegistry.StripActuatorProblem(tower, "QD", "PORT").Contains("not a translate") && CatchRegistry.StripActuatorProblem(tower, "NOPE", "PORT").Contains("no actuator"));
+        Check("rail caps: the strips' rest pose keeps the interlock", tower.InterlocksAllow(new double[6]));
+        Check("rail caps: a strip names a translate riding its arm", CatchRegistry.RailCapActuatorProblem(tower, "RAILCAP-PORT", "PORT") == ""
+            && CatchRegistry.RailCapActuatorProblem(tower, "RAILCAP-STBD", "STBD") == "" && CatchRegistry.RailCapActuatorProblem(tower, "RAILCAP-PORT", "STBD").Contains("does not ride")
+            && CatchRegistry.RailCapActuatorProblem(tower, "QD", "PORT").Contains("not a translate") && CatchRegistry.RailCapActuatorProblem(tower, "NOPE", "PORT").Contains("no actuator"));
         var arms = new List<CatchArmsSpec>();
         var points = new List<CatchPointSpec>();
         var armNotes = new List<string>();
         CatchDeclarationFile.Parse(LiveLines(), "live", arms, points, armNotes);
         var regNotes = new List<string>();
         CatchRegistry.Set(arms, points, [tower], regNotes);
-        Check("strips: with the strips in the tower the live catch arms are kept with no note", CatchRegistry.ArmsOf(TowerPart) != null && regNotes.Count == 0
-            && CatchRegistry.IsStrip(TowerPart, "STRIP-PORT") && CatchRegistry.IsStrip(TowerPart, "STRIP-STBD") && !CatchRegistry.IsStrip(TowerPart, "PORT")
-            && !CatchRegistry.IsStrip(TowerPart, ""), string.Join(" | ", regNotes));
+        Check("rail caps: with the strips in the tower the live catch arms are kept with no note", CatchRegistry.ArmsOf(TowerPart) != null && regNotes.Count == 0
+            && CatchRegistry.IsRailCap(TowerPart, "RAILCAP-PORT") && CatchRegistry.IsRailCap(TowerPart, "RAILCAP-STBD") && !CatchRegistry.IsRailCap(TowerPart, "PORT")
+            && !CatchRegistry.IsRailCap(TowerPart, ""), string.Join(" | ", regNotes));
         CatchRegistry.Reset();
         string[] wrong = lines.Select(l => l == "returns = true" ? "returns = 1" : l).ToArray();
         ParseOne(wrong, "Test/" + TowerDeclarationFile.FileName, out List<string> wrongNotes);
-        Check("strips: a returns that is not true or false leaves the actuator out with a note", wrongNotes.Exists(n => n.Contains("returns '1'")), string.Join(" | ", wrongNotes));
+        Check("rail caps: a returns that is not true or false leaves the actuator out with a note", wrongNotes.Exists(n => n.Contains("returns '1'")), string.Join(" | ", wrongNotes));
     }
 
     // The mod's own file as Bundle last wrote it: these hold whatever its numbers become.

@@ -33,6 +33,7 @@ Group("StripSpringChecks", StripSpringChecks.Run);
 Group("PadSnugChecks", PadSnugChecks.Run);
 Group("ScheduleChecks", ScheduleChecks.Run);
 Group("ReplayChecks", ReplayChecks.Run);
+Group("PairChecks", PairChecks.Run);
 
 Console.WriteLine(Checks.Failures == 0
     ? $"PASS {Checks.Count} checks"
