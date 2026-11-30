@@ -88,6 +88,7 @@ string xml = Path.Combine(mod, "KSAStarshipAssets.xml");
 ToolXml.Write(bundle, xml);
 Console.WriteLine("  writing " + Path.GetRelativePath(repo, xml));
 ConnectorOrder.Apply(xml);          // saved craft link parts by connector index: keep it fixed
+ClusterWiring.Apply(xml);           // Super Heavy's 33 Raptors: an engine controller each, the inner 13 gimbaled
 RcsWiring.Write(xml, Path.Combine(mod, "KSAStarshipRcsWiring.xml"));
 
 File.Copy(set.MeshAtlasGlb!.FullName, Path.Combine(mod, "Meshes", set.MeshAtlasGlb.Name), overwrite: true);

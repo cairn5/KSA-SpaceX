@@ -22,6 +22,15 @@ static class ConnectorOrder
         },
         ["KSAStarship_Prefab_NoseA"] = new[] { "_connectorBottom", "_connectorFlapForwardPort", "_connectorFlapForwardStarboard" },
         ["KSAStarship_Prefab_TankShortA"] = new[] { "_connectorTop", "_connectorBottom" },
+        // Super Heavy (2026-11-30)
+        ["KSAStarship_Prefab_HotStageA"] = new[] { "_connectorTop", "_connectorBottom" },
+        ["KSAStarship_Prefab_BoosterTankA"] = new[]
+        {
+            "_connectorTop", "_connectorBottom",
+            "_connectorGridFinA", "_connectorGridFinB", "_connectorGridFinC", "_connectorGridFinD",
+        },
+        ["KSAStarship_Prefab_BoosterEnginesA"] = new[] { "_connectorTop" },
+        ["KSAStarship_Prefab_GridFinA"] = new[] { "_connectorRoot" },
         // The Starbase site vehicle (vehicles/starbase/vehicle.xml links the tower on the mount's index 1).
         ["KSAStarbase_Prefab_MountA"] = new[] { "_connectorBooster", "_connectorTower" },
         ["KSAStarbase_Prefab_TowerA"] = new[] { "_connectorMount" },

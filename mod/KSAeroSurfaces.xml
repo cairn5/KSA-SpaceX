@@ -33,4 +33,10 @@
     <Subpart Id="KSAStarship_Subpart_FlapForwardStarboard" />
     <Subpart Id="KSAStarship_Subpart_HeatShieldFlapForwardStarboard" />
   </Flap>
+
+  <!-- Super Heavy's grid fins: all-moving fins about part X (the span), flying as a flat plate collider
+       (KSAStarshipGameData.xml), the lattice only their look. KSAero's fin defaults: +/-45 deg at 30 deg/s. -->
+  <Fin>
+    <Subpart Id="KSAStarship_Subpart_GridFin" />
+  </Fin>
 </KSAeroSurfaces>

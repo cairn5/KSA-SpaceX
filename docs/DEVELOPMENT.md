@@ -15,6 +15,23 @@ For installing and playing, see the [README](../README.md).
 | Starship Aft Flap (Port / Starboard) | 13 → 10 m chord, 4.8 m span, 55 m², 2.9 t | flown by KSAero with its 10 m flap's travel and rate |
 | Starship Forward Flap (Port / Starboard) | 7.8 → 4.4 m chord, 3.8 m span, 23 m², 1.2 t | flown by KSAero with its 7 m flap's travel and rate |
 
+**Super Heavy (placeholder)**, built by `tools/blender/super_heavy.py` into the .blend (the
+"Super Heavy" collections, stacked under the ship; run it again to rebuild them):
+
+| Part | Size | What it is |
+|---|---|---|
+| Super Heavy Hot Stage Ring | 9 m × 1.8 m | vented ring, about 8 t; the decoupler the ship stands on (`_connectorTop`) |
+| Super Heavy Tank | 9 m × 64 m | 62 m methalox tank (true radius, about 3,100 t), 70 t of structure, a flight computer (control, battery, avionics) so it flies alone after staging; four grid fin hard points `_connectorGridFinA`-`D` (one symmetry group) |
+| Super Heavy Engines (33 Raptors) | 9 m × 4 m | aft skirt, 33 sea-level Raptors in one part: 3 centre + 10 inner gimbal (15° at 20°/s), 20 outer fixed; about 68 t |
+| Super Heavy Grid Fin | 3.25 m span | KSAero all-moving fin, 3 t: flies as a 3 × 2 m flat plate collider (GameData), the lattice is only its look |
+
+Each cluster Raptor is its own engine controller (`RaptorCentre1`-`3`, `RaptorInner01`-`10`,
+`RaptorOuter01`-`20`), so each lights and shuts down on its own, as in Maximilian's Prisma engine bay.
+The converter keys the 33 placements of `KSAStarship_Subpart_RaptorCluster` in its own order, so
+`tools/Bundle/ClusterWiring.cs` writes the controllers, feeds and the inner 13's gimbals into the
+assets from its output. The cluster engine is the Raptor's own profile at Bezier resolution 1 and 16
+steps (about 2.3k triangles against the full engine's 36k); the whole booster is about 80k.
+
 With the nose the ship is 50 m. The nose and flaps follow a photo of a flown ship: the nose is
 round-tipped and reaches full width 12 m below the tip, and the flaps run long down the hull (the
 first version's were a shorter estimate, 10 → 6 m and 7 → 2.6 m). The flap masses keep the first
