@@ -3,9 +3,28 @@
 A Starship and the Starbase launch tower for [Kitten Space Agency](https://ahwoo.com/app/100000/kitten-space-agency),
 including a tower that can catch the ship with its "chopstick" arms.
 
-![Starship in Kitten Space Agency](preview.png)
+![Starship coming down between the tower's chopsticks](docs/images/tower-catch.webp)
 
 > Fan-made. Not affiliated with or endorsed by SpaceX. MIT licensed (see [LICENSE](LICENSE)).
+
+## How to use
+
+Install it first (see [Install](#install) below), then:
+
+- **Set up the tower (once per save).** Launch the `Starbase_PadA_Site` craft at the
+  **Starbase OLM A** launch site, open the tower window (**Alt+T**) and press **SEAT TOWER**. That
+  stands the launch mount and tower exactly on the pad.
+- **Build the ship** in the editor, or start from the `starship` craft. The flaps only fit their own
+  hard points: drag each flap onto its spot on the hull and it snaps into place. Port is left and
+  starboard is right, with the belly (the tiles) down and the nose forward.
+- **The tower window** (**Alt+T**, and it opens by itself near the tower) moves the arms, carriage
+  and QD arm, with presets, and shows a catch as it happens.
+- **Catching the ship** needs AdvancedFlightComputer:
+  1. Choose the tower's catch as the landing target.
+  2. Fly the entry and the bellyflop.
+  3. AFC lights the engines, flips the ship upright and flies her down between the arms. The tower
+     closes the arms when she arrives, and holds her once she's settled.
+- **Cameras:** open them from the KSAStarship menu. They use the game's picture-in-picture windows.
 
 ## What's in it
 
@@ -26,7 +45,6 @@ including a tower that can catch the ship with its "chopstick" arms.
   pins. The rails on top of the arms are spring-loaded shock absorbers. Then the arms clamp and hold
   her. Catches are flown by [AdvancedFlightComputer](https://github.com/Maximilian-Nesslauer/KSA-AdvancedFlightComputer)
   (see below).
-- Venting vapour on the pad.
 - Picture-in-picture cameras (tower top, skirt, flap) in the **KSAStarship menu → Cameras**.
 
 ## Requirements
@@ -34,7 +52,7 @@ including a tower that can catch the ship with its "chopstick" arms.
 | What | Needed for |
 |---|---|
 | Kitten Space Agency v2026.11.25.5949 (built against v2026.11.16.5901) | everything |
-| [StarMap](https://github.com/StarMapLoader/StarMap) | the tower's moving parts, catches, cameras and vents (KSAStarbase.dll) |
+| [StarMap](https://github.com/StarMapLoader/StarMap) | the tower's moving parts, catches and cameras (KSAStarbase.dll) |
 | [KSAero](https://github.com/cairn5/KSAero) | moving flaps (optional) |
 | [AdvancedFlightComputer](https://github.com/Maximilian-Nesslauer/KSA-AdvancedFlightComputer) | flying the ship's entry, bellyflop, landing and tower catch (optional) |
 
@@ -59,23 +77,6 @@ AdvancedFlightComputer build with catch support, which isn't in a released AFC v
 
 To uninstall, delete `mods\KSAStarship` and its lines in `manifest.toml`. First move any craft standing
 at Starbase OLM A: it was saved on the new pad and would load inside the stock one.
-
-## Playing
-
-- **Set up the tower (once per save).** Launch the `Starbase_PadA_Site` craft at the
-  **Starbase OLM A** launch site, open the tower window (**Alt+T**) and press **SEAT TOWER**. That
-  stands the launch mount and tower exactly on the pad.
-- **Build the ship** in the editor, or start from the `starship` craft. The flaps only fit their own
-  hard points: drag each flap onto its spot on the hull and it snaps into place. Port is left and
-  starboard is right, with the belly (the tiles) down and the nose forward.
-- **The tower window** (**Alt+T**, and it opens by itself near the tower) moves the arms, carriage
-  and QD arm, with presets, and shows a catch as it happens.
-- **Catching the ship** needs AdvancedFlightComputer:
-  1. Choose the tower's catch as the landing target.
-  2. Fly the entry and the bellyflop.
-  3. AFC lights the engines, flips the ship upright and flies her down between the arms. The tower
-     closes the arms when she arrives, and holds her once she's settled.
-- **Cameras:** open them from the KSAStarship menu. They use the game's picture-in-picture windows.
 
 ## Known issues
 
