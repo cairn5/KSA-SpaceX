@@ -818,10 +818,15 @@ def build_group():
     height = mul(height, sub(1.0, gp))
     cavity = mul(cavity, sub(1.0, gp))           # no groove occlusion on the greebles' colour either
     # Decal: painted logos, white (or Decal Color)
+    # The (feathered) edge: the outer half only darkens the paint (dark steel), the inner half then swaps the
+    # steel's metal/roughness for the paint's, so the edge never shows a light-grey dielectric ring (a white
+    # halo around the logo in game). The painted shape stays the decal's half-alpha contour.
     decal = G("Decal")
-    col = mixc(decal, col, G("Decal Color"), "decal")
-    roughF = madd(decal, sub(G("Decal Roughness"), roughF), roughF)
-    metal = mul(metal, sub(1.0, decal))
+    decal_c = mn(mul(decal, 2.0), 1.0)
+    decal_m = mx(sub(mul(decal, 2.0), 1.0), 0.0)
+    col = mixc(decal_c, col, G("Decal Color"), "decal")
+    roughF = madd(decal_m, sub(G("Decal Roughness"), roughF), roughF)
+    metal = mul(metal, sub(1.0, decal_m))
 
     out = new('NodeGroupOutput')
     for name, sock in [("Base Color", col), ("Metallic", metal), ("Roughness", roughF), ("Specular", spec),
@@ -948,6 +953,7 @@ def setup_material(obj_name, material=MATERIAL):
 # material: [(empty name, image, default (x, y, z) in the Body frame, default width m)]. The SpaceX logo
 # on the nose's lee side (+Y), upright with the ship stood up (image up = forward along the ship), centred.
 LOGO = "//decals/logo-white-6000px.png"
+DECAL_FEATHER = 0.010   # m between the decal's alpha taps (the nose's baked texel is ~7.5 mm): its soft edge
 DECAL_COLL = "Decals"
 DECALS = {
     "KSAStarship_Nose": [("Logo nose", LOGO, (19.2, 4.6, 0.0), 3.0)],
@@ -1002,13 +1008,22 @@ def _decals(nt, g, decals):
         u = math_('ADD', sep.outputs[0], 0.5, "u")
         v = math_('MULTIPLY_ADD', sep.outputs[1], aspect, "v"); N[f"SS decal {k} v"].inputs[2].default_value = 0.5
         uv = N.new('ShaderNodeCombineXYZ'); uv.name = f"SS decal {k} uv"; L.new(u, uv.inputs[0]); L.new(v, uv.inputs[1])
-        tex = N.new('ShaderNodeTexImage'); tex.name = f"SS decal {k}"; tex.image = img; tex.extension = 'CLIP'
-        tex.interpolation = 'Cubic'
-        L.new(uv.outputs[0], tex.inputs['Vector'])
-        tex.location = (g.location.x - 600, g.location.y - 1100 - 300 * k)
+        # Feathered alpha: a 3x3 box of taps DECAL_FEATHER apart. The logo image is far finer than a baked
+        # texel, so its own edge is hard and the bake's averaging mixes colour and metal linearly (a light
+        # dielectric ring in game); a soft edge lets the steel's decal block darken the paint first.
+        du = DECAL_FEATHER / width
+        acc = None
+        for j, (ox, oy) in enumerate((x, y) for x in (-1, 0, 1) for y in (-1, 0, 1)):
+            off = N.new('ShaderNodeVectorMath'); off.name = f"SS decal {k} off {j}"; off.operation = 'ADD'
+            L.new(uv.outputs[0], off.inputs[0]); off.inputs[1].default_value = (ox * du, oy * du * aspect, 0.0)
+            tex = N.new('ShaderNodeTexImage'); tex.name = f"SS decal {k} tap {j}"; tex.image = img
+            tex.extension, tex.interpolation = 'CLIP', 'Cubic'
+            L.new(off.outputs[0], tex.inputs['Vector'])
+            tex.location = (g.location.x - 600, g.location.y - 1100 - 300 * k - 40 * j)
+            acc = tex.outputs['Alpha'] if acc is None else math_('ADD', acc, tex.outputs['Alpha'], f"sum {j}")
         # only near the empty along its Z (not through to the far side of the hull)
         near = math_('LESS_THAN', math_('ABSOLUTE', sep.outputs[2], 0.0, "absz"), 0.5, "near")
-        a = math_('MULTIPLY', tex.outputs['Alpha'], near, "alpha")
+        a = math_('MULTIPLY', math_('MULTIPLY', acc, 1.0 / 9.0, "mean"), near, "alpha")
         out = a if out is None else math_('MAXIMUM', out, a, "max")
     return out
 

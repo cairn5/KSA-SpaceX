@@ -325,6 +325,10 @@
     <RocketNozzles Modify="Extend">
       <DeLavalNozzle Key="Nozzle">
         <ExitDiameter M="1.3" />
+        <!-- Drawn plume as stock draws it (measured on the stock engines, 2026-11-30): it starts AT the bell's exit plane, about 94 % of the
+             bell's outer exit radius, so the bell never hides it from off-axis. FxExhaustLocation moves only the drawn plume. -->
+        <FxExitDiameter M="1.22" />
+        <FxExhaustLocation X="-3.0" Y="0.0" Z="0.0" />
         <AreaRatio Value="34" />
         <FlowEfficiency Value="1" />
         <ExpansionEfficiency Value="1" />
@@ -332,7 +336,7 @@
         <ExhaustDirection X="-1" Y="0" Z="0" />
         <ReactionPlumes>
           <ReactionPlume Default="true">
-            <VolumetricExhaust Ref="EngineAMed" />
+            <VolumetricExhaust Ref="KSAStarship_RaptorSL" />
           </ReactionPlume>
         </ReactionPlumes>
         <SoundEvent Ref="DefaultEngineSoundBehavior" Action="On" />
@@ -412,6 +416,10 @@
     <RocketNozzles Modify="Extend">
       <DeLavalNozzle Key="Nozzle">
         <ExitDiameter M="2.3" />
+        <!-- Drawn plume as stock draws it (measured on the stock engines, 2026-11-30): it starts AT the bell's exit plane, about 94 % of the
+             bell's outer exit radius, so the bell never hides it from off-axis. FxExhaustLocation moves only the drawn plume. -->
+        <FxExitDiameter M="2.15" />
+        <FxExhaustLocation X="-4.6" Y="0.0" Z="0.0" />
         <!-- The sea-level Raptor's 0.223 m throat under a 2.3 m exit: (2.3 / 1.3)^2 x 34. -->
         <AreaRatio Value="106.4" />
         <FlowEfficiency Value="1" />
@@ -420,7 +428,7 @@
         <ExhaustDirection X="-1" Y="0" Z="0" />
         <ReactionPlumes>
           <ReactionPlume Default="true">
-            <VolumetricExhaust Ref="EngineALarge" />
+            <VolumetricExhaust Ref="KSAStarship_RaptorVac" />
           </ReactionPlume>
         </ReactionPlumes>
         <SoundEvent Ref="DefaultEngineSoundBehavior" Action="On" />
@@ -534,6 +542,231 @@
         <LengthX M="2.79822" />
         <LengthY M="1.61555" />
         <LengthZ M="3.9446" />
+      </SolidCuboidMass>
+    </InertMasses>
+  </Part>
+
+  <!-- ===== Super Heavy (placeholder, 2026-11-30) =====
+       A flyable stand-in for the booster under the ship, Block 2-like: 9 m across, about 76 m tall with
+       the ring (1.8 m hot stage ring, 70 m tank, 4 m aft skirt with the engines), about 3,400 t of
+       methalox at 3.6 (the real booster's load; this tank is a true-radius cylinder like the ship's, so
+       it is longer than the real 9 m booster's to hold it), about 210 t dry, 33 Raptors (about 80 MN at sea level, 2.43 MN each
+       as the ship's Raptor). Lift-off thrust to weight with a full ship on top is about 1.6.
+       Four parts: hot stage ring (the decoupler the ship stands on), tank (with a flight computer, so
+       the booster flies on its own after staging, and four grid fin hard points), engine cluster (33
+       Raptors in one part, each its own engine controller: tools/Bundle/ClusterWiring.cs writes the
+       controllers, feeds and the inner 13's gimbals into the assets), grid fin (KSAero fin, flat plate
+       collider, lattice look). Built by tools/blender/super_heavy.py. -->
+
+  <!-- Hot stage ring: decouples the ship from its top connector. No propellant crosses it. -->
+  <Part Id="KSAStarship_Prefab_HotStageA" Modify="Patch" DisplayName="Super Heavy Hot Stage Ring" CrashTolerance="1e8">
+    <EditorTags Modify="Extend">
+      <EditorTag Ref="Coupling" />
+    </EditorTags>
+    <Diameters Modify="Extend">
+      <Diameter M="9" />
+    </Diameters>
+    <Connectors Modify="Extend">
+      <Connector Key="_connectorTop" Modify="Patch">
+        <Capabilities>DecouplerJoint</Capabilities>
+      </Connector>
+    </Connectors>
+    <Components Modify="Extend">
+      <Decoupler Force="2000">
+        <Connector KeyRef="_connectorTop" />
+      </Decoupler>
+    </Components>
+    <InertMasses Modify="Extend">
+      <!-- about 8 t: the ring and its vent struts as 20 mm of steel -->
+      <HollowOpenCylinderMass>
+        <LocationAsmb X="0" />
+        <Material Ref="Steel.304L" Phase="Solid" />
+        <Length M="1.8" />
+        <OuterRadius M="4.5" />
+        <WallThickness Mm="20" />
+      </HollowOpenCylinderMass>
+    </InertMasses>
+  </Part>
+
+  <!-- Booster tank: 68 m of methalox (about 3,400 t) in the 70 m barrel, the booster's flight computer, grid fin hard points. -->
+  <Part Id="KSAStarship_Prefab_BoosterTankA" Modify="Patch" DisplayName="Super Heavy Tank" CrashTolerance="1e8">
+    <EditorTags Modify="Extend">
+      <EditorTag Ref="Fuel Tanks" />
+    </EditorTags>
+    <Diameters Modify="Extend">
+      <Diameter M="9" />
+    </Diameters>
+    <Components Modify="Extend">
+      <Control />
+      <Battery>
+        <MaximumCapacity J="10000000" />
+      </Battery>
+      <PowerConsumer PowerSwitch="true" HasStatusLight="true">
+        <Consumed W="12" />
+      </PowerConsumer>
+      <Avionics ToleranceGy="1000" UpsetDoseMSv="900" />
+      <RadiationShield Key="AvionicsBox" HullGPerCm2="1" />
+      <Tank Key="MainTank">
+        <CylindricalTank>
+          <LocationAsmb X="0" />
+          <Material Ref="Steel.304L" Phase="Solid" />
+          <Length M="68" />
+          <OuterRadius M="4.5" />
+          <WallThickness Mm="4" />
+          <RoleAffinity>Engine</RoleAffinity>
+        </CylindricalTank>
+      </Tank>
+    </Components>
+    <Connectors Modify="Extend">
+      <Connector Key="_connectorBottom" Modify="Patch">
+        <Capabilities>BulkFluid</Capabilities>
+      </Connector>
+    </Connectors>
+    <SymmetryGroups Modify="Extend">
+      <SymmetryGroup>
+        <Connectors>
+          <Connector KeyRef="_connectorGridFinA" />
+          <Connector KeyRef="_connectorGridFinB" />
+          <Connector KeyRef="_connectorGridFinC" />
+          <Connector KeyRef="_connectorGridFinD" />
+        </Connectors>
+      </SymmetryGroup>
+    </SymmetryGroups>
+    <InertMasses Modify="Extend">
+      <!-- domes, stringers, chines, COPVs and avionics: 70 t along the barrel (the 4 mm wall is the tank's own) -->
+      <SolidCylinderMass>
+        <Mass Kg="70000" />
+        <LocationAsmb X="0" />
+        <Length M="70" />
+        <Radius M="4.5" />
+      </SolidCylinderMass>
+    </InertMasses>
+  </Part>
+
+  <!-- The cluster's Raptor: the sea-level Raptor's engine on a lighter mesh. -->
+  <SubPart Id="KSAStarship_Subpart_RaptorCluster" Modify="Patch">
+    <Rockets Modify="Extend">
+      <Rocket Key="Engine">
+        <Core KeyRef="ThrustChamber" />
+        <Nozzles>
+          <Nozzle KeyRef="Nozzle" />
+        </Nozzles>
+        <MinimumThrottle Value="0.4" />
+      </Rocket>
+    </Rockets>
+    <RocketCores Modify="Extend">
+      <Combustor Key="ThrustChamber">
+        <FeedsFroms>
+          <FeedsFrom FromParent="true" />
+        </FeedsFroms>
+        <Reaction Ref="Methalox">
+          <MixtureRatio>3.6</MixtureRatio>
+        </Reaction>
+        <MaxPressure Bar="350" />
+        <ThermalEfficiency Value="1" />
+      </Combustor>
+    </RocketCores>
+    <RocketNozzles Modify="Extend">
+      <DeLavalNozzle Key="Nozzle">
+        <ExitDiameter M="1.3" />
+        <FxExitDiameter M="1.22" />
+        <FxExhaustLocation X="-3.0" Y="0.0" Z="0.0" />
+        <AreaRatio Value="34" />
+        <FlowEfficiency Value="1" />
+        <ExpansionEfficiency Value="1" />
+        <ExhaustLocation X="-3.1" Y="0.0" Z="0.0" />
+        <ExhaustDirection X="-1" Y="0" Z="0" />
+        <ReactionPlumes>
+          <ReactionPlume Default="true">
+            <VolumetricExhaust Ref="KSAStarship_RaptorSL" />
+          </ReactionPlume>
+        </ReactionPlumes>
+        <SoundEvent Ref="DefaultEngineSoundBehavior" Action="On" />
+      </DeLavalNozzle>
+    </RocketNozzles>
+  </SubPart>
+
+  <!-- Engine cluster: the aft skirt and 33 Raptors (3 centre and 10 inner gimbal 15 deg at 20 deg/s, 20 outer
+       fixed), fed from the tank through _connectorTop. Controllers, feeds and gimbals: ClusterWiring.cs. -->
+  <Part Id="KSAStarship_Prefab_BoosterEnginesA" Modify="Patch" DisplayName="Super Heavy Engines (33 Raptors)" CrashTolerance="1e8">
+    <EditorTags Modify="Extend">
+      <EditorTag Ref="Engines" />
+    </EditorTags>
+    <Diameters Modify="Extend">
+      <Diameter M="9" />
+    </Diameters>
+    <Connectors Modify="Extend">
+      <Connector Key="_connectorTop" Modify="Patch">
+        <Capabilities>BulkFluid</Capabilities>
+      </Connector>
+      <!-- The skirt's foot, on the launch mount's _connectorBooster (KSAStarbaseGameData.xml): a decoupler
+           joint, as the hot stage ring's top, so the booster lets go of whatever holds it. The force only
+           cuts the joint (as the mount's own release, 100). -->
+      <Connector Key="_connectorBottom" Modify="Patch">
+        <Capabilities>DecouplerJoint</Capabilities>
+      </Connector>
+    </Connectors>
+    <Components Modify="Extend">
+      <Decoupler Force="100">
+        <Connector KeyRef="_connectorBottom" />
+      </Decoupler>
+    </Components>
+    <InertMasses Modify="Extend">
+      <!-- 33 Raptors at 1.6 t, as the ship's -->
+      <SolidCylinderMass>
+        <Mass Kg="52800" />
+        <LocationAsmb X="-2.0" />
+        <Length M="2.5" />
+        <Radius M="3.8" />
+      </SolidCylinderMass>
+      <!-- thrust puck, plumbing and engine shielding -->
+      <SolidCylinderMass>
+        <Mass Kg="15000" />
+        <LocationAsmb X="-0.45" />
+        <Length M="0.3" />
+        <Radius M="4.4" />
+      </SolidCylinderMass>
+      <HollowOpenCylinderMass>
+        <LocationAsmb X="-2.0" />
+        <Material Ref="Steel.304L" Phase="Solid" />
+        <Length M="4" />
+        <OuterRadius M="4.5" />
+        <WallThickness Mm="6" />
+      </HollowOpenCylinderMass>
+    </InertMasses>
+  </Part>
+
+  <!-- Grid fin: a KSAero all-moving fin (mod/KSAeroSurfaces.xml) on one of the tank's four hard points
+       (_connectorGridFinA-D, a symmetry group of four). Built as KSAero's fins are: span out along part -X
+       from the root, turned about part X. It flies as this flat plate, 3 m span x 2 m chord (along the
+       stack), 10 mm thick; the lattice is only its look. -->
+  <SubPart Id="KSAStarship_Subpart_GridFin" Modify="Patch">
+    <Components Modify="Extend">
+      <Collider Key="BladeCollider">
+        <Colliders>
+          <Box Key="BladeBox">
+            <LocationAsmb X="-1.75" Y="0" Z="0" />
+            <Collider2Asmb X="0" Y="0" Z="0" />
+            <LengthX M="3" />
+            <LengthY M="0.01" />
+            <LengthZ M="2" />
+          </Box>
+        </Colliders>
+      </Collider>
+    </Components>
+  </SubPart>
+
+  <Part Id="KSAStarship_Prefab_GridFinA" Modify="Patch" DisplayName="Super Heavy Grid Fin" CrashTolerance="1e8">
+    <EditorTags Modify="Extend">
+      <EditorTag Ref="Structural" />
+    </EditorTags>
+    <InertMasses Modify="Extend">
+      <SolidCuboidMass>
+        <Mass Kg="3000" />
+        <LocationAsmb X="-1.85" />
+        <LengthX M="2.8" />
+        <LengthY M="3.8" />
+        <LengthZ M="0.6" />
       </SolidCuboidMass>
     </InertMasses>
   </Part>

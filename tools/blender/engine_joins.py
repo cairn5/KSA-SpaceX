@@ -10,7 +10,9 @@ engine_swap.py: the identity).
 
 What it does:
   * Finds the workbench's objects with ksa_join == the engine's name (by linking them for a look, then
-    dropping the link), and appends them with their children (a sweep's spine and profile curves) and the
+    dropping the link), and the untagged visible meshes beside them (in a collection holding a tagged piece
+    or the engine, not a reference collection, not a modifier's cutter); a piece cut by a boolean is baked
+    to its evaluated shape and the cutter dropped, and appends them with their children (a sweep's spine and profile curves) and the
     curves their modifiers read.
   * Replaces what an earlier carry brought (objects marked ksa_from_workbench = <the workbench file>), so it
     can be run again; joined pieces made in the ship itself are left alone.
@@ -54,9 +56,23 @@ def find(wb_path, engine_name):
     linked_before = set(_linked_ids())
     with bpy.data.libraries.load(wb_path, link=True) as (src, dst):
         dst.objects = list(src.objects)
+        dst.collections = list(src.collections)
     try:
         objs = [o for o in dst.objects if o is not None]
         joined = [o for o in objs if o.get("ksa_join") == engine_name]
+        # Meshes modelled beside the tagged pieces but never tagged (the powerhead's block, plate and bolt
+        # ring, 2026-11-30): every visible mesh in a collection that holds a tagged piece or the engine,
+        # except the engine itself, other engines' pieces, reference collections and the objects a modifier
+        # reads (a boolean's cutter).
+        operands = {getattr(m, "object", None) for o in objs for m in o.modifiers if m.type != 'NODES'}
+        home = {c for c in dst.collections if c is not None and "reference" not in c.name.lower()
+                and any(o in joined or o.name == engine_name for o in c.objects)}
+        for c in home:
+            for o in c.objects:
+                if (o.type == 'MESH' and o not in joined and o.name != engine_name and not o.get("ksa_join")
+                        and not o.get("ksa_workbench_of") and o.parent is None and o not in operands
+                        and not o.hide_render and not o.hide_viewport and o.display_type not in ('BOUNDS', 'WIRE')):
+                    joined.append(o)
         names, seen = [], set()
 
         def walk(o):
@@ -305,7 +321,8 @@ def carry(wb_path, engine_name, ship_eng, install=None, tol=0.0006, max_steps=No
     for lib in set(bpy.data.libraries) - libs_before:     # the append leaves the workbench's (empty) entry
         if not any(i.library == lib for i in _linked_ids()):
             bpy.data.libraries.remove(lib)
-    pieces = [o for o in dst.objects if o is not None and o.get("ksa_join") == engine_name]
+    jset = set(joined)                              # by position: an append renames a clashing name
+    pieces = [o for n, o in zip(names, dst.objects) if o is not None and n in jset]
     for k in ("node_groups", "materials", "images"):
         report.setdefault("swapped", []).extend(_dedupe(set(getattr(bpy.data, k)) - before[k], getattr(bpy.data, k)))
     new_objs = [o for o in bpy.data.objects if o not in before["objects"]]
@@ -322,6 +339,9 @@ def carry(wb_path, engine_name, ship_eng, install=None, tol=0.0006, max_steps=No
             keep.add(k)
             stack.extend(k.children)
             stack.extend(_curves_read(k))
+    # a boolean's cutter: kept until the piece is baked below, then removed
+    cutters = {m.object for o in pieces for m in o.modifiers if m.type == 'BOOLEAN' and m.object is not None}
+    keep |= cutters
     # (from the stored transforms: appended objects aren't in the scene yet, so their matrix_world isn't
     # kept up to date)
     def world(o):
@@ -360,6 +380,23 @@ def carry(wb_path, engine_name, ship_eng, install=None, tol=0.0006, max_steps=No
                 getattr(bpy.data, k).remove(d)
     report["dropped"] = dropped
     bpy.context.view_layer.update()
+    if cutters:                                     # pieces cut by booleans: baked to their evaluated shape
+        dg = bpy.context.evaluated_depsgraph_get()
+        report["baked"] = []
+        for o in pieces:
+            if any(m.type == 'BOOLEAN' for m in o.modifiers):
+                me = bpy.data.meshes.new_from_object(o.evaluated_get(dg))
+                old_me, o.data = o.data, me
+                o.modifiers.clear()
+                if old_me.users == 0:
+                    bpy.data.meshes.remove(old_me)
+                report["baked"].append(o.name)
+        for c in cutters:
+            d = c.data
+            bpy.data.objects.remove(c, do_unlink=True)
+            if d is not None and d.users == 0:
+                bpy.data.meshes.remove(d)
+        bpy.context.view_layer.update()
     if max_depth is not None:                       # pieces hanging below max_depth: left out
         inv = ship_eng.matrix_world.inverted()
         dg = bpy.context.evaluated_depsgraph_get()

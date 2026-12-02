@@ -40,7 +40,10 @@ static partial class StarbaseActuators
     // the catch point and 2.25 m where the hull meets the arms: the plans rode that wall down and crept in over the arms.
     // Without it the 3 m funnel is 3.7 m at the arms, inside the 12 m standoff's 3.5 m CoM gap plus AFC's 0.25 m cap on
     // the arm boxes' growth. Not near the 0.5 m that, with the 3 deg upright window, made late plans carry phantom velocity.
-    const double FunnelRadiusM = 3.0, FunnelSlope = 0.02, FunnelNeckM = 40.0, FunnelTopM = 300.0, FunnelRadiusTopM = 90.0;
+    // 2026-11-30 (catch optimisation): 0.8 m at the catch point (the arms), the wave-off's own gate, not 3 m: nothing priced
+    // centring above the arms, so plans came down 3 m off and centred late. The upright window that once made a narrow funnel
+    // carry phantom velocity is off (UprightTiltDeg 0). The slope and flare above are unchanged.
+    const double FunnelRadiusM = 0.8, FunnelSlope = 0.02, FunnelNeckM = 40.0, FunnelTopM = 300.0, FunnelRadiusTopM = 90.0;
     static readonly bool WriteCaptureBox = false;   // AFC reads the capture box only to narrow the funnel at the arms
     static readonly double UprightTiltDeg = 0.0;      // no upright window: the plan already ends upright (2026-11-29: the 3 deg window made the late plans carry phantom velocity)
     const double UprightRampM = 30.0;

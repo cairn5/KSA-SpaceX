@@ -29,7 +29,7 @@ import sys
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import flap_fit  # noqa: E402
@@ -47,6 +47,56 @@ problems = []
 
 def base(name):
     return re.sub(r"\.\d{3}$", "", name)
+
+
+def turn_out_inward_pieces(mesh):
+    """Reverse each connected piece of mesh that is wound inward: a closed piece that encloses
+    negative volume, or an open piece whose area-weighted face normals mostly point toward its
+    centroid. Some Raptor profiles are drawn the other way round, so their revolved rings face in
+    and backface culling shows their insides. Returns how many pieces were reversed."""
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bm.faces.ensure_lookup_table()
+    seen = set()
+    flipped = 0
+    for start in bm.faces:
+        if start.index in seen:
+            continue
+        piece = []
+        stack = [start]
+        seen.add(start.index)
+        while stack:
+            f = stack.pop()
+            piece.append(f)
+            for e in f.edges:
+                for g in e.link_faces:
+                    if g.index not in seen:
+                        seen.add(g.index)
+                        stack.append(g)
+        edges = {e for f in piece for e in f.edges}
+        closed = all(len(e.link_faces) == 2 for e in edges)
+        if closed:
+            volume = 0.0
+            for f in piece:
+                v = [l.vert.co for l in f.loops]
+                for i in range(1, len(v) - 1):
+                    volume += v[0].dot(v[i].cross(v[i + 1])) / 6.0
+            inward = volume < 0.0
+        else:
+            area = sum(f.calc_area() for f in piece)
+            if area <= 0.0:
+                continue
+            centroid = sum((f.calc_center_median() * f.calc_area() for f in piece), Vector()) / area
+            outness = sum(f.normal.dot(f.calc_center_median() - centroid) * f.calc_area() for f in piece)
+            inward = outness < 0.0
+        if inward:
+            bmesh.ops.reverse_faces(bm, faces=piece, flip_multires=True)
+            flipped += 1
+    if flipped:
+        bm.to_mesh(mesh)
+        mesh.update()
+    bm.free()
+    return flipped
 
 
 def claim(datablocks, thing, name):
@@ -353,6 +403,9 @@ for o in sorted(exported, key=lambda o: (o.users_collection[0].name != ATLAS, o.
         key = o.data.name
         if key not in baked:
             mesh = bpy.data.meshes.new_from_object(o.evaluated_get(depsgraph))
+            if base(o.name).startswith("Raptor") or key.startswith("Raptor"):
+                flipped = turn_out_inward_pieces(mesh)
+                print(f"[export] {base(o.name)}: turned {flipped} inward-wound piece(s) outward")
             # A UV map made by geometry nodes may not be the active one, and without an active UV
             # map the exporter quietly leaves out the tangents.
             uv_map = mesh.uv_layers.get("UVMap")
