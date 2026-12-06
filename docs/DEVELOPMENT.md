@@ -21,9 +21,9 @@ For installing and playing, see the [README](../README.md).
 | Part | Size | What it is |
 |---|---|---|
 | Super Heavy Hot Stage Ring | 9 m × 1.8 m | vented ring, about 8 t; the decoupler the ship stands on (`_connectorTop`) |
-| Super Heavy Tank | 9 m × 70 m | 68 m methalox tank (true radius, about 3,400 t), 70 t of structure, a flight computer (control, battery, avionics) so it flies alone after staging; four grid fin hard points `_connectorGridFinA`-`D` (one symmetry group) |
-| Super Heavy Engines (33 Raptors) | 9 m × 4 m | aft skirt, 33 sea-level Raptors in one part: 3 centre + 10 inner gimbal (15° at 20°/s), 20 outer fixed; about 68 t; `_connectorBottom` at the skirt's foot is a decoupler, for the launch mount |
-| Super Heavy Grid Fin | 3.25 m span | KSAero all-moving fin, 3 t: flies as a 3 × 2 m flat plate collider (GameData), the lattice is only its look |
+| Super Heavy Tank | 9 m × 70 m | 68 m methalox tank (true radius, about 3,400 t), 70 t of structure, a flight computer (control, battery, avionics) so it flies alone after staging; three grid fin hard points `_connectorGridFinA`-`C` (one symmetry group; A starboard and B port are the lateral pair, C on the back), placed where the fins sit in the .blend; the catch pins (two sphere colliders) under A and B's root arms, so the tower's arms catch the booster under its lateral fins (`-- starbase` declares them beside the ship's) |
+| Super Heavy Engines (33 Raptors) | 9 m × 4 m | aft skirt, 33 sea-level Raptors in one part: 3 centre + 10 inner gimbal (15° at 20°/s), 20 outer fixed (in the .blend the outer ring is an Array modifier on one engine; the export places each copy as its own engine); about 68 t; `_connectorBottom` at the skirt's foot is a decoupler, for the launch mount |
+| Super Heavy Grid Fin | 3.25 m span | KSAero all-moving fin, 3 t: flies as a 3 × 2 m flat plate collider (GameData), the lattice (the "KSA Grid Fin" geometry nodes, `tools/blender/grid_fin.py`, Segments 20: about 61k triangles a fin) is only its look |
 
 Each cluster Raptor is its own engine controller (`RaptorCentre1`-`3`, `RaptorInner01`-`10`,
 `RaptorOuter01`-`20`), so each lights and shuts down on its own, as in Maximilian's Prisma engine bay.

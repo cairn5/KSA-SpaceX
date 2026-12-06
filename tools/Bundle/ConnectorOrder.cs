@@ -27,7 +27,7 @@ static class ConnectorOrder
         ["KSAStarship_Prefab_BoosterTankA"] = new[]
         {
             "_connectorTop", "_connectorBottom",
-            "_connectorGridFinA", "_connectorGridFinB", "_connectorGridFinC", "_connectorGridFinD",
+            "_connectorGridFinA", "_connectorGridFinB", "_connectorGridFinC",   // three fins since 2026-12-06 (was A-D)
         },
         ["KSAStarship_Prefab_BoosterEnginesA"] = new[] { "_connectorTop", "_connectorBottom" },
         ["KSAStarship_Prefab_GridFinA"] = new[] { "_connectorRoot" },

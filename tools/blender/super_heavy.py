@@ -4,12 +4,13 @@
 #
 # Four parts, each a collection under "Super Heavy" with a root empty (ksa_part), as the ship's parts are:
 #   * Hot stage ring (KSAStarship_Prefab_HotStageA): 1.8 m vented ring, the decoupler the ship sits on;
-#   * Booster tank (KSAStarship_Prefab_BoosterTankA): 70 m methalox barrel, four grid fin hard points;
+#   * Booster tank (KSAStarship_Prefab_BoosterTankA): 70 m methalox barrel, three grid fin hard points (A/B the
+#     lateral pair at +-Z, C on +Y) and the catch pins under A and B (sphere colliders: the fins rest on the arms);
 #   * Booster engines (KSAStarship_Prefab_BoosterEnginesA): 4 m aft skirt and 33 Raptors in one part, a
 #     bottom connector at the skirt's foot (a decoupler: the launch mount's clamps hold it there)
 #     (3 centre + 10 inner, which gimbal, and 20 outer, fixed); tools/Bundle (ClusterWiring.cs) gives each
 #     its own engine controller and the inner 13 their gimbals;
-#   * Grid fin (KSAStarship_Prefab_GridFinA): a very simple lattice look; it flies (KSAero) as a flat plate
+#   * Grid fin (KSAStarship_Prefab_GridFinA): the "KSA Grid Fin" geometry-nodes lattice (grid_fin.py); it flies (KSAero) as a flat plate
 #     collider declared in KSAStarshipGameData.xml.
 # The cluster's engines are a light Raptor: the sea-level Raptor's own profile curve, copied at Bezier
 # resolution 1 and revolved at 16 steps (about 2k triangles against the full engine's 36k), linked
@@ -36,8 +37,9 @@ RING_X = SHIP_BASE - RING_H / 2                     # roots at each part's centr
 TANK_X = SHIP_BASE - RING_H - TANK_L / 2
 ENGINES_X = SHIP_BASE - RING_H - TANK_L
 PIVOT_X = -1.0                                      # engine gimbal pivot below the cluster top; bells end at -4
-FIN_X = TANK_L / 2 - 3.0                            # grid fin hard points, below the tank's top
-FIN_ANGLES = (45.0, 135.0, 225.0, 315.0)
+FIN_X = TANK_L / 2 - 3.9277                         # grid fin hard points, below the tank's top (as placed 2026-12-06)
+FIN_ANGLES = (90.0, 270.0, 0.0)                     # A starboard (+Z), B port (-Z): the pair the arms catch; C on +Y
+PIN_R, PIN_REACH = 0.15, 4.9359                     # catch pins as the ship's (same arms), under the lateral fins' root arms
 
 BOOSTER_SET, BOOSTER_SIZE = "Booster", 256
 BOOSTER_SRGB, BOOSTER_PBR = (168, 170, 174), (1.0, 0.45, 1.0)   # bare stainless, as stock metal (rough ~0.5)
@@ -263,7 +265,11 @@ for k, deg in enumerate(FIN_ANGLES):
     rot = Matrix((n, (1.0, 0.0, 0.0), n.cross(Vector((1.0, 0.0, 0.0))))).transposed().to_4x4()
     m = at(TANK_X + FIN_X) @ Matrix.Translation(n * R) @ rot
     hard_points.append(m)
-    empty(f"_connectorGridFin{'ABCD'[k]}", c, m @ Matrix.Diagonal((0.5, 0.5, 0.5, 1.0)), parent=root)
+    empty(f"_connectorGridFin{'ABC'[k]}", c, m @ Matrix.Diagonal((0.5, 0.5, 0.5, 1.0)), parent=root)
+for tag, sign in (("Port", -1.0), ("Starboard", 1.0)):              # under the root arm (0.35 deep) of fins B and A
+    pin = empty(f"_ColPrim_SphereCatchPin{tag}", c, at(TANK_X + FIN_X - 0.175 - PIN_R, 0.0, sign * (PIN_REACH - PIN_R))
+                @ Matrix.Diagonal((2 * PIN_R, 2 * PIN_R, 2 * PIN_R, 1.0)), display='SPHERE', size=0.5, parent=root)
+    pin.hide_render = True
 
 # ---------- grid fin ----------
 # Part frame (Blender local): span out along -X from the root at the hull, the lattice's face across
@@ -275,23 +281,22 @@ root = obj("Grid fin", None, c, fin_frame)
 root.empty_display_type, root.empty_display_size = 'ARROWS', 2.0
 root["ksa_part"] = STEM + "_Prefab_GridFinA"
 b = Builder()
-frame_t, web_t = 0.07, 0.025
-xs = [-(SPAN0 + (SPAN1 - SPAN0) * i / 6) for i in range(7)]
-zs = [-WIDTH / 2 + WIDTH * i / 8 for i in range(9)]
-for i, x in enumerate(xs):                                            # walls across the span
-    t = frame_t if i in (0, len(xs) - 1) else web_t
-    b.box(at(x), (t, DEPTH, WIDTH + frame_t))
-for i, z in enumerate(zs):                                            # walls along the span
-    t = frame_t if i in (0, len(zs) - 1) else web_t
-    b.box(at(-(SPAN0 + SPAN1) / 2, 0.0, z), (SPAN1 - SPAN0, DEPTH, t))
 b.box(at(-SPAN0 / 2), (SPAN0, 0.35, 0.5))                             # the root arm and actuator housing
 fin = obj("Grid fin lattice", b.mesh(SUB + "GridFin", STEEL), c, fin_frame, root)
+# The lattice is the "KSA Grid Fin" geometry-nodes group (grid_fin.py): frame, 45-degree blades, the
+# pointed leading edges on the part's -Y face (aft, into the flow when the booster falls engines-first).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import grid_fin  # noqa: E402
+grid_fin.build()
+FIN_INPUTS = dict(Translation=(-(SPAN0 + grid_fin.DEFAULTS["Height"] / 2), 0.0, 0.0), Rotation=grid_fin.FIN_ROTATION)
+grid_fin.apply(fin, STEEL, **FIN_INPUTS)
 empty("_connectorRoot", c, fin_frame @ Matrix.Diagonal((0.5, 0.5, 0.5, 1.0)), parent=root)
 copies = bpy.data.collections.new("Grid fin copies (not exported)")
 top.children.link(copies)
 for hp in hard_points[1:]:
     o = obj("Grid fin copy", fin.data, copies, hp @ Matrix.Rotation(math.pi, 4, 'Y'))
     o["ksa_copy"] = True
+    grid_fin.apply(o, STEEL, **FIN_INPUTS)
 
 # ---------- engine cluster ----------
 c = coll("Booster engines")
@@ -331,7 +336,7 @@ for s in profile_data.splines:
     s.resolution_u = 1
 layout = ([(0.85, 90.0 + 120.0 * i) for i in range(3)]               # centre three
           + [(2.45, 36.0 * i) for i in range(10)]                     # inner ten
-          + [(3.80, 9.0 + 18.0 * i) for i in range(20)])              # outer twenty, fixed
+          + [(4.199, 90.0 + 18.0 * i) for i in range(20)])            # outer twenty, fixed (in the .blend: an Array on 14)
 profile_obj = None
 for k, (r, deg) in enumerate(layout):
     a = math.radians(deg)

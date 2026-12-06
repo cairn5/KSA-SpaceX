@@ -91,6 +91,7 @@ internal static class ReplayChecks
             var points = new List<CatchPointSpec>();
             var notes = new List<string>();
             CatchDeclarationFile.Parse(LiveLines(), "live", arms, points, notes);
+            points.RemoveAll(p => p.PartId != "KSAStarship_Prefab_NoseA");     // the ship's (Super Heavy's is beside it)
             if (arms.Count != 1 || points.Count != 1)
             {
                 Check("replay: the mod's catch arms and catch point read", false, string.Join(" | ", notes));

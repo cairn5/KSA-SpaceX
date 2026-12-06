@@ -628,7 +628,6 @@
           <Connector KeyRef="_connectorGridFinA" />
           <Connector KeyRef="_connectorGridFinB" />
           <Connector KeyRef="_connectorGridFinC" />
-          <Connector KeyRef="_connectorGridFinD" />
         </Connectors>
       </SymmetryGroup>
     </SymmetryGroups>
@@ -736,8 +735,9 @@
     </InertMasses>
   </Part>
 
-  <!-- Grid fin: a KSAero all-moving fin (mod/KSAeroSurfaces.xml) on one of the tank's four hard points
-       (_connectorGridFinA-D, a symmetry group of four). Built as KSAero's fins are: span out along part -X
+  <!-- Grid fin: a KSAero all-moving fin (mod/KSAeroSurfaces.xml) on one of the tank's three hard points
+       (_connectorGridFinA-C, a symmetry group of three: A starboard and B port, the lateral pair the tower's arms
+       catch the booster under, and C on the back). Built as KSAero's fins are: span out along part -X
        from the root, turned about part X. It flies as this flat plate, 3 m span x 2 m chord (along the
        stack), 10 mm thick; the lattice is only its look. -->
   <SubPart Id="KSAStarship_Subpart_GridFin" Modify="Patch">
