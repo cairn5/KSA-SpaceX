@@ -476,7 +476,7 @@
 
   <!-- ===== Flaps, flown by KSAero =====
        KSAero turns these flaps' subparts (its SurfaceSpecs list them) about the hinge, part Z
-       through the origin, and hands them to AFC's aero controller. Without KSAero they are fixed.
+       through the origin, and hands them to AFC's aero controller. Without KSAero they are fixed. Editor tag Aero is KSAero's (as its fins); without KSAero the tag goes unresolved and is skipped.
        Each flap comes as a mirror pair and attaches only at its own hard point: its _connectorRoot
        (a plain stack connector at the hinge) mates _connectorFlap{Aft,Forward}{Port,Starboard} on
        the body (aft pair, trailing edges at the base) or the nose (forward pair), which put it on
@@ -488,7 +488,7 @@
        along Z. -->
   <Part Id="KSAStarship_Prefab_FlapAftPortA" Modify="Patch" DisplayName="Starship Aft Flap (Port)" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
-      <EditorTag Ref="Structural" />
+      <EditorTag Ref="Aero" />
     </EditorTags>
     <InertMasses Modify="Extend">
       <SolidCuboidMass>
@@ -503,7 +503,7 @@
 
   <Part Id="KSAStarship_Prefab_FlapAftStarboardA" Modify="Patch" DisplayName="Starship Aft Flap (Starboard)" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
-      <EditorTag Ref="Structural" />
+      <EditorTag Ref="Aero" />
     </EditorTags>
     <InertMasses Modify="Extend">
       <SolidCuboidMass>
@@ -518,7 +518,7 @@
 
   <Part Id="KSAStarship_Prefab_FlapForwardPortA" Modify="Patch" DisplayName="Starship Forward Flap (Port)" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
-      <EditorTag Ref="Structural" />
+      <EditorTag Ref="Aero" />
     </EditorTags>
     <InertMasses Modify="Extend">
       <SolidCuboidMass>
@@ -533,7 +533,7 @@
 
   <Part Id="KSAStarship_Prefab_FlapForwardStarboardA" Modify="Patch" DisplayName="Starship Forward Flap (Starboard)" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
-      <EditorTag Ref="Structural" />
+      <EditorTag Ref="Aero" />
     </EditorTags>
     <InertMasses Modify="Extend">
       <SolidCuboidMass>
@@ -758,7 +758,7 @@
 
   <Part Id="KSAStarship_Prefab_GridFinA" Modify="Patch" DisplayName="Super Heavy Grid Fin" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
-      <EditorTag Ref="Structural" />
+      <EditorTag Ref="Aero" />
     </EditorTags>
     <InertMasses Modify="Extend">
       <SolidCuboidMass>
