@@ -202,3 +202,14 @@ pointZ = 0
 lineX = 0
 lineY = 1
 lineZ = 0
+
+[[fitting]]
+# Super Heavy's catch pins, under its two lateral grid fins: their underside on the axis, booster tank part frame; out along part Y
+part = "KSAStarship_Prefab_BoosterTankA"
+name = "Super Heavy catch pins"
+pointX = 30.5973
+pointY = 0
+pointZ = 0
+lineX = 0
+lineY = 1
+lineZ = 0

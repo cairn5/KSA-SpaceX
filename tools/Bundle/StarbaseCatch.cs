@@ -14,7 +14,8 @@ using KSA;
 ///   face), the catch pad (the arm's one sphere), and the arm's inner-face extent (every axis-aligned box over the
 ///   hull's span whose inner face is within FaceLineM of the rail face).
 /// * KSAStarbaseTowers.toml [[catchPoint]]: the ship's catch pins, from the two pin spheres on the nose part in
-///   mod/KSAStarshipAssets.xml (the ship's own bundle; this only reads it).
+///   mod/KSAStarshipAssets.xml (the ship's own bundle; this only reads it); and Super Heavy's, from the two pin spheres
+///   on the booster tank under its two lateral grid fins (the fins rest on the arms), when the tank has them.
 /// * AfcCatchPoints.toml: AdvancedFlightComputer's [[catch]] on the carriage subpart (the catch axis at the rail
 ///   top, so the point rides with the carriage) with its approach corridor and wave-off, the tower's [[keepOut]] boxes
 ///   (StarbaseCatchCorridor.cs), and [[fitting]] on the ship's nose (the pins' underside on the axis).
@@ -37,6 +38,14 @@ static partial class StarbaseActuators
 
     const string ShipPinPart = "KSAStarship_Prefab_NoseA";
     const string ShipName = "Starship";
+    // Super Heavy: the pins are under the lateral grid fins' root arms, on the tank part (super_heavy.py); the fins reach
+    // BoosterFinReachM out from the hull (the DLL's flapReachM: lateral clearance from the arms). Tank frame: its centre,
+    // 35 m to each end; below it the 4 m engine section, above it the 1.8 m hot stage ring.
+    const string BoosterPinPart = "KSAStarship_Prefab_BoosterTankA";
+    const string BoosterName = "Super Heavy";
+    internal const double BoosterFinReachM = 3.25;
+    internal const double BoosterTankHalfM = 35.0;
+    const double BoosterSkirtM = 4.0, BoosterRingM = 1.8;
     const double ShipHullRadiusM = 4.5;     // the 9 m hull
     const double OffsetBelowPinsM = 3.0;    // the user's catch point: 3.0 m below the pins' underside
     const double FaceLineM = 0.05;          // a box whose inner face is this near the rail face counts as on its line
@@ -268,16 +277,34 @@ static partial class StarbaseActuators
         sb.Append(CatchPointBlock(pins));
         files.Afc.Append(FittingBlock(pins));
         files.Fittings++;
+        if (CatchPins(shipAssetsPath, out string boosterWhy, BoosterPinPart) is { } bp)
+        {
+            sb.Append(CatchPointBlock(bp, BoosterPinPart));
+            files.Afc.Append(FittingBlock(bp, BoosterPinPart));
+            files.Fittings++;
+        }
+        else
+            Console.WriteLine($"  NOTE no Super Heavy catch point: {boosterWhy}");
     }
 
-    static string CatchPointBlock(Pins p)
+    static string CatchPointBlock(Pins p, string part = ShipPinPart)
     {
+        bool booster = part == BoosterPinPart;
         var sb = new StringBuilder();
         sb.AppendLine().AppendLine("[[catchPoint]]");
-        sb.AppendLine($"# the ship's catch pins (KSAStarbase.dll), from the two pin spheres on {ShipPinPart} in KSAStarshipAssets.xml");
-        sb.AppendLine("# (part frame); the catch point is offsetBelowPinsM below their underside");
-        Kv(sb, "part", ShipPinPart);
-        Kv(sb, "name", ShipName);
+        if (booster)
+        {
+            sb.AppendLine($"# Super Heavy's catch pins (KSAStarbase.dll), from the two pin spheres on {part} in KSAStarshipAssets.xml, under");
+            sb.AppendLine("# the two lateral grid fins' root arms (part frame); the catch point is offsetBelowPinsM below their underside;");
+            sb.AppendLine("# the hull runs down to the engine section's foot and up to the hot stage ring's top; flapReachM is the fins' reach");
+        }
+        else
+        {
+            sb.AppendLine($"# the ship's catch pins (KSAStarbase.dll), from the two pin spheres on {part} in KSAStarshipAssets.xml");
+            sb.AppendLine("# (part frame); the catch point is offsetBelowPinsM below their underside");
+        }
+        Kv(sb, "part", part);
+        Kv(sb, "name", booster ? BoosterName : ShipName);
         Kv(sb, "axisY", 0.0); Kv(sb, "axisZ", 0.0);
         Kv(sb, "upX", 1.0); Kv(sb, "upY", 0.0); Kv(sb, "upZ", 0.0);
         Kv(sb, "pinLineX", 0.0); Kv(sb, "pinLineY", 1.0); Kv(sb, "pinLineZ", 0.0);
@@ -288,23 +315,33 @@ static partial class StarbaseActuators
         Kv(sb, "bodyRadiusM", ShipHullRadiusM);
         Kv(sb, "offsetBelowPinsM", OffsetBelowPinsM);
         Kv(sb, "catchX", p.UndersideX - OffsetBelowPinsM);
+        if (booster)
+        {
+            double catchX = p.UndersideX - OffsetBelowPinsM;
+            Kv(sb, "hullBelowM", catchX + BoosterTankHalfM + BoosterSkirtM);
+            Kv(sb, "hullAboveM", BoosterTankHalfM + BoosterRingM - catchX);
+            Kv(sb, "flapReachM", BoosterFinReachM);
+        }
         return sb.ToString();
     }
 
-    static string FittingBlock(Pins p)
+    static string FittingBlock(Pins p, string part = ShipPinPart)
     {
+        bool booster = part == BoosterPinPart;
         var sb = new StringBuilder();
         sb.AppendLine().AppendLine("[[fitting]]");
-        sb.AppendLine("# the ship's catch pins: their underside on the ship's axis, nose part frame; they stand out along part Y");
-        Kv(sb, "part", ShipPinPart);
-        Kv(sb, "name", ShipName + " catch pins");
+        sb.AppendLine(booster
+            ? "# Super Heavy's catch pins, under its two lateral grid fins: their underside on the axis, booster tank part frame; out along part Y"
+            : "# the ship's catch pins: their underside on the ship's axis, nose part frame; they stand out along part Y");
+        Kv(sb, "part", part);
+        Kv(sb, "name", (booster ? BoosterName : ShipName) + " catch pins");
         Kv(sb, "pointX", p.UndersideX); Kv(sb, "pointY", 0.0); Kv(sb, "pointZ", 0.0);
         Kv(sb, "lineX", 0.0); Kv(sb, "lineY", 1.0); Kv(sb, "lineZ", 0.0);
         return sb.ToString();
     }
 
     /// <summary>The pins from the nose part's sphere colliders: two, mirrored across the part's XZ plane, out along Y.</summary>
-    static Pins? CatchPins(string shipAssetsPath, out string why)
+    static Pins? CatchPins(string shipAssetsPath, out string why, string part = ShipPinPart)
     {
         why = "";
         if (!File.Exists(shipAssetsPath))
@@ -313,11 +350,11 @@ static partial class StarbaseActuators
             return null;
         }
         XDocument ship = XDocument.Load(shipAssetsPath);
-        XElement? nose = ship.Root!.Elements("Part").FirstOrDefault(e => (string?)e.Attribute("Id") == ShipPinPart);
+        XElement? nose = ship.Root!.Elements("Part").FirstOrDefault(e => (string?)e.Attribute("Id") == part);
         var spheres = nose?.Element("Components")?.Elements("Collider").SelectMany(c => c.Descendants("Sphere")).ToList() ?? [];
         if (spheres.Count != 2)
         {
-            why = $"{spheres.Count} sphere colliders on {ShipPinPart}, not two (the catch pins: tools/blender/catch_pin.py)";
+            why = $"{spheres.Count} sphere colliders on {part}, not two (the catch pins: tools/blender/catch_pin.py, super_heavy.py)";
             return null;
         }
         double3 a = Vec3(spheres[0].Element("LocationAsmb")), b = Vec3(spheres[1].Element("LocationAsmb"));
@@ -424,6 +461,9 @@ static partial class StarbaseActuators
         string Norm(string s) => s.Replace("\r\n", "\n");
         bool ok = Norm(File.ReadAllText(towers)).Contains(Norm(CatchPointBlock(pins)))
             && File.Exists(afc) && Norm(File.ReadAllText(afc)).Contains(Norm(FittingBlock(pins)));
+        if (CatchPins(Path.Combine(modDir, "KSAStarshipAssets.xml"), out _, BoosterPinPart) is { } bp)
+            ok &= Norm(File.ReadAllText(towers)).Contains(Norm(CatchPointBlock(bp, BoosterPinPart)))
+                && File.Exists(afc) && Norm(File.ReadAllText(afc)).Contains(Norm(FittingBlock(bp, BoosterPinPart)));
         if (!ok)
             Console.WriteLine($"  NOTE the catch pins moved: run `-- starbase` to rewrite {FileName}'s [[catchPoint]] and {AfcCatchFileName}'s [[fitting]]");
         // The corridor as AFC reads it back (`-- starbase` fails on these; here they are notes: the file was edited by hand).

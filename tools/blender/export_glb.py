@@ -187,6 +187,17 @@ def _compile_layout():
         if uv_map is not None:           # without an active UV map the exporter leaves out tangents
             mesh.uv_layers.active = uv_map
             uv_map.active_render = True
+        if obj.get("ksa_two_sided"):
+            # Blender draws a sheet from both sides, the game only from the front: an object marked
+            # ksa_two_sided (the booster's skirt, a single sheet) gets its back as faces of their own
+            bm = bmesh.new()
+            bm.from_mesh(mesh)
+            dup = bmesh.ops.duplicate(bm, geom=list(bm.verts) + list(bm.edges) + list(bm.faces))
+            bmesh.ops.reverse_faces(bm, faces=[g for g in dup["geom"] if isinstance(g, bmesh.types.BMFace)])
+            bm.to_mesh(mesh)
+            bm.free()
+            mesh.update()
+            print(f"[export] {obj.name}: two-sided ({len(mesh.polygons)} faces)")
         return mesh
 
     # Objects with ksa_join = "<object name>" (the trunking; the flap shrouds into the heat shield's baked
@@ -245,6 +256,19 @@ def _compile_layout():
         o.matrix_world = matrix
         return o
 
+    # An "Array" geometry-nodes modifier that leaves its copies as instances (Realize Instances off, as the
+    # booster's outer engine ring) is placements, not geometry: each copy goes in as its own placement of
+    # the object's subpart (the shape without the array), so e.g. ClusterWiring sees 33 engines.
+    dg = bpy.context.evaluated_depsgraph_get()
+    instances_of = {}
+    for inst in dg.object_instances:
+        if inst.is_instance and inst.parent is not None:
+            instances_of.setdefault(inst.parent.original.name, []).append(inst.matrix_world.copy())
+
+    def arrays(obj):
+        return [m for m in obj.modifiers if m.type == 'NODES' and m.node_group is not None
+                and m.node_group.name == "Array" and m.show_viewport]
+
     roots = [o for o in scene.objects if "ksa_part" in o]
     root_of = {}
     for root in roots:
@@ -265,6 +289,20 @@ def _compile_layout():
                                 o.empty_display_size if o.type == 'EMPTY' else None)
             elif o.type == 'MESH':
                 sid = sid_of.get(o.data, o.data.name)
+                copies = instances_of.get(o.name) if arrays(o) else None
+                if copies:
+                    mods = arrays(o)
+                    for m in mods:
+                        m.show_viewport = False
+                    try:
+                        data = subpart(sid, lambda: bake_joined(o)).data
+                    finally:
+                        for m in mods:
+                            m.show_viewport = True
+                    for mw in copies:
+                        place(sid, data, to_part @ mw, pc)
+                    print(f"[export] {o.name}: {len(copies)} arrayed placements of {sid}")
+                    continue
                 made[o] = place(sid, subpart(sid, lambda: bake_joined(o)).data, world, pc)
         for o, e in made.items():                                    # a _pivot rides its engine
             if o.parent in made:

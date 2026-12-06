@@ -113,6 +113,9 @@ internal static class CatchChecks
         var livePoints = new List<CatchPointSpec>();
         var liveNotes = new List<string>();
         CatchDeclarationFile.Parse(live, "live", liveArms, livePoints, liveNotes);
+        Check("T0: the live file also declares Super Heavy's catch point (the pins under its lateral grid fins)",
+            livePoints.Count == 2 && livePoints.Any(p => p.PartId == "KSAStarship_Prefab_BoosterTankA"), string.Join(" | ", liveNotes));
+        livePoints.RemoveAll(p => p.PartId != "KSAStarship_Prefab_NoseA");  // the ship's, as below
         TowerSpec? liveTower = ParseOne(live, "live", out List<string> liveTowerNotes);
         Check("T0: the live file's catch tables read with no note, and the tower parse skips them", liveArms.Count == 1 && livePoints.Count == 1
             && liveNotes.Count == 0 && liveTower != null && liveTowerNotes.Count == 0, string.Join(" | ", liveNotes.Concat(liveTowerNotes)));

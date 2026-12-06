@@ -15,15 +15,61 @@ For installing and playing, see the [README](../README.md).
 | Starship Aft Flap (Port / Starboard) | 13 → 10 m chord, 4.8 m span, 55 m², 2.9 t | flown by KSAero with its 10 m flap's travel and rate |
 | Starship Forward Flap (Port / Starboard) | 7.8 → 4.4 m chord, 3.8 m span, 23 m², 1.2 t | flown by KSAero with its 7 m flap's travel and rate |
 
-**Super Heavy (placeholder)**, built by `tools/blender/super_heavy.py` into the .blend (the
-"Super Heavy" collections, stacked under the ship; run it again to rebuild them):
+**Super Heavy (placeholder)**, first built by `tools/blender/super_heavy.py` into the .blend (the
+"Super Heavy" collections, stacked under the ship). It has been modelled by hand since (the hot stage's
+struts, the tank's forward dome, the skirt's flare, the chines): don't run the script again, it would
+rebuild over that.
 
 | Part | Size | What it is |
 |---|---|---|
 | Super Heavy Hot Stage Ring | 9 m × 1.8 m | vented ring, about 8 t; the decoupler the ship stands on (`_connectorTop`) |
-| Super Heavy Tank | 9 m × 70 m | 68 m methalox tank (true radius, about 3,400 t), 70 t of structure, a flight computer (control, battery, avionics) so it flies alone after staging; four grid fin hard points `_connectorGridFinA`-`D` (one symmetry group) |
-| Super Heavy Engines (33 Raptors) | 9 m × 4 m | aft skirt, 33 sea-level Raptors in one part: 3 centre + 10 inner gimbal (15° at 20°/s), 20 outer fixed; about 68 t; `_connectorBottom` at the skirt's foot is a decoupler, for the launch mount |
-| Super Heavy Grid Fin | 3.25 m span | KSAero all-moving fin, 3 t: flies as a 3 × 2 m flat plate collider (GameData), the lattice is only its look |
+| Super Heavy Tank | 9 m × 70 m | 68 m methalox tank (true radius, about 3,400 t), 70 t of structure, a flight computer (control, battery, avionics) so it flies alone after staging; three grid fin hard points `_connectorGridFinA`-`C` (one symmetry group; A starboard and B port are the lateral pair, C on the back), placed where the fins sit in the .blend; the catch pins (two sphere colliders) under A and B's root arms, so the tower's arms catch the booster under its lateral fins (`-- starbase` declares them beside the ship's); 8 RCS roll ports under the hot stage ring (see RCS below) |
+| Super Heavy Engines (33 Raptors) | 9 m × 4 m | aft skirt, 33 sea-level Raptors in one part: 3 centre + 10 inner gimbal (15° at 20°/s), 20 outer fixed (in the .blend the outer ring is an Array modifier on one engine; the export places each copy as its own engine); about 68 t; `_connectorBottom` at the skirt's foot is a decoupler, for the launch mount |
+| Super Heavy Grid Fin | 3.25 m span | KSAero all-moving fin, 3 t: flies as a flat plate collider (GameData) faked larger than the fin, 3 × 4.67 m, 14 m² (see below; was 3 × 2 m); the lattice (the "KSA Grid Fin" geometry nodes, `tools/blender/grid_fin.py`, Segments 20: about 61k triangles a fin) is only its look |
+
+**Grid fin aero area.** The fin flies as its box collider, a 10 mm plate on the fin's span axis (KSAero
+turns it about the span, part X, through the root), and stock aero meshes that box. It is faked larger than the lattice,
+to the lattice's effective area, **14 m²**, set by one number, the box's `LengthZ` (chord) in `KSAStarshipGameData.xml`:
+chord = area / 3 m of span.
+- **The estimates**, from the fin as modelled (frame 3.8 m wide × 2.81 m out from a 0.45 m root arm, 0.55 m deep;
+  0.48 m diamond cells, 14 mm blades, 47 mm frame; a 0.5 m bevel on each corner):
+  - the outline (the face the air flows through): 10.2 m²;
+  - the webs facing a deflection, 13.9 m²: turning the fin by d about its span gives each web of area A and normal n
+    an incidence d (n·t), t the plate's normal round the hull, and a force along n of which d (n·t)² is sideways, so
+    the sum of A (n·t)² over the lattice and frame (half the mesh's face area, 59 m² both sides) is the plate that
+    makes the same side force. KSA's aero presses every sheet with one local-inclination law, the webs as this
+    plate, so in the game the two agree at any Mach; in real air it holds supersonic, where the cells act alone;
+  - a wind-tunnel grid fin with cells and chord in the same proportion (Hiroshima and Tatsumi, "Grid pattern effects
+    on aerodynamic characteristics of grid fins", ICAS 2004, square cells, chord about the cell size): its normal-force
+    slope per outline area is about 5.0 /rad at Mach 0.5 and 3.7 /rad at Mach 2. KSA's plate gives 4/√(M²−1) with the
+    Mach held at 1.3 or more (4.8 /rad subsonic, 2.3 at Mach 2), so the grid fin is 10.5 m² of KSA plate subsonic and
+    16.4 m² at Mach 2 (by the tunnel fin's web area instead, 9.2 and 14.4 m²). Against a real planar fin of the same
+    outline (about 2 /rad subsonic at its aspect ratio) the grid fin gives about 2.4 times the force subsonic and 1.6 at
+    Mach 2; transonic, choked cells cut it (the tunnel fins' "bucket" near Mach 0.8 to 1.2), which KSA does not model.
+  - 14 m², the web sum, is the pick: it is the lattice's own geometry, it matches under KSA's law at every Mach, and it
+    sits between the tunnel figures in KSA terms.
+- **The shape.** Only the chord grows, and only upward: the plate's lower edge stays 1 m under the hinge and its span
+  0.25 to 3.25 m out, where the 3 × 2 m plate's were, so the contact shape below the hinge (the arms and the catch pins
+  under fins A and B) and the reach the tower's arms clear (`flapReachM` 3.25) are as before. The new area is above,
+  up to 3.67 m over the hinge, 0.26 m under the hot stage ring and 0.25 m off the skin (the ring's struts reach 4.6 m
+  radius). 3 × 4.67 m is near the fin's own outline (2.81 × 3.8 m) turned on its side. `tools/Bundle -- check`
+  seats the plate on the three hard points and says if the lower edge, root, tip or top move (and the `LocationAsmb`
+  Z, 1 − chord / 2, that keeps the lower edge).
+- **Why not aero only.** KSA has no aero-only collider: every collider is both what stock aero meshes
+  (`AeroMeshSource.Gather`) and what touches (the vehicle's collider compound), and KSAero's `<Fin>` has no option for a
+  separate aero shape. Keeping the contact shape would need a KSAero change (its `Gather` postfix swapping a grown box
+  into the aero shape set only); the plate grows where nothing touches instead.
+- **Meshed.** Stock drops about half a panel round a sheet's edges: KSAero.Tests' mesher (32 panels across, as KSAero
+  meshes a vehicle with surfaces) keeps about 7.8 m² of the 14 (56 %, the flaps keep 52-74 %) on a 9 m hull, against
+  3.4 m² of the 3 × 2 m plate.
+- **Below the pins.** The plate's lower edge (kept from the 3 × 2 m plate) is 0.5 m under the catch pins' underside, at
+  0.25 to 3.25 m out, so as the arms take the pins they may meet the plates of fins A and B too; not flown yet.
+
+The tank and the skirt ("Booster engine bay") wear the ship's own steel: `tools/blender/booster_steel.py`
+gave each a copy of the body's material with a texture set of its own (`BoosterTank` 4096, with a frost
+map like the body's; `BoosterBay` 2048), baked by `bake_textures.py` and `frost_map.py`
+(`build(set_name="BoosterTank")`), and laid their UVs out as the ship's revolved shells are. The skirt's
+flare is a single sheet: `ksa_two_sided` on it has the export give it a back, as Blender draws it.
 
 Each cluster Raptor is its own engine controller (`RaptorCentre1`-`3`, `RaptorInner01`-`10`,
 `RaptorOuter01`-`20`), so each lights and shuts down on its own, as in Maximilian's Prisma engine bay.
@@ -83,8 +129,36 @@ with no separate RCS system.
   its bottom connector, so the body's main tank is the nearest tank they reach. KSA drains nearest
   first, so the main tank goes first and the header, kept for the landing burn, last. Fed from the
   header first, the forward RCS spent the landing propellant and ran dry with the main tank full.
+- **Super Heavy**, 8 ports: rotation only, under the hot stage ring.
+  - **Layout.** A pair at each of four stations at x = −21.1 m in the .blend (tank part x = 32.2: 0.4 m under the hot
+    stage struts' feet, 0.85 m over the grid fins), on the diagonals, 45° off each fin and the catch pins under A and
+    B; in each pair one port thrusts clockwise and one counter-clockwise about the stack (seen from above), 0.2 m either
+    side of the station, exhausting away from each other along the skin, 5° off it. `tools/rcs_check.py`
+    (`booster_layout`) holds the layout, and `tools/blender/booster_rcs.py` places the `RCS thruster booster …` objects
+    (children of `Booster tank`) from it.
+  - **Thruster.** `KSAStarship_Subpart_BoosterRcsThruster`, its own mesh data block (a copy of the ship's port): the
+    ship's hot-gas port, the same 16 kN / 6.3 kN, with a `ControlMap` of the six rotation flags. Not scaled up: the
+    empty booster's roll inertia is about 3,100 t m², 2.6 times the ship's, but four tangential ports at 4.5 m give
+    287 kN m of pure roll (the ship's 49): empty, 90° rest to rest in about 8 s in vacuum and 13 s at sea level, where
+    it is caught (the empty ship about 12 s in vacuum); full, 3,600 t, 29 and 46 s. The thrust goes with the exit's
+    area (6 bar, area ratio 6): 0.35 m is 16 kN, 0.495 m would be 32.
+  - **Torques** (`python tools/rcs_check.py`): pure roll ±287 kN m in vacuum, ±113 at sea level. No pure force and no
+    pure pitch or yaw: all eight sit at one height, so a transverse torque always comes with a side force of torque /
+    lever, the lever being 41.6 m empty (centre of mass x = −62.7, 225 t) and 32.8 m full (−53.9, 3,625 t). With roll
+    held at zero, pitch or yaw ±1,880 kN m empty (±1,480 full) with 45 kN of side force, in vacuum; 0.012 rad/s² empty.
+  - **No translation.** KSA's stock RCS reads each thruster controller's `ControlMap`, which fixes the axes it fires for
+    (otherwise it is worked out from the thrust and torque); this one lists only roll, pitch and yaw, so stock never
+    fires these to translate. AFC's `KsaRcsTorqueControl` reads no `ControlMap`: it solves for the torque with every
+    active thruster, these included, as it should. AFC has no per-thruster flag, but its axis-group translation
+    (`RcsCapability.Probe`, `RcsComputeControlPatch`) picks thrusters by stock's `IntendedForce`, which stock sets only
+    for the axes in the `ControlMap`, so that path leaves these out too. Only AFC's LP allocator (`RcsWrenchTable`, over
+    every thruster in the vehicle config) uses them without a filter: these alone cannot give a pure force, but beside
+    other thrusters on one craft it may.
+  - **Feed.** The booster tank's `MainTank`, its only tank (the ring carries no propellant), which now has the Thruster
+    role as well as Engine. A craft or save made before keeps the tank's role as it was saved (Engine only): tick
+    Thruster on the tank in the editor, or the ports have nothing to burn.
 - **Wiring.** `tools/Bundle` writes `mod/KSAStarshipRcsWiring.xml` from the converter's output,
-  wiring every `KSAStarship_Subpart_RcsThruster` a prefab places. Ports added or removed in Blender
+  wiring every `KSAStarship_Subpart_RcsThruster` and `KSAStarship_Subpart_BoosterRcsThruster` a prefab places. Ports added or removed in Blender
   are picked up on the next bundle; a new part with ports needs its feeds in `RcsWiring.FeedsOf`.
 
 **Propellant** is one methalox system at 3.6, set per vehicle in the editor as for stock tanks.

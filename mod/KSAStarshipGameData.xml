@@ -476,7 +476,7 @@
 
   <!-- ===== Flaps, flown by KSAero =====
        KSAero turns these flaps' subparts (its SurfaceSpecs list them) about the hinge, part Z
-       through the origin, and hands them to AFC's aero controller. Without KSAero they are fixed.
+       through the origin, and hands them to AFC's aero controller. Without KSAero they are fixed. Editor tag Aero is KSAero's (as its fins); without KSAero the tag goes unresolved and is skipped.
        Each flap comes as a mirror pair and attaches only at its own hard point: its _connectorRoot
        (a plain stack connector at the hinge) mates _connectorFlap{Aft,Forward}{Port,Starboard} on
        the body (aft pair, trailing edges at the base) or the nose (forward pair), which put it on
@@ -488,7 +488,7 @@
        along Z. -->
   <Part Id="KSAStarship_Prefab_FlapAftPortA" Modify="Patch" DisplayName="Starship Aft Flap (Port)" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
-      <EditorTag Ref="Structural" />
+      <EditorTag Ref="Aero" />
     </EditorTags>
     <InertMasses Modify="Extend">
       <SolidCuboidMass>
@@ -503,7 +503,7 @@
 
   <Part Id="KSAStarship_Prefab_FlapAftStarboardA" Modify="Patch" DisplayName="Starship Aft Flap (Starboard)" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
-      <EditorTag Ref="Structural" />
+      <EditorTag Ref="Aero" />
     </EditorTags>
     <InertMasses Modify="Extend">
       <SolidCuboidMass>
@@ -518,7 +518,7 @@
 
   <Part Id="KSAStarship_Prefab_FlapForwardPortA" Modify="Patch" DisplayName="Starship Forward Flap (Port)" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
-      <EditorTag Ref="Structural" />
+      <EditorTag Ref="Aero" />
     </EditorTags>
     <InertMasses Modify="Extend">
       <SolidCuboidMass>
@@ -533,7 +533,7 @@
 
   <Part Id="KSAStarship_Prefab_FlapForwardStarboardA" Modify="Patch" DisplayName="Starship Forward Flap (Starboard)" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
-      <EditorTag Ref="Structural" />
+      <EditorTag Ref="Aero" />
     </EditorTags>
     <InertMasses Modify="Extend">
       <SolidCuboidMass>
@@ -556,7 +556,7 @@
        the booster flies on its own after staging, and four grid fin hard points), engine cluster (33
        Raptors in one part, each its own engine controller: tools/Bundle/ClusterWiring.cs writes the
        controllers, feeds and the inner 13's gimbals into the assets), grid fin (KSAero fin, flat plate
-       collider, lattice look). Built by tools/blender/super_heavy.py. -->
+       collider, lattice look). Built by tools/blender/super_heavy.py, modelled by hand since. -->
 
   <!-- Hot stage ring: decouples the ship from its top connector. No propellant crosses it. -->
   <Part Id="KSAStarship_Prefab_HotStageA" Modify="Patch" DisplayName="Super Heavy Hot Stage Ring" CrashTolerance="1e8">
@@ -588,7 +588,8 @@
     </InertMasses>
   </Part>
 
-  <!-- Booster tank: 68 m of methalox (about 3,400 t) in the 70 m barrel, the booster's flight computer, grid fin hard points. -->
+  <!-- Booster tank: 68 m of methalox (about 3,400 t) in the 70 m barrel, the booster's flight computer, grid fin hard points,
+       and 8 RCS roll ports just under the hot stage ring (KSAStarship_Subpart_BoosterRcsThruster, below). -->
   <Part Id="KSAStarship_Prefab_BoosterTankA" Modify="Patch" DisplayName="Super Heavy Tank" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
       <EditorTag Ref="Fuel Tanks" />
@@ -613,7 +614,8 @@
           <Length M="68" />
           <OuterRadius M="4.5" />
           <WallThickness Mm="4" />
-          <RoleAffinity>Engine</RoleAffinity>
+          <!-- Thruster too: the RCS ports under the hot stage ring run on it (KSAStarshipRcsWiring.xml). -->
+          <RoleAffinity>Engine Thruster</RoleAffinity>
         </CylindricalTank>
       </Tank>
     </Components>
@@ -628,7 +630,6 @@
           <Connector KeyRef="_connectorGridFinA" />
           <Connector KeyRef="_connectorGridFinB" />
           <Connector KeyRef="_connectorGridFinC" />
-          <Connector KeyRef="_connectorGridFinD" />
         </Connectors>
       </SymmetryGroup>
     </SymmetryGroups>
@@ -642,6 +643,71 @@
       </SolidCylinderMass>
     </InertMasses>
   </Part>
+
+  <!-- Super Heavy's RCS: 8 ports on the tank 0.4 m under the hot stage struts' feet (x = -21.1 in the .blend), a pair at each
+       of four stations on the diagonals (45 deg off each grid fin and the catch pins under A and B), one thrusting clockwise
+       and one counter-clockwise about the stack, along the skin with the exhaust 5 deg off it (tools/blender/booster_rcs.py
+       places them from tools/rcs_check.py's booster_layout()). The ship's hot-gas port (KSAStarship_Subpart_RcsThruster,
+       above): the same chamber and nozzle, about 16 kN / 293 s in vacuum and 6.3 kN at sea level, on the tank's MainTank.
+       Not scaled up for the booster: its empty roll inertia is about 3,100 t m2, some 2.6 times the ship's, but four tangential
+       ports at the full 4.5 m give it 287 kN m of pure roll (the ship's canted roll ports 49 kN m), so empty it rolls
+       90 deg in about 8 s in vacuum and 13 s at sea level, where it is caught; the empty ship, about
+       1,200 t m2, takes about 12 s in vacuum. Full (3,600 t) the booster takes 29 s and 46 s.
+       Its own subpart for the ControlMap: rotation only. Stock's per-axis RCS (ThrusterController) then never uses these
+       for translation; it still uses them for pitch and yaw, as all eight sit on one station 30-40 m above the centre of
+       mass, where any transverse torque comes with a side force of torque / lever. AFC's own allocators read no
+       ControlMap: KsaRcsTorqueControl solves for the torque with every thruster, and an AFC RCS translation would use
+       these too. -->
+  <SubPart Id="KSAStarship_Subpart_BoosterRcsThruster" Modify="Patch">
+    <RocketThrusterControllers Modify="Extend">
+      <RocketThrusterController Key="BoosterRcs">
+        <Rockets>
+          <Rocket KeyRef="Thruster" />
+        </Rockets>
+        <ControlMap CSV="RollRight,RollLeft,PitchUp,PitchDown,YawRight,YawLeft" />
+      </RocketThrusterController>
+    </RocketThrusterControllers>
+    <Rockets Modify="Extend">
+      <Rocket Key="Thruster">
+        <Core KeyRef="Chamber" />
+        <Nozzles>
+          <Nozzle KeyRef="Nozzle" />
+        </Nozzles>
+        <MinimumPulseTime Seconds="0.02" />
+      </Rocket>
+    </Rockets>
+    <RocketCores Modify="Extend">
+      <Combustor Key="Chamber">
+        <FeedsFroms>
+          <FeedsFrom FromParent="true" />
+        </FeedsFroms>
+        <Plumbing>Service</Plumbing>
+        <Reaction Ref="Methalox">
+          <MixtureRatio>3.6</MixtureRatio>
+        </Reaction>
+        <MaxPressure Bar="6" />
+        <ThermalEfficiency Value="0.95" />
+      </Combustor>
+    </RocketCores>
+    <RocketNozzles Modify="Extend">
+      <DeLavalNozzle Key="Nozzle">
+        <!-- The thrust: at 6 bar and area ratio 6 it goes with the exit's area (0.35 m: 16 kN vacuum; 0.495 m would be 32 kN). -->
+        <ExitDiameter M="0.35" />
+        <FxExitDiameter M="0.06" />
+        <AreaRatio Value="6" />
+        <FlowEfficiency Value="1" />
+        <ExpansionEfficiency Value="0.9" />
+        <ExhaustLocation X="-0.004" Y="0.0" Z="0.0" />
+        <ExhaustDirection X="-1.0" Y="0.0" Z="0.0" />
+        <ReactionPlumes>
+          <ReactionPlume Default="true">
+            <VolumetricExhaust Ref="RCS" />
+          </ReactionPlume>
+        </ReactionPlumes>
+        <SoundEvent Ref="DefaultRcsThruster" Action="On" />
+      </DeLavalNozzle>
+    </RocketNozzles>
+  </SubPart>
 
   <!-- The cluster's Raptor: the sea-level Raptor's engine on a lighter mesh. -->
   <SubPart Id="KSAStarship_Subpart_RaptorCluster" Modify="Patch">
@@ -736,20 +802,37 @@
     </InertMasses>
   </Part>
 
-  <!-- Grid fin: a KSAero all-moving fin (mod/KSAeroSurfaces.xml) on one of the tank's four hard points
-       (_connectorGridFinA-D, a symmetry group of four). Built as KSAero's fins are: span out along part -X
-       from the root, turned about part X. It flies as this flat plate, 3 m span x 2 m chord (along the
-       stack), 10 mm thick; the lattice is only its look. -->
+  <!-- Grid fin: a KSAero all-moving fin (mod/KSAeroSurfaces.xml) on one of the tank's three hard points
+       (_connectorGridFinA-C, a symmetry group of three: A starboard and B port, the lateral pair the tower's arms
+       catch the booster under, and C on the back). Built as KSAero's fins are: span out along part -X
+       from the root, turned about part X. It flies as this flat plate, 10 mm thick; the lattice is only its look.
+
+       The plate is faked larger than the fin, to the lattice's effective area: 14 m2 (was 3 x 2 m, 6 m2). That is the
+       sum over the lattice's webs and frame of each face's area times the square of its normal's tangential part,
+       13.9 m2, measured on the "KSA Grid Fin" mesh (2.81 m span x 3.8 m frame, 0.55 m deep, 0.48 m diamond cells): turning the
+       fin by d about its span gives each web an incidence d (n.t) and a force along n, d (n.t)^2 of it sideways, so
+       under KSA's local-inclination law, which presses every sheet as it presses this plate, the webs and a 14 m2 plate
+       make the same side force at any Mach. A plate of the fin's outline would be 10.2 m2; a wind-tunnel grid fin with
+       cells and chord in the same proportion (Hiroshima and Tatsumi, ICAS 2004, square cells) scales to 10-16 m2 of KSA
+       plate (Mach 0.5 to 2). docs/DEVELOPMENT.md has the working.
+
+       THE NUMBER is LengthZ (chord, m) = area / 3 m of span. Only the chord grows, and only upward: part +Z is down the
+       stack, so the plate's lower edge stays at Z = +1 (1 m under the hinge, where the 3 x 2 m plate's was) and its span
+       stays 0.25 m to 3.25 m out (the flapReachM the tower's arms clear), so what the arms, the pins and the ground can
+       touch is as before; the new area is all above, up to 3.67 m over the hinge, 0.25 m off the skin, clear of the
+       hot stage struts (4.6 m radius) below the ring. KSA has no aero-only collider: every collider is both what stock
+       aero meshes and what touches. LocationAsmb Z = 1 - LengthZ / 2 keeps the lower edge (the check in tools/Bundle says
+       if it does not). -->
   <SubPart Id="KSAStarship_Subpart_GridFin" Modify="Patch">
     <Components Modify="Extend">
       <Collider Key="BladeCollider">
         <Colliders>
           <Box Key="BladeBox">
-            <LocationAsmb X="-1.75" Y="0" Z="0" />
+            <LocationAsmb X="-1.75" Y="0" Z="-1.3333" />
             <Collider2Asmb X="0" Y="0" Z="0" />
             <LengthX M="3" />
             <LengthY M="0.01" />
-            <LengthZ M="2" />
+            <LengthZ M="4.6667" />
           </Box>
         </Colliders>
       </Collider>
@@ -758,7 +841,7 @@
 
   <Part Id="KSAStarship_Prefab_GridFinA" Modify="Patch" DisplayName="Super Heavy Grid Fin" CrashTolerance="1e8">
     <EditorTags Modify="Extend">
-      <EditorTag Ref="Structural" />
+      <EditorTag Ref="Aero" />
     </EditorTags>
     <InertMasses Modify="Extend">
       <SolidCuboidMass>
