@@ -149,8 +149,11 @@ with no separate RCS system.
   - **No translation.** KSA's stock RCS reads each thruster controller's `ControlMap`, which fixes the axes it fires for
     (otherwise it is worked out from the thrust and torque); this one lists only roll, pitch and yaw, so stock never
     fires these to translate. AFC's `KsaRcsTorqueControl` reads no `ControlMap`: it solves for the torque with every
-    active thruster, these included, as it should. AFC's RCS translation (RcsExecutor) has no per-thruster flag either;
-    these alone cannot give a pure force, but beside other thrusters on one craft it may use them.
+    active thruster, these included, as it should. AFC has no per-thruster flag, but its axis-group translation
+    (`RcsCapability.Probe`, `RcsComputeControlPatch`) picks thrusters by stock's `IntendedForce`, which stock sets only
+    for the axes in the `ControlMap`, so that path leaves these out too. Only AFC's LP allocator (`RcsWrenchTable`, over
+    every thruster in the vehicle config) uses them without a filter: these alone cannot give a pure force, but beside
+    other thrusters on one craft it may.
   - **Feed.** The booster tank's `MainTank`, its only tank (the ring carries no propellant), which now has the Thruster
     role as well as Engine. A craft or save made before keeps the tank's role as it was saved (Engine only): tick
     Thruster on the tank in the editor, or the ports have nothing to burn.
