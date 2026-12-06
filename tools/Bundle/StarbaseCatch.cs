@@ -43,8 +43,9 @@ static partial class StarbaseActuators
     // 35 m to each end; below it the 4 m engine section, above it the 1.8 m hot stage ring.
     const string BoosterPinPart = "KSAStarship_Prefab_BoosterTankA";
     const string BoosterName = "Super Heavy";
-    const double BoosterFinReachM = 3.25;
-    const double BoosterTankHalfM = 35.0, BoosterSkirtM = 4.0, BoosterRingM = 1.8;
+    internal const double BoosterFinReachM = 3.25;
+    internal const double BoosterTankHalfM = 35.0;
+    const double BoosterSkirtM = 4.0, BoosterRingM = 1.8;
     const double ShipHullRadiusM = 4.5;     // the 9 m hull
     const double OffsetBelowPinsM = 3.0;    // the user's catch point: 3.0 m below the pins' underside
     const double FaceLineM = 0.05;          // a box whose inner face is this near the rail face counts as on its line

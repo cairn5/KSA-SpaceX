@@ -14,6 +14,8 @@ using KSA;
 ///    from tucked (towards part +Y), its chord (local Y) along the hinge, and thin through the plate.
 /// Composed with KSA's own Euler convention, as the game reads the XML. How much of each box stock
 /// aero meshes is KSAero.Tests' job (AeroCheck.StarshipCoverage).
+/// Super Heavy's grid fin (a KSAero &lt;Fin&gt;) is checked on its own (GridFin): its plate, faked larger than the
+/// lattice, seated on the tank's three hard points.
 /// </summary>
 internal static class FlapCheck
 {
@@ -63,7 +65,7 @@ internal static class FlapCheck
             }
             if (entry.Name.LocalName != "Flap")
             {
-                Console.WriteLine($"flaps: {id} is a <{entry.Name.LocalName}>; only flaps are checked here");
+                Console.WriteLine($"flaps: {id} is a <{entry.Name.LocalName}>; " + (id == "KSAStarship_Subpart_GridFin" ? "its plate is checked as the grid fin, below" : "only flaps are checked here"));
                 continue;
             }
             if (!subparts[id].Descendants("Collider").Any())
@@ -89,6 +91,7 @@ internal static class FlapCheck
                 Fail($"{id} DOES NOT lie as KSAero will hinge it (axes {(axes ? "right" : "wrong")}, root {rootOff:F4} m off the hinge, {box.Size.Z} m thick)");
         }
         failures += HardPoints(assets, Fail);
+        failures += GridFin(assets, Path.Combine(modDir, "KSAStarshipGameData.xml"), Fail);
         if (measured is { } m)
             failures += Masses(m, Path.Combine(modDir, "KSAStarshipGameData.xml"), Fail);
         return failures;
@@ -182,6 +185,86 @@ internal static class FlapCheck
                 else
                     Fail($"{key} seats Flap{kind}{side} wrongly (leeward {leeward}, leading edge forward {nose}, own side {ownSide}, root facing in {inward}{at})");
             }
+        }
+        return failures;
+    }
+
+    /// <summary>The grid fin plate's lower edge under its hinge, m: where the 3 x 2 m plate's was, so the arms, pins and ground touch as before.</summary>
+    internal const double GridFinLowerEdgeM = 1.0;
+
+    /// <summary>The least gap, m, between the grid fin plate's root edge and the 9 m skin.</summary>
+    internal const double GridFinRootGapM = 0.2;
+
+    /// <summary>
+    /// Super Heavy's grid fin flies as the box collider in KSAStarshipGameData.xml (KSAero's &lt;Fin&gt;), faked larger than the
+    /// lattice, to its effective area; KSA has no aero-only collider, so the box is also what touches. Seated on each of the
+    /// tank's hard points as the editor mates it (as the flaps above), the box must be thin with its normal round the hull,
+    /// its root GridFinRootGapM off the skin, its tip within the reach the tower's arms clear (BoosterFinReachM), its lower
+    /// edge GridFinLowerEdgeM under the hinge (only the area above it is faked) and its top under the hot stage ring.
+    /// </summary>
+    private static int GridFin(XElement assets, string gameDataXml, Action<string> fail)
+    {
+        int failures = 0;
+        void Fail(string what)
+        {
+            failures++;
+            fail(what);
+        }
+        XElement? box = XDocument.Load(gameDataXml).Root!.Elements("SubPart")
+            .SingleOrDefault(e => (string?)e.Attribute("Id") == "KSAStarship_Subpart_GridFin")?.Descendants("Box").SingleOrDefault();
+        XElement? tank = assets.Elements("Part").SingleOrDefault(p => (string?)p.Attribute("Id") == "KSAStarship_Prefab_BoosterTankA");
+        if (box == null || tank == null)
+        {
+            Fail("grid fin: no single box collider on KSAStarship_Subpart_GridFin in KSAStarshipGameData.xml, or no booster tank");
+            return failures;
+        }
+        double3 loc = Vec(box.Element("LocationAsmb"));
+        doubleQuat rot = QuaternionEx.CreateFromXyzRadians(Vec(box.Element("Collider2Asmb")));
+        double3 size = new(M(box.Element("LengthX")), M(box.Element("LengthY")), M(box.Element("LengthZ")));
+        double3 bx = double3.UnitX.Transform(rot), by = double3.UnitY.Transform(rot), bz = double3.UnitZ.Transform(rot);
+        const double skin = 4.5;
+        foreach (string key in new[] { "_connectorGridFinA", "_connectorGridFinB", "_connectorGridFinC" })
+        {
+            XElement? c = tank.Element("Connectors")?.Elements("Connector").SingleOrDefault(e => (string?)e.Attribute("Key") == key);
+            if (c == null)
+            {
+                Fail($"grid fin: the booster tank has no {key}");
+                continue;
+            }
+            double3 pos = Vec(c.Element("Transform")?.Element("Position"));
+            doubleQuat cr = QuaternionEx.CreateFromXyzRadians(Vec(c.Element("Transform")?.Element("Rotation")));
+            doubleQuat mated = doubleQuat.Concatenate(cr, doubleQuat.CreateFromAxisAngle(double3.UnitZ.Transform(cr), Math.PI));
+            double lowX = double.MaxValue, highX = double.MinValue, inner = double.MaxValue, outer = 0.0;
+            foreach (double i in new[] { -0.5, 0.5 })
+                foreach (double j in new[] { -0.5, 0.5 })
+                    foreach (double k in new[] { -0.5, 0.5 })
+                    {
+                        double3 p = pos + (loc + bx * (i * size.X) + by * (j * size.Y) + bz * (k * size.Z)).Transform(mated);
+                        double r = Math.Sqrt(p.Y * p.Y + p.Z * p.Z);
+                        lowX = Math.Min(lowX, p.X);
+                        highX = Math.Max(highX, p.X);
+                        inner = Math.Min(inner, r);
+                        outer = Math.Max(outer, r);
+                    }
+            double3 normal = by.Transform(mated);
+            double3 radial = new(0.0, pos.Y, pos.Z);
+            bool thin = size.Y <= 0.05 && Math.Abs(normal.X) < 1e-3 && Math.Abs(double3.Dot(normal, radial)) < 1e-3 * Len(radial);
+            double below = pos.X - lowX, above = highX - pos.X, ringGap = StarbaseActuators.BoosterTankHalfM - highX;
+            bool lower = Math.Abs(below - GridFinLowerEdgeM) < 1e-3, top = ringGap >= 0.0;
+            bool root = inner - skin >= GridFinRootGapM - 1e-3, tip = outer - skin <= StarbaseActuators.BoosterFinReachM + 1e-3;
+            string what = FormattableString.Invariant(
+                $"{key} seats the {size.X:F2} x {size.Z:F2} m plate ({size.X * size.Z:F1} m2): lower edge {below:F2} m under the hinge, top {above:F2} m over it ({ringGap:F2} m under the ring), {inner - skin:F2} to {outer - skin:F2} m off the skin");
+            if (thin && lower && top && root && tip)
+                Console.WriteLine($"grid fin: {what}");
+            else
+                Fail($"grid fin: {what}: " + string.Join(", ", new[]
+                {
+                    thin ? null : "not a thin plate with its normal round the hull",
+                    lower ? null : FormattableString.Invariant($"the lower edge must stay {GridFinLowerEdgeM} m under the hinge (with no Collider2Asmb turn: LocationAsmb Z = {GridFinLowerEdgeM - 0.5 * size.Z:F4})"),
+                    top ? null : "its top reaches the hot stage ring",
+                    root ? null : $"its root is under {GridFinRootGapM} m off the skin",
+                    tip ? null : $"its tip reaches past {StarbaseActuators.BoosterFinReachM} m, the reach the tower's arms clear (flapReachM)",
+                }.Where(x => x != null)));
         }
         return failures;
     }
