@@ -15,8 +15,10 @@ For installing and playing, see the [README](../README.md).
 | Starship Aft Flap (Port / Starboard) | 13 → 10 m chord, 4.8 m span, 55 m², 2.9 t | flown by KSAero with its 10 m flap's travel and rate |
 | Starship Forward Flap (Port / Starboard) | 7.8 → 4.4 m chord, 3.8 m span, 23 m², 1.2 t | flown by KSAero with its 7 m flap's travel and rate |
 
-**Super Heavy (placeholder)**, built by `tools/blender/super_heavy.py` into the .blend (the
-"Super Heavy" collections, stacked under the ship; run it again to rebuild them):
+**Super Heavy (placeholder)**, first built by `tools/blender/super_heavy.py` into the .blend (the
+"Super Heavy" collections, stacked under the ship). It has been modelled by hand since (the hot stage's
+struts, the tank's forward dome, the skirt's flare, the chines): don't run the script again, it would
+rebuild over that.
 
 | Part | Size | What it is |
 |---|---|---|
@@ -24,6 +26,12 @@ For installing and playing, see the [README](../README.md).
 | Super Heavy Tank | 9 m × 70 m | 68 m methalox tank (true radius, about 3,400 t), 70 t of structure, a flight computer (control, battery, avionics) so it flies alone after staging; three grid fin hard points `_connectorGridFinA`-`C` (one symmetry group; A starboard and B port are the lateral pair, C on the back), placed where the fins sit in the .blend; the catch pins (two sphere colliders) under A and B's root arms, so the tower's arms catch the booster under its lateral fins (`-- starbase` declares them beside the ship's) |
 | Super Heavy Engines (33 Raptors) | 9 m × 4 m | aft skirt, 33 sea-level Raptors in one part: 3 centre + 10 inner gimbal (15° at 20°/s), 20 outer fixed (in the .blend the outer ring is an Array modifier on one engine; the export places each copy as its own engine); about 68 t; `_connectorBottom` at the skirt's foot is a decoupler, for the launch mount |
 | Super Heavy Grid Fin | 3.25 m span | KSAero all-moving fin, 3 t: flies as a 3 × 2 m flat plate collider (GameData), the lattice (the "KSA Grid Fin" geometry nodes, `tools/blender/grid_fin.py`, Segments 20: about 61k triangles a fin) is only its look |
+
+The tank and the skirt ("Booster engine bay") wear the ship's own steel: `tools/blender/booster_steel.py`
+gave each a copy of the body's material with a texture set of its own (`BoosterTank` 4096, with a frost
+map like the body's; `BoosterBay` 2048), baked by `bake_textures.py` and `frost_map.py`
+(`build(set_name="BoosterTank")`), and laid their UVs out as the ship's revolved shells are. The skirt's
+flare is a single sheet: `ksa_two_sided` on it has the export give it a back, as Blender draws it.
 
 Each cluster Raptor is its own engine controller (`RaptorCentre1`-`3`, `RaptorInner01`-`10`,
 `RaptorOuter01`-`20`), so each lights and shuts down on its own, as in Maximilian's Prisma engine bay.

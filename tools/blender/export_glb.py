@@ -187,6 +187,17 @@ def _compile_layout():
         if uv_map is not None:           # without an active UV map the exporter leaves out tangents
             mesh.uv_layers.active = uv_map
             uv_map.active_render = True
+        if obj.get("ksa_two_sided"):
+            # Blender draws a sheet from both sides, the game only from the front: an object marked
+            # ksa_two_sided (the booster's skirt, a single sheet) gets its back as faces of their own
+            bm = bmesh.new()
+            bm.from_mesh(mesh)
+            dup = bmesh.ops.duplicate(bm, geom=list(bm.verts) + list(bm.edges) + list(bm.faces))
+            bmesh.ops.reverse_faces(bm, faces=[g for g in dup["geom"] if isinstance(g, bmesh.types.BMFace)])
+            bm.to_mesh(mesh)
+            bm.free()
+            mesh.update()
+            print(f"[export] {obj.name}: two-sided ({len(mesh.polygons)} faces)")
         return mesh
 
     # Objects with ksa_join = "<object name>" (the trunking; the flap shrouds into the heat shield's baked

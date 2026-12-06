@@ -26,7 +26,9 @@ import bpy
 import numpy as np
 
 STEM = "KSAStarship"
-STEEL_SETS = ("Body", "Nose", "FlapAftPort", "FlapAftStarboard", "FlapForwardPort", "FlapForwardStarboard")
+# (BoosterTank, BoosterBay: the Super Heavy's tank and skirt, on the ship's steel material: booster_steel.py)
+STEEL_SETS = ("Body", "Nose", "FlapAftPort", "FlapAftStarboard", "FlapForwardPort", "FlapForwardStarboard",
+              "BoosterTank", "BoosterBay")
 SIZES = {"Body": 4096, "Nose": 4096}          # raised from 2048 so the greebles survive
 # Near-mirror like the real ship (KSA's space lighting reflects only the sun, so a rough steel read as plastic
 # there); streaks read far stronger in KSA than in Cycles
@@ -47,7 +49,8 @@ RELIEF = {"Ring Groove Depth": RELIEF_GAIN, "Stringer Groove Depth": RELIEF_GAIN
           # oil-canning: in KSA x2 read far too strong; 30 % of that
           "Pillow": OIL_CAN_GAIN, "Nose Panel Pillow": OIL_CAN_GAIN}
 SOURCES = {"Body": "Body shell", "Nose": "Nose shell", "FlapAftPort": "Flap aft", "FlapAftStarboard": "Flap aft",
-           "FlapForwardPort": "Flap forward", "FlapForwardStarboard": "Flap forward"}
+           "FlapForwardPort": "Flap forward", "FlapForwardStarboard": "Flap forward",
+           "BoosterTank": "Booster tank shell", "BoosterBay": "Booster engine bay"}
 
 
 def _copy(obj, mat):

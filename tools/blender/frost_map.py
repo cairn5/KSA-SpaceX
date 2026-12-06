@@ -11,9 +11,12 @@ first, like the real ship from the bottom up), easing to FROST_TOP at the top of
 engine-bay skirt below it, the forward dome above it, or the strips the trunking and the greebles' colour
 swatches use. A little low-frequency breakup so the frost front isn't a ruler line.
 
-Run inside Blender with the ship open (it reads the Body shell's UV layout; nothing in the .blend changes):
+The Super Heavy's tank (BoosterTank, booster_steel.py) gets one the same way: its barrel from the bottom up,
+nothing on its forward dome.
+
+Run inside Blender with the ship open (it reads the shell's UV layout; nothing in the .blend changes):
     ns = {}; exec(open(r"C:/Users/Oliver/Code/KSAStarship/tools/blender/frost_map.py").read(), ns)
-    ns["build"]()
+    ns["build"]()                     # or ns["build"](set_name="BoosterTank")
 """
 import os
 
@@ -28,6 +31,10 @@ TANK_TOP = 15.6            # ship x: the top of the main tank's barrel
 FROST_TOP = 0.45           # frost gradient at the top of the tank (1 at the bottom)
 RAMP = 0.5                 # m: the gradient comes in / goes out over this at each end
 BREAKUP = 0.12             # +- of the gradient, in patches ~1 m
+# set -> (its shell, frosted ship x from, to, the hull's U range): the booster's barrel runs the whole of
+# its UV round (booster_steel.py's layout), from its foot to the top of the barrel under the forward dome
+SETS = {"Body": ("Body shell", TANK_BOTTOM, TANK_TOP, HULL_U),
+        "BoosterTank": ("Booster tank shell", -88.628, -20.345, 1.0)}
 
 
 def _value_noise(shape, cells, rng):
@@ -42,17 +49,18 @@ def _value_noise(shape, cells, rng):
     return top + (bot - top) * fy[:, None]
 
 
-def _v_to_x():
-    """The hull's V -> ship x along the outer skin, fitted from the Body shell itself (V is linear in x
+def _v_to_x(source="Body shell"):
+    """The hull's V -> ship x along the outer skin, fitted from the shell itself (V is linear in x
     there: the revolve lays V along the profile)."""
-    sh = bpy.data.objects["Body shell"].evaluated_get(bpy.context.evaluated_depsgraph_get())
+    sh = bpy.data.objects[source].evaluated_get(bpy.context.evaluated_depsgraph_get())
     me = sh.data
+    mw = sh.matrix_world                                 # ship frame (the Body shell's own is the ship's)
     uv = me.attributes["UVMap"]
     vs, xs = [], []
     for poly in me.polygons:
         if abs(poly.normal.x) > 0.3:                   # the barrel's own faces (not the caps or the skirt floor)
             continue
-        corners = [(me.vertices[me.loops[li].vertex_index].co, uv.data[li].vector[1]) for li in poly.loop_indices]
+        corners = [(mw @ me.vertices[me.loops[li].vertex_index].co, uv.data[li].vector[1]) for li in poly.loop_indices]
         if all((co.y * co.y + co.z * co.z) ** 0.5 > SKIN_RADIUS for co, _ in corners):
             for co, vv in corners:
                 vs.append(vv); xs.append(co.x)
@@ -61,25 +69,26 @@ def _v_to_x():
     return (k, c), (min(vs), max(vs)), resid
 
 
-def build(path=None):
-    (k, c), (vmin, vmax), resid = _v_to_x()
+def build(path=None, set_name="Body"):
+    source, tank_bottom, tank_top, hull_u = SETS[set_name]
+    (k, c), (vmin, vmax), resid = _v_to_x(source)
     assert resid < 0.05, f"the hull's V isn't linear in x along the skin (worst {resid:.3f} m)"
     u = (np.arange(SIZE) + 0.5) / SIZE
     v = 1.0 - (np.arange(SIZE) + 0.5) / SIZE                  # image rows top-down; UV v bottom-up
     x = k * v + c                                              # ship x of each row (on the skin)
-    t = np.clip((x - TANK_BOTTOM) / (TANK_TOP - TANK_BOTTOM), 0.0, 1.0)
+    t = np.clip((x - tank_bottom) / (tank_top - tank_bottom), 0.0, 1.0)
     grad = 1.0 + (FROST_TOP - 1.0) * t
-    fade = np.clip((x - TANK_BOTTOM) / RAMP, 0, 1) * np.clip((TANK_TOP - x) / RAMP, 0, 1)
+    fade = np.clip((x - tank_bottom) / RAMP, 0, 1) * np.clip((tank_top - x) / RAMP, 0, 1)
     skin = (v >= vmin) & (v <= vmax)
     rows = grad * fade * skin
     rng = np.random.default_rng(7)
     noise = _value_noise((SIZE, SIZE), (34, 28), rng)          # ~1 m patches round and along
     b = rows[:, None] * (1.0 + BREAKUP * (2 * noise - 1))
-    b[:, u > HULL_U] = 0.0
+    b[:, u > hull_u] = 0.0
     b = np.clip(b, 0, 1)
     img = np.zeros((SIZE, SIZE, 3), np.uint8)
     img[..., 2] = (b * 255 + 0.5).astype(np.uint8)
-    path = path or bpy.path.abspath("//textures/KSAStarship_Body_TFI.png")
+    path = path or bpy.path.abspath(f"//textures/KSAStarship_{set_name}_TFI.png")
     im = bpy.data.images.new("_frost_map", SIZE, SIZE, alpha=False)
     im.colorspace_settings.name = 'Non-Color'                  # first: changing it later resets the pixels
     px = np.ones((SIZE, SIZE, 4), np.float32)
