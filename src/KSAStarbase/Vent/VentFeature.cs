@@ -88,7 +88,7 @@ internal static class VentFeature
             }
             KeepMenuHookCall(harmony);
             _harmony = harmony;
-            Log.Info("Vent: loaded, off until switched on in the KSAStarship menu (Vent plume). Settings: " + (_settingsPath ?? "none, kept in memory"));
+            Log.Info("Vent: loaded, off until switched on in Mods > KSAStarship > Vent plume. Settings: " + (_settingsPath ?? "none, kept in memory"));
         }
         catch (Exception ex)
         {

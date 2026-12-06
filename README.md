@@ -24,7 +24,10 @@ Install it first (see [Install](#install) below), then:
   2. Fly the entry and the bellyflop.
   3. AFC lights the engines, flips the ship upright and flies her down between the arms. The tower
      closes the arms when she arrives, and holds her once she's settled.
-- **Cameras:** open them from the KSAStarship menu. They use the game's picture-in-picture windows.
+- **Cameras:** open them from Mods > KSAStarship > Cameras. They use the game's picture-in-picture windows.
+- **Fuel:** Mods > KSAStarship > Fuel lists the craft's tanks. Move propellant between any two
+  (methalox moves CH4 and LOX together, in the mix ratio), dump a tank down to a reserve you set, and
+  see where the centre of mass and the belly-flop trim end up if the ticked tanks were dumped.
 
 ## What's in it
 
@@ -45,7 +48,7 @@ Install it first (see [Install](#install) below), then:
   pins. The rails on top of the arms are spring-loaded shock absorbers. Then the arms clamp and hold
   her. Catches are flown by [AdvancedFlightComputer](https://github.com/Maximilian-Nesslauer/KSA-AdvancedFlightComputer)
   (see below).
-- Picture-in-picture cameras (tower top, skirt, flap) in the **KSAStarship menu → Cameras**.
+- Picture-in-picture cameras (tower top, skirt, flap) in **Mods → KSAStarship → Cameras**.
 
 ## Requirements
 

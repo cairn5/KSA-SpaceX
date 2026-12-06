@@ -78,7 +78,7 @@ AdvancedFlightComputer and KSAero.
 ## Vent plume
 
 The same DLL draws a propellant vent plume from an imaginary vent on the aft lee side of the Starship body
-(`KSAStarship_Prefab_BodyA`), tuned live from **KSAStarship menu > Vent plume**. The code is in `Vent/` (game side)
+(`KSAStarship_Prefab_BodyA`), tuned live from **Mods > KSAStarship > Vent plume**. The code is in `Vent/` (game side)
 and `Core/Vent*.cs` (pure, checked offline). It loads ahead of the tower code, under its own Harmony id
 `ksastarbase.vent`, so it works with no tower declared, and a failure in one leaves the other alone.
 

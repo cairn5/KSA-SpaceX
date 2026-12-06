@@ -17,7 +17,9 @@ namespace KSAStarbase;
 /// UI.
 ///
 /// The same DLL carries the Starship vent plume (<see cref="Vent.VentFeature"/>), with its own Harmony id. It loads,
-/// draws and unloads ahead of the tower code, so it works whether or not a tower is declared.
+/// draws and unloads ahead of the tower code, so it works whether or not a tower is declared. So do the part cameras
+/// (<see cref="Cameras.CameraFeature"/>) and the fuel page (<see cref="Fuel.FuelFeature"/>); all of them sit under the
+/// menu bar's Mods > KSAStarship (<see cref="StarshipMenu"/>).
 /// </summary>
 [StarMapMod]
 public sealed class Mod
@@ -37,6 +39,8 @@ public sealed class Mod
         Vent.VentFeature.Load();
         // The part cameras (KSAStarshipCameras.toml) need no tower either, and catch their own exceptions.
         Cameras.CameraFeature.Load();
+        // The fuel page (Mods > KSAStarship > Fuel) needs no tower either, and catches its own exceptions.
+        Fuel.FuelFeature.Load();
         Perf.Context = PerfContext;
 
         string gameVersion = VersionInfo.Current.VersionString;
@@ -123,6 +127,7 @@ public sealed class Mod
             Vent.VentFeature.AfterGui();
         using (Perf.CameraGui.Time())
             Cameras.CameraFeature.AfterGui();
+        Fuel.FuelFeature.AfterGui();
         if (TowerRegistry.Any)
         {
             using (Perf.TowerGui.Time())
@@ -152,6 +157,7 @@ public sealed class Mod
         Perf.Reset();
         Vent.VentFeature.Unload();
         Cameras.CameraFeature.Unload();
+        Fuel.FuelFeature.Unload();
         _harmony?.UnpatchAll(HarmonyId);
         _harmony = null;
         TowerPatches.Reset();
