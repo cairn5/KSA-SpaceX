@@ -3,7 +3,8 @@
 #   blender -b model/KSAStarship.blend --python tools/blender/super_heavy.py
 #
 # Four parts, each a collection under "Super Heavy" with a root empty (ksa_part), as the ship's parts are:
-#   * Hot stage ring (KSAStarship_Prefab_HotStageA): 1.8 m vented ring, the decoupler the ship sits on;
+#   * Hot stage ring (KSAStarship_Prefab_HotStageA): an open ring, two thin rings and a V truss of struts
+#     (nothing behind them), the decoupler the ship sits on;
 #   * Booster tank (KSAStarship_Prefab_BoosterTankA): 70 m methalox barrel, three grid fin hard points (A/B the
 #     lateral pair at +-Z, C on +Y) and the catch pins under A and B (sphere colliders: the fins rest on the arms);
 #   * Booster engines (KSAStarship_Prefab_BoosterEnginesA): 4 m aft skirt and 33 Raptors in one part, a
@@ -229,18 +230,31 @@ def root_empty(name, c, x, part):
 c = coll("Hot stage ring")
 root = root_empty("Hot stage ring", c, RING_X, STEM + "_Prefab_HotStageA")
 h = RING_H / 2
+# An open part, as modelled in the .blend (2026-12-06): two thin rings and the struts between them, no band or
+# liner behind them, so the booster's forward dome shows through. The top ring sits under the ship; the bottom
+# ring caps the tank barrel's top edge (2 cm proud of it, no z-fighting) where the struts land. The stack
+# connectors and collider stay at +-RING_H/2.
 b = Builder()
-band = 0.35
-for x0, x1 in ((h - band, h), (-h, -h + band)):                       # the top and bottom bands
-    b.lathe([(x1, R - 0.2), (x1, R), (x0, R), (x0, R - 0.2), (x1, R - 0.2)], 64)
-n_struts = 36                                                         # vent struts between the bands
+TOP_RING, BOT_RING = (0.384, 0.886, R), (-3.31, -2.808, R + 0.02)    # (x0, x1, outer radius); 0.35 m deep
+for x0, x1, ro in (TOP_RING, BOT_RING):
+    ri = R - 0.347
+    b.lathe([(x1, ri), (x1, ro), (x0, ro), (x0, ri), (x1, ri)], 32)
+n_struts = 36                                                         # a V truss, each strut a closed box
+x_lo, x_hi = BOT_RING[0] + 0.08, TOP_RING[0] + 0.03                   # the ends run into the rings
 for i in range(n_struts):
-    a = 2 * math.pi * (i + 0.5) / n_struts
-    b.box(Matrix.Rotation(a, 4, 'X') @ at(0.0, R - 0.1, 0.0), (RING_H - 2 * band + 0.02, 0.2, 0.32))
+    a0 = 2 * math.pi * (i // 2) / (n_struts / 2)
+    a1 = a0 + (1 if i % 2 else -1) * math.radians(10.0)
+    p0 = Vector((x_lo, R * math.cos(a0), R * math.sin(a0)))
+    p1 = Vector((x_hi, R * math.cos(a1), R * math.sin(a1)))
+    d = p1 - p0
+    u = d.normalized()
+    radial = Vector((0.0, math.cos((a0 + a1) / 2), math.sin((a0 + a1) / 2)))
+    w = u.cross(radial).normalized()
+    v = w.cross(u)
+    m = Matrix((u, v, w)).transposed().to_4x4()
+    m.translation = (p0 + p1) / 2
+    b.box(m, (d.length, 0.1, 0.1))
 obj("Hot stage ring shell", b.mesh(SUB + "HotStage", STEEL), c, at(RING_X), root)
-b = Builder()                                                         # dark inside, seen through the vents
-b.lathe([(h - band, 0.0), (h - band, R - 0.25), (-h + band, R - 0.25), (-h + band, 0.0)], 48)
-obj("Hot stage ring liner", b.mesh(SUB + "HotStageLiner", DARK), c, at(RING_X), root)
 stack_connector("_connectorTop", c, RING_X + h, root)
 stack_connector("_connectorBottom", c, RING_X - h, root)
 cylinder_collider(c, RING_X, RING_H, 2 * R, root)
