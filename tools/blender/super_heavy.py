@@ -3,8 +3,8 @@
 #   blender -b model/KSAStarship.blend --python tools/blender/super_heavy.py
 #
 # Four parts, each a collection under "Super Heavy" with a root empty (ksa_part), as the ship's parts are:
-#   * Hot stage ring (KSAStarship_Prefab_HotStageA): an open ring, two thin rings and a V truss of struts
-#     (nothing behind them), the decoupler the ship sits on;
+#   * Hot stage ring (KSAStarship_Prefab_HotStageA): an open ring, a thin ring and a V truss of struts down onto
+#     the tank (nothing behind them), the decoupler the ship sits on;
 #   * Booster tank (KSAStarship_Prefab_BoosterTankA): 70 m methalox barrel, three grid fin hard points (A/B the
 #     lateral pair at +-Z, C on +Y) and the catch pins under A and B (sphere colliders: the fins rest on the arms);
 #   * Booster engines (KSAStarship_Prefab_BoosterEnginesA): 4 m aft skirt and 33 Raptors in one part, a
@@ -230,17 +230,14 @@ def root_empty(name, c, x, part):
 c = coll("Hot stage ring")
 root = root_empty("Hot stage ring", c, RING_X, STEM + "_Prefab_HotStageA")
 h = RING_H / 2
-# An open part, as modelled in the .blend (2026-12-06): two thin rings and the struts between them, no band or
-# liner behind them, so the booster's forward dome shows through. The top ring sits under the ship; the bottom
-# ring caps the tank barrel's top edge (2 cm proud of it, no z-fighting) where the struts land. The stack
+# An open part, as modelled in the .blend (2026-12-06): a thin ring under the ship and struts from it down onto
+# the tank barrel (no bottom band), nothing behind them, so the booster's forward dome shows through. The stack
 # connectors and collider stay at +-RING_H/2.
 b = Builder()
-TOP_RING, BOT_RING = (0.384, 0.886, R), (-3.31, -2.808, R + 0.02)    # (x0, x1, outer radius); 0.35 m deep
-for x0, x1, ro in (TOP_RING, BOT_RING):
-    ri = R - 0.347
-    b.lathe([(x1, ri), (x1, ro), (x0, ro), (x0, ri), (x1, ri)], 32)
+TOP_RING = (0.384, 0.886)                                             # x0, x1; 0.35 m deep
+b.lathe([(TOP_RING[1], R - 0.347), (TOP_RING[1], R), (TOP_RING[0], R), (TOP_RING[0], R - 0.347), (TOP_RING[1], R - 0.347)], 32)
 n_struts = 36                                                         # a V truss, each strut a closed box
-x_lo, x_hi = BOT_RING[0] + 0.08, TOP_RING[0] + 0.03                   # the ends run into the rings
+x_lo, x_hi = -3.228, TOP_RING[0] + 0.03                               # feet on the tank barrel (its top edge at -2.945), tops in the ring
 for i in range(n_struts):
     a0 = 2 * math.pi * (i // 2) / (n_struts / 2)
     a1 = a0 + (1 if i % 2 else -1) * math.radians(10.0)
