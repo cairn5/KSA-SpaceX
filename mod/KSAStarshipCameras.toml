@@ -1,5 +1,5 @@
 # KSAStarshipCameras.toml: GoPro-style part cameras for KSAStarbase.dll (src/KSAStarbase/Cameras).
-# Hand-written. Open them in game from the KSAStarship menu > Cameras: each opens in one of the game's
+# Hand-written. Open them in game from Mods > KSAStarship > Cameras: each opens in one of the game's
 # picture-in-picture windows (four in all, shared with docking cameras and View > Add Camera).
 #
 # One [[camera]] per mount:

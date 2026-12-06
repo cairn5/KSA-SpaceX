@@ -6,8 +6,8 @@ using KSA;
 namespace KSAStarbase.Cameras;
 
 /// <summary>
-/// The "Starship cameras" window and its "Cameras" entry in the KSAStarship menu (the vent's menu: the same ImGui id,
-/// so the two postfixes fill one menu). The window lists the camera mounts on the vehicles in view, one checkbox each
+/// The "Starship cameras" window and its "Cameras" entry in Mods > KSAStarship (<see cref="StarshipMenu"/>: the same
+/// ImGui ids, so every feature's postfix fills one menu). The window lists the camera mounts on the vehicles in view, one checkbox each
 /// to open or close its picture-in-picture window, and a field of view slider for each open one. Begin's End always
 /// runs, a failure is logged once, and nothing draws in the editor. No text goes to ImGui with a raw '%'.
 /// </summary>
@@ -26,18 +26,7 @@ internal static class CameraWindow
     {
         try
         {
-            if (!ImGui.BeginMenu(Vent.VentWindow.MenuLabel))
-                return;
-            try
-            {
-                if (Program.MainViewport is IGameViewportLifecycle viewport)
-                    viewport.SetMenuBarInUse(true);
-                ImGui.MenuItem("Cameras", "", ref _open, CameraFeature.Loaded);
-            }
-            finally
-            {
-                ImGui.EndMenu();
-            }
+            StarshipMenu.Draw(static () => ImGui.MenuItem("Cameras", "", ref _open, CameraFeature.Loaded));
         }
         catch (Exception ex)
         {

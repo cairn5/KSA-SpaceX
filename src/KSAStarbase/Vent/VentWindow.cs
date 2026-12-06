@@ -6,10 +6,9 @@ using KSA;
 namespace KSAStarbase.Vent;
 
 /// <summary>
-/// The "Starship vent plume" window and the KSAStarship menu. The menu is a postfix on the game's menu hook, so it
-/// sits in the menu bar beside the stock menus and AFC's; it holds "Vent plume", and "Starbase tower" while a tower
-/// is declared (the same toggle as the tower window's Alt+T). While open it marks the menu bar in use, as the stock
-/// menus do. The window sets <see cref="VentFeature.Settings"/> only; <see cref="VentEmitters"/> does the rest each
+/// The "Starship vent plume" window and its entries in the KSAStarship menu (Mods > KSAStarship, see
+/// <see cref="StarshipMenu"/>): "Vent plume", and "Starbase tower" while a tower is declared (the same toggle as the
+/// tower window's Alt+T). The menu is a postfix on the game's menu hook. The window sets <see cref="VentFeature.Settings"/> only; <see cref="VentEmitters"/> does the rest each
 /// frame. Every edit is clamped and marks the file to be written.
 ///
 /// Like the tower window: Begin's End always runs, a failure is logged once, and nothing draws in the editor.
@@ -18,7 +17,6 @@ namespace KSAStarbase.Vent;
 internal static class VentWindow
 {
     internal const string Title = "Starship vent plume###KsaStarshipVent";
-    internal const string MenuLabel = "KSAStarship###KsaStarshipMenu";
 
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     private static readonly float4 WarnInk = new(1f, 0.72f, 0.25f, 1f);
@@ -40,33 +38,24 @@ internal static class VentWindow
         MenuSeen = true;
         try
         {
-            if (!ImGui.BeginMenu(MenuLabel))
-                return;
-            try
-            {
-                // As every stock menu does while open: with the menu bar on auto-hide, the bar (and this dropdown)
-                // would otherwise hide as soon as the mouse left the bar's line, and a click on the dropdown could
-                // fall through to the 3D view.
-                if (Program.MainViewport is IGameViewportLifecycle viewport)
-                    viewport.SetMenuBarInUse(true);
-                ImGui.MenuItem("Vent plume", "", ref _open, VentFeature.Loaded);
-                if (TowerRegistry.Any)
-                {
-                    bool towerItem = false;
-                    if (ImGui.MenuItem("Starbase tower", TowerWindow.HotkeyText, ref towerItem, true))
-                        TowerWindow.RequestToggle();
-                }
-            }
-            finally
-            {
-                ImGui.EndMenu();
-            }
+            StarshipMenu.Draw(MenuItems);
         }
         catch (Exception ex)
         {
             if (!_menuFailureLogged)
                 Log.Warning($"Vent: the KSAStarship menu failed (logged once): {ex}");
             _menuFailureLogged = true;
+        }
+    }
+
+    private static void MenuItems()
+    {
+        ImGui.MenuItem("Vent plume", "", ref _open, VentFeature.Loaded);
+        if (TowerRegistry.Any)
+        {
+            bool towerItem = false;
+            if (ImGui.MenuItem("Starbase tower", TowerWindow.HotkeyText, ref towerItem, true))
+                TowerWindow.RequestToggle();
         }
     }
 

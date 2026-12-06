@@ -88,7 +88,7 @@ internal static class CameraFeature
             }
             KeepMenuHookCall(harmony);
             _harmony = harmony;
-            Log.Info($"Cameras: loaded, {MountCount} camera mount(s). Open them from the KSAStarship menu (Cameras).");
+            Log.Info($"Cameras: loaded, {MountCount} camera mount(s). Open them from Mods > KSAStarship > Cameras.");
         }
         catch (Exception ex)
         {

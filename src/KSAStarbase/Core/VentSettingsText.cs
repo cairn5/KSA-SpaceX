@@ -27,7 +27,7 @@ internal static class VentSettingsText
     /// <summary>The settings file: every value but Enabled, one key = value per line.</summary>
     public static void Write(TextWriter w, VentSettings s)
     {
-        w.WriteLine("# KSAStarship vent plume tuning, written by KSAStarbase.dll (KSAStarship menu > Vent plume).");
+        w.WriteLine("# KSAStarship vent plume tuning, written by KSAStarbase.dll (Mods > KSAStarship > Vent plume).");
         w.WriteLine("# Enabled is not kept: the vent starts off every session. Delete this file to go back to the defaults.");
         w.WriteLine("format = " + Format.ToString(Inv));
         w.WriteLine("controlled_only = " + Bool(s.ControlledOnly));

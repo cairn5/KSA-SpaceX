@@ -4,7 +4,7 @@
        spawns on the Starship body's aft lee side; without the DLL loaded these templates are never used. Each vent is
        a core jet (KSAStarship_VentCore, one emitter) and up to four wisp strands (KSAStarship_VentPlume, one emitter
        each), all from the game's shared pool. Fixed here: renderer, updaters, mesh, spawn mode and logic, MaxParticles.
-       The vent window (KSAStarship menu > Vent plume) changes the rest live, and its "Copy XML" button writes both
+       The vent window (Mods > KSAStarship > Vent plume) changes the rest live, and its "Copy XML" button writes both
        blocks with the tuned values. The live values below are the shipped look: read at load, they are where the
        window starts when there is no settings file (ksastarship-vent.toml, which wins while it exists) and what its
        Defaults button goes back to. Paste the WHOLE Copy XML output over both blocks to change them (a value left out
