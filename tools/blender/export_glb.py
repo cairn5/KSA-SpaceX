@@ -270,6 +270,7 @@ def _compile_layout():
                 and m.node_group.name == "Array" and m.show_viewport]
 
     roots = [o for o in scene.objects if "ksa_part" in o]
+    doors_out.clear()
     root_of = {}
     for root in roots:
         pc = prefab(root["ksa_part"])
@@ -282,6 +283,29 @@ def _compile_layout():
             if o is root or o.get("ksa_copy") or o.get("ksa_join") or o.type not in ('MESH', 'EMPTY') or "ksa_flap" in o:
                 continue
             world = to_part @ o.matrix_world
+            if o.type == 'EMPTY' and o.get("ksa_door"):
+                # A door's hinge (payload_bay.py): KSAStarbase.dll swings the door's subparts about it. Written to
+                # KSAStarship_Doors.json in the part root's frame; Bundle turns it into mod/KSAStarshipDoors.toml.
+                axis = (world.to_3x3() @ Vector((1.0, 0.0, 0.0))).normalized() * float(o.get("ksa_door_sense", 1.0))
+                doors_out.append({
+                    "part": root["ksa_part"], "name": o["ksa_door"], "group": o.get("ksa_door_group", ""),
+                    "subparts": [s.strip() for s in o["ksa_door_subparts"].split(",") if s.strip()],
+                    "pivot": [round(c, 5) for c in world.translation], "axis": [round(c, 6) for c in axis],
+                    "open": float(o.get("ksa_door_open_deg", 90.0)), "rate": float(o.get("ksa_door_rate_dps", 5.0))})
+                continue
+            if is_marker(o.name) and o.type == 'EMPTY' and o.get("ksa_on_subpart") and o.parent is not None \
+                    and o.parent.type == 'MESH':
+                # A marker that rides a subpart (a payload-bay door's box colliders): it goes in the atlas under that
+                # subpart, as the flaps' boxes do, so the game moves it with the subpart. Its frame is the subpart
+                # mesh's own (the frame its placement carries). Taken from the parent link, not matrix_world: a hidden
+                # object is not re-evaluated, so its matrix_world goes stale when its door is swung (pose_doors).
+                host = o.parent
+                hsid = sid_of.get(host.data, host.data.name)
+                atlas_obj = subpart(hsid, lambda host=host: bake_joined(host))
+                marker = place(base(o.name), None, o.matrix_parent_inverse @ o.matrix_basis, atlas,
+                               o.empty_display_type, o.empty_display_size)
+                marker.parent = atlas_obj
+                continue
             if is_marker(o.name):
                 data = bake(o) if o.type == 'MESH' else None        # a hull collider is a mesh
                 made[o] = place(base(o.name), data, world, pc,
@@ -334,6 +358,23 @@ def _compile_layout():
             shield[key].transform(unit(root.matrix_world).inverted())         # ship -> part frame
             shield_subpart(f"{STEM}_Subpart_HeatShield{key}", shield[key], prefab(pid))
 
+    # A variant of a part (its root's ksa_variant_of names that part: the payload-bay nose, payload_bay.py) is built in
+    # that part's frame, beside the ship: it gets the same heat shield here and the same flap hard points below.
+    variants = {}
+    for pid, root in root_of.items():
+        of = root.get("ksa_variant_of")
+        if not of:
+            continue
+        if of not in root_of:
+            problems.append(f"{pid}: ksa_variant_of names {of}, which is no part in the .blend")
+            continue
+        variants.setdefault(of, []).append(pid)
+    for of, pids in variants.items():
+        for o in list(prefab(of).objects):
+            if o.type == 'MESH' and sid_of.get(o.data, o.data.name).startswith(f"{STEM}_Subpart_HeatShield"):
+                for pid in pids:
+                    place(o.name, o.data, o.matrix_world.copy(), prefab(pid))
+
     flaps = {}
     body = next(r for r in roots if r["ksa_part"].endswith("BodyA"))
     mirror = unit(body.matrix_world) @ Matrix.Diagonal((1.0, 1.0, -1.0, 1.0)) @ unit(body.matrix_world).inverted()
@@ -383,12 +424,18 @@ def _compile_layout():
             place(sid, atlas_obj.data, Matrix.Identity(4), pc)
             size = Matrix.Diagonal((flap_fit.HARDPOINT_SCALE,) * 3 + (1.0,))
             place("_connectorRoot", None, size, pc, 'ARROWS', 1.0)
-            place(f"_connectorFlap{kind}{side}", None, to_hull @ part[side] @ flap_fit.MATE.inverted() @ size,
-                  prefab(hull_pid), 'ARROWS', 1.0)
+            for pid in [hull_pid] + variants.get(hull_pid, []):
+                place(f"_connectorFlap{kind}{side}", None, to_hull @ part[side] @ flap_fit.MATE.inverted() @ size,
+                      prefab(pid), 'ARROWS', 1.0)
     return flaps
 
 
+doors_out = []      # the doors' hinges, filled by compile_layout
 flaps = compile_layout()
+with open(os.path.join(out_dir, STEM + "_Doors.json"), "w", encoding="utf-8") as f:
+    json.dump({"frame": "part root, Blender axes", "doors": doors_out}, f, indent=2, sort_keys=True)
+    f.write("\n")
+print(f"[export] {len(doors_out)} doors written to {STEM}_Doors.json")
 with open(os.path.join(out_dir, STEM + "_Flaps.json"), "w", encoding="utf-8") as f:
     json.dump(flaps, f, indent=2, sort_keys=True)
     f.write("\n")

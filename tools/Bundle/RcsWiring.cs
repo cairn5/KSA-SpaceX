@@ -23,6 +23,7 @@ internal static class RcsWiring
     private static readonly Dictionary<string, (string Kind, string Key)[]> FeedsOf = new()
     {
         ["KSAStarship_Prefab_NoseA"] = [("Connector", "_connectorBottom")],
+        ["KSAStarship_Prefab_NoseBayA"] = [("Connector", "_connectorBottom")],   // the payload-bay nose, as the nose
         ["KSAStarship_Prefab_BodyA"] = [("Container", "MainTank"), ("Connector", "_connectorTop")],
         ["KSAStarship_Prefab_BoosterTankA"] = [("Container", "MainTank")],
     };

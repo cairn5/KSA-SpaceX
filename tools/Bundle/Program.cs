@@ -90,6 +90,9 @@ Console.WriteLine("  writing " + Path.GetRelativePath(repo, xml));
 ConnectorOrder.Apply(xml);          // saved craft link parts by connector index: keep it fixed
 ClusterWiring.Apply(xml);           // Super Heavy's 33 Raptors: an engine controller each, the inner 13 gimbaled
 RcsWiring.Write(xml, Path.Combine(mod, "KSAStarshipRcsWiring.xml"));
+// The payload bay's doors, for KSAStarbase.dll (export_glb.py writes their hinges).
+if (!DoorDeclarations.Write(Path.Combine(source, "KSAStarship_Doors.json"), xml, Path.Combine(mod, DoorDeclarations.FileName)))
+    return 1;
 
 File.Copy(set.MeshAtlasGlb!.FullName, Path.Combine(mod, "Meshes", set.MeshAtlasGlb.Name), overwrite: true);
 // Each part's own texture set replaces the converter's one atlas material (TextureSets.cs).

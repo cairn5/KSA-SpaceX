@@ -106,6 +106,88 @@
     </InertMasses>
   </Part>
 
+  <!-- ===== Payload bay nose: the nose with Shuttle-style doors on the lee side (tools/blender/payload_bay.py) =====
+       The nose outside, with its flight computer, forward RCS, catch pins and forward flap hard points. Two doors a side
+       from the base to 10.75 m up, hinged 65 deg off the lee centreline (just above the heat shield); the bay is hollow
+       (convex slab colliders round the wall, box colliders on the doors), so a payload let go in it is clear of the
+       ship. KSAStarbase.dll swings the doors (Mods > KSAStarship > Payload bay; KSAStarshipDoors.toml), colliders and
+       all; stock aero still sees the bay closed. All the part's propellant is in the header, a 1.6 m sphere 15 m up,
+       as in the nose. -->
+  <Part Id="KSAStarship_Prefab_NoseBayA" Modify="Patch" DisplayName="Starship Nose (Payload Bay)" CrashTolerance="1e8">
+    <EditorTags Modify="Extend">
+      <EditorTag Ref="Capsules" />
+    </EditorTags>
+    <Diameters Modify="Extend">
+      <Diameter M="9" />
+    </Diameters>
+    <Components Modify="Extend">
+      <Control />
+      <Battery>
+        <MaximumCapacity J="10000000" />
+      </Battery>
+      <PowerConsumer PowerSwitch="true" HasStatusLight="true">
+        <Consumed W="12" />
+      </PowerConsumer>
+      <Avionics ToleranceGy="1000" UpsetDoseMSv="900" />
+      <RadiationShield Key="AvionicsBox" HullGPerCm2="1" />
+      <!-- The header, as the nose's: methalox, fuel and oxidiser both, about 14 t. The bay's header mesh draws it. -->
+      <Tank Key="HeaderTank">
+        <SphericalTank>
+          <LocationAsmb X="15" />
+          <Material Ref="Steel.304L" Phase="Solid" />
+          <OuterRadius M="1.6" />
+          <WallThickness Mm="6" />
+          <RoleAffinity>Engine Thruster</RoleAffinity>
+        </SphericalTank>
+      </Tank>
+      <!-- The payload mounts let go of what they hold, with a gentle push (stock's small couplers: 5 to 35). -->
+      <Decoupler Key="PayloadBase" Force="35">
+        <Connector KeyRef="_connectorPayloadBase" />
+      </Decoupler>
+      <Decoupler Key="PayloadLee" Force="35">
+        <Connector KeyRef="_connectorPayloadLee" />
+      </Decoupler>
+    </Components>
+    <Connectors Modify="Extend">
+      <Connector Key="_connectorBottom" Modify="Patch">
+        <Capabilities>BulkFluid</Capabilities>
+      </Connector>
+      <!-- On the bay's floor, up the axis, and on the windward wall at mid-bay, facing the lee side (out through the
+           doors). Internal, as the engine mounts: only parts no bigger than the mount (4 m) go on. -->
+      <Connector Key="_connectorPayloadBase" Modify="Patch">
+        <Capabilities>DecouplerJoint</Capabilities>
+        <Flags>Internal</Flags>
+      </Connector>
+      <Connector Key="_connectorPayloadLee" Modify="Patch">
+        <Capabilities>DecouplerJoint</Capabilities>
+        <Flags>Internal</Flags>
+      </Connector>
+    </Connectors>
+    <InertMasses Modify="Extend">
+      <!-- The nose's: 8 mm of steel for skin, tiles, header and flap actuators (about 16 t), and the forward RCS. -->
+      <HollowOpenOgiveMass>
+        <LocationAsmb X="0" />
+        <Material Ref="Steel.304L" Phase="Solid" />
+        <Height M="17" />
+        <Radius M="4.5" />
+        <WallThickness Mm="8" />
+      </HollowOpenOgiveMass>
+      <SolidCylinderMass>
+        <Mass Kg="400" />
+        <LocationAsmb X="9" />
+        <Length M="0.5" />
+        <Radius M="3.5" />
+      </SolidCylinderMass>
+      <!-- The doors' hinges, latches and drives, the bay's frames and longerons: about 3 t over the bay. -->
+      <SolidCylinderMass>
+        <Mass Kg="3000" />
+        <LocationAsmb X="5.4" />
+        <Length M="10.75" />
+        <Radius M="4.5" />
+      </SolidCylinderMass>
+    </InertMasses>
+  </Part>
+
   <!-- ===== Body: tank, skirt, engine mounts, aft RCS ===== -->
   <Part Id="KSAStarship_Prefab_BodyA" Modify="Patch" DisplayName="Starship Body" CrashTolerance="1e8">
     <EditorTags Modify="Extend">

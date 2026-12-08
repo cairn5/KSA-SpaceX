@@ -26,6 +26,8 @@
     <None Include="../../vehicles/starbase/vehicle.xml" Link="Live/starbase-vehicle.xml" CopyToOutputDirectory="PreserveNewest" />
     <!-- The part cameras as shipped, held to the tower, skirt and flap geometry (CameraChecks). -->
     <None Include="../../mod/KSAStarshipCameras.toml" Link="Live/KSAStarshipCameras.toml" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The payload bay doors as Bundle wrote them, held to the bay's hinges and swing (DoorChecks). -->
+    <None Include="../../mod/KSAStarshipDoors.toml" Link="Live/KSAStarshipDoors.toml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <!-- Only to check that the core's quaternion keeps the game's conventions (doubleQuat, Double3Ex.Transform). -->
