@@ -18,9 +18,12 @@ internal static class TowerSaveText
     private const string TowerTable = "tower";
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    public static void Write(TextWriter writer, IEnumerable<TowerSaveRecord> records)
+    public const string TowerHeader = "# KSAStarbase launch tower poses of the craft in this save. Written with the save; only positions are kept, so a load starts nothing.";
+
+    /// <summary>Writes the records; <paramref name="header"/> is the comment line at the top (the payload bay doors' sidecar uses the same text).</summary>
+    public static void Write(TextWriter writer, IEnumerable<TowerSaveRecord> records, string header = TowerHeader)
     {
-        writer.WriteLine("# KSAStarbase launch tower poses of the craft in this save. Written with the save; only positions are kept, so a load starts nothing.");
+        writer.WriteLine(header);
         writer.WriteLine($"format = {Format.ToString(Inv)}");
         foreach (TowerSaveRecord record in records)
         {

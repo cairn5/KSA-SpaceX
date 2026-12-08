@@ -1,0 +1,65 @@
+# KSAStarshipDoors.toml: written by tools/Bundle from model/source/KSAStarship_Doors.json; do not edit.
+# The doors KSAStarbase.dll swings (Mods > KSAStarship > Payload bay). One [[door]] per door:
+#   part      full part template id
+#   name      the door's name, unique per part; group: the doors that open together
+#   subparts  the subparts that swing as one (comma separated), each placed once in the part
+#   pivotX/Y/Z  a point on the hinge line, m, in KSA's part frame (+X up the ship)
+#   axisX/Y/Z   the hinge's unit axis: the door opens turning positively (right hand) about it
+#   open      fully open, degrees from closed; rate: degrees per second
+format = 1
+
+[[door]]
+part = "KSAStarship_Prefab_NoseBayA"
+name = "AftPort"
+group = "Payload bay"
+subparts = "KSAStarship_Subpart_BayDoorAftPort,KSAStarship_Subpart_BayDoorAftPortInner"
+pivotX = 0
+pivotY = -4.07838
+pivotZ = -1.90178
+axisX = -1
+axisY = -0
+axisZ = 0
+open = 120
+rate = 6
+
+[[door]]
+part = "KSAStarship_Prefab_NoseBayA"
+name = "AftStarboard"
+group = "Payload bay"
+subparts = "KSAStarship_Subpart_BayDoorAftStarboard,KSAStarship_Subpart_BayDoorAftStarboardInner"
+pivotX = 0
+pivotY = 4.07838
+pivotZ = -1.90178
+axisX = 1
+axisY = 0
+axisZ = -0
+open = 120
+rate = 6
+
+[[door]]
+part = "KSAStarship_Prefab_NoseBayA"
+name = "ForwardPort"
+group = "Payload bay"
+subparts = "KSAStarship_Subpart_BayDoorForwardPort,KSAStarship_Subpart_BayDoorForwardPortInner"
+pivotX = 5.43
+pivotY = -4.07838
+pivotZ = -1.90178
+axisX = -0.990426
+axisY = -0.125112
+axisZ = -0.058341
+open = 120
+rate = 6
+
+[[door]]
+part = "KSAStarship_Prefab_NoseBayA"
+name = "ForwardStarboard"
+group = "Payload bay"
+subparts = "KSAStarship_Subpart_BayDoorForwardStarboard,KSAStarship_Subpart_BayDoorForwardStarboardInner"
+pivotX = 5.43
+pivotY = 4.07838
+pivotZ = -1.90178
+axisX = 0.990426
+axisY = -0.125112
+axisZ = 0.058341
+open = 120
+rate = 6

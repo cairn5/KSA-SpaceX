@@ -8,6 +8,7 @@ For installing and playing, see the [README](../README.md).
 | Part | Size | What it is |
 |---|---|---|
 | Starship Nose | 9 m × 17.8 m, blunt | about 16 t; the flight computer (the stock large probe core's control, avionics and power, with a 10 MJ battery, about ten days); methalox header tank (about 14 t); forward RCS |
+| Starship Nose (Payload Bay) | 9 m × 17.8 m | the nose with Shuttle-style payload doors on the lee side (below); the same flight computer, header (all its propellant), RCS, catch pins and flap hard points, plus about 3 t of bay structure; payload mounts on the floor and the windward wall |
 | Starship Body | 9 m × 33 m | one barrel to the base: 28 m methalox tank (steel 304L, 4 mm, true 4.5 m radius, about 1,400 t), and below it the 6 m skirt with the thrust puck and six internal engine mounts up inside; aft RCS |
 | Starship Stretch Tank 10 m | 9 m | optional, between nose and body |
 | Raptor | 1.3 m exit | Raptor 3-like; methalox 3.6, 350 bar, AR 34, gimbals 15° at 20°/s, 40 % min throttle |
@@ -84,6 +85,38 @@ first version's were a shorter estimate, 10 → 6 m and 7 → 2.6 m). The flap m
 flaps' kg per m². The engines hang from the puck inside the skirt: the RVac bells
 end just above the base and the Raptors sit higher. Each engine is its own part with its own engine
 controller, so each lights, throttles and shuts down separately.
+
+**Payload bay nose** (`KSAStarship_Prefab_NoseBayA`, the "Nose bay" collection beside the ship), built by
+`tools/blender/payload_bay.py` from the nose as it stands: re-run it after editing the nose (`build()`; it rebuilds only
+what it made). The shell is the Nose shell's own surface, so the Nose texture set, with the doors cut out of it.
+- **Doors.** Two a side, from the base to 10.75 m up (the tall ring's top weld, just under the forward RCS ports),
+  hinged 65° off the lee centreline (a stringer line, just above the heat shield, which reaches about 23° above the
+  beam round the catch pin) and meeting on the centreline. The aft pair are on the barrel; the forward pair, on the
+  taper, hinge on their hinge edge's chord. Each door is two subparts, its outer skin (Nose set) and its inside
+  (NoseBayInterior). They open 120°: past about 130° the forward doors reach the stowed forward flaps.
+  `pose_doors(deg)` swings them in the .blend to look at; close them (0) before saving, since the export takes them as
+  they stand. The two roll RCS ports at x = 3 m sit on the aft doors and stay put when they open.
+- **Opening them in game.** KSAStarbase.dll (`src/KSAStarbase/Doors`) swings them from Mods > KSAStarship > Payload
+  bay: OPEN, CLOSE and STOP for the bay or each door, 6°/s (20 s to open). Each "Bay hinge …" empty holds its door's
+  axis, opening sense, open angle, rate and subparts (`ksa_door*` properties); the export writes them to
+  `model/source/KSAStarship_Doors.json` and Bundle to `mod/KSAStarshipDoors.toml` (tracked, as the towers' file: the
+  checks read it). The doors move only at 1x, keep the craft off rails while they move (as the tower does), and their
+  angles go beside each save (`ksastarship-doors.toml`). Their colliders move with them; the aero mesh does not, so
+  the doors fly closed as far as stock aero is concerned.
+- **Inside** (one subpart, the flat steel set NoseBayInterior): the skin's inside, rims round the opening, the floor,
+  frames on the ring welds and stringers on the steel's 72 stringer lines, sill longerons, and the header (the nose's
+  1.6 m HeaderTank sphere at 15 m) on six struts.
+- **Colliders.** A convex hull over the nose above the bay and convex slabs round the wall, so the bay is hollow and
+  a payload let go in it is clear of the ship. Each door carries its own boxes (3 across, 1 row on the aft doors, 2 on
+  the tapering forward ones): empties with `ksa_on_subpart`, parented to the door's skin, which the export puts under
+  that subpart in the atlas (as the flaps' boxes), so they swing with it. Hull colliders under a subpart are untried. They are the shape that flies, so the bay nose's aero differs
+  a little from the nose's single hull.
+- **Mounts.** `_connectorPayloadBase` on the floor, up the axis, and `_connectorPayloadLee` on the windward wall at
+  mid-bay facing the lee side, so a payload on it goes straight out through the doors. Both are decouplers (force
+  35), internal, 4 m.
+- **The export** gives the part the nose's heat shield and forward flap hard points: its root's `ksa_variant_of` names
+  the nose. The catch (AfcCatchPoints, KSAStarbaseTowers) and the cameras name the nose part only, so a ship with the
+  bay nose isn't catchable yet.
 
 **Belly is +Z.** KSA's helm frame (the control part's, here the nose's) is aerospace-style: X
 forward, Y right, Z down. The navball draws helm −Z at its top. So the tiled belly is +Z, and flown

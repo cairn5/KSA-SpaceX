@@ -151,7 +151,7 @@ internal static class FlapCheck
             failures++;
             fail(what);
         }
-        foreach ((string hull, string kind, double teBase) in new[] { ("BodyA", "Aft", -16.5), ("NoseA", "Forward", double.NaN) })
+        foreach ((string hull, string kind, double teBase) in new[] { ("BodyA", "Aft", -16.5), ("NoseA", "Forward", double.NaN), ("NoseBayA", "Forward", double.NaN) })
         {
             XElement? part = assets.Elements("Part").SingleOrDefault(p => (string?)p.Attribute("Id") == $"KSAStarship_Prefab_{hull}");
             foreach ((string side, double sign) in new[] { ("Port", -1.0), ("Starboard", 1.0) })

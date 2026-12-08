@@ -22,8 +22,8 @@ __pycache__/
 # src/KSAStarbase copies its build here.
 /mod/*.dll
 /mod/*.pdb
-# mod/KSAStarbaseTowers.toml is written by tools/Bundle too, but stays tracked: the tests compile it in
-# and CI cannot regenerate it.
+# mod/KSAStarbaseTowers.toml and mod/KSAStarshipDoors.toml are written by tools/Bundle too, but stay
+# tracked: the tests compile them in and CI cannot regenerate them.
 
 # tools/release.ps1's build tree and package
 /artifacts/
