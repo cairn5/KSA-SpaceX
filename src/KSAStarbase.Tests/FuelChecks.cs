@@ -15,6 +15,7 @@ internal static class FuelChecks
     {
         Transfer();
         Dump();
+        TrimMove();
     }
 
     private static void Transfer()
@@ -63,5 +64,28 @@ internal static class FuelChecks
         Check("a dump to 0 empties the tank", after[0] == 0 && after[1] == 0);
 
         Check("trim move is CP minus CoM, + to the nose", FuelMath.TrimMove(5, 3) == 2 && FuelMath.TrimMove(3, 5) == -2);
+    }
+
+    // SET TRIM FOR ENTRY's search: the least amount that puts the CoM on the target, or the nearest it can get.
+    private static void TrimMove()
+    {
+        // 140 t craft, 1 t moved 20 m forward shifts the CoM 0.143 m: 0.5 m takes 3.5 t.
+        Func<double, double> line = kg => 40.0 + kg * 20.0 / 140_000.0;
+        TrimMoveSolve s = FuelMath.SolveTrimMove(line, 20_000, 40.5);
+        Check("trim move finds the amount", s.Reached && Near(s.AmountKg, 3500, 40) && s.MissM <= 0.005, $"{s.AmountKg} kg, miss {s.MissM}");
+
+        s = FuelMath.SolveTrimMove(line, 2000, 40.5);
+        Check("trim move short of the target takes all it can", !s.Reached && Near(s.AmountKg, 2000, 1e-6) && Near(s.MissM, 0.5 - 2000 * 20.0 / 140_000.0, 1e-9), $"{s.AmountKg} kg, miss {s.MissM}");
+
+        s = FuelMath.SolveTrimMove(line, 20_000, 39.5);
+        Check("trim move the wrong way moves nothing", !s.Reached && s.AmountKg == 0 && Near(s.MissM, 0.5, 1e-9), $"{s.AmountKg} kg");
+
+        s = FuelMath.SolveTrimMove(line, 20_000, 40.002);
+        Check("already trimmed moves nothing", s.Reached && s.AmountKg == 0);
+
+        // A CoM that goes past the target and comes back: the first, least amount is the one taken.
+        Func<double, double> hump = kg => 40.0 + Math.Sin(kg / 10_000.0 * Math.PI);
+        s = FuelMath.SolveTrimMove(hump, 10_000, 40.5);
+        Check("trim move takes the first crossing", s.Reached && Near(s.AmountKg, 10_000.0 / 6.0, 20), $"{s.AmountKg} kg");
     }
 }

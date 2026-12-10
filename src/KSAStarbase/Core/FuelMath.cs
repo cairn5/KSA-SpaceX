@@ -8,6 +8,9 @@ internal enum FuelLimit
     DestinationFull,
 }
 
+/// <summary>The amount a trim move takes, where the CoM lands, how far that is from the target, and whether it is within the tolerance.</summary>
+internal readonly record struct TrimMoveSolve(double AmountKg, double ComX, double MissM, bool Reached);
+
 /// <summary>One transfer step: the mass moved per substance, its total, and what held it back (with the substance's index).</summary>
 internal readonly record struct FuelStep(double[] Moved, double Total, FuelLimit Limit, int LimitIndex);
 
@@ -117,6 +120,61 @@ internal static class FuelMath
 
     /// <summary>How far the centre of mass has to move for the craft to trim at a centre of pressure: CP − CoM along the long axis, + towards the nose.</summary>
     public static double TrimMove(double cpX, double comX) => cpX - comX;
+
+    /// <summary>
+    /// The amount to move for the centre of mass to land on <paramref name="targetX"/>: <paramref name="comXAfter"/>
+    /// gives the CoM's X after moving that many kg (0 is now), <paramref name="maxKg"/> the most that can move. The
+    /// range is sampled first and the first crossing of the target is closed in on by bisection, so a CoM that does not
+    /// move evenly with the amount (tanks of changing shape) is still found at the least amount that reaches it. Where
+    /// none reaches it, the sampled amount that comes closest (nothing, if moving only makes it worse).
+    /// </summary>
+    public static TrimMoveSolve SolveTrimMove(Func<double, double> comXAfter, double maxKg, double targetX, double toleranceM = 0.005)
+    {
+        double now = comXAfter(0.0);
+        if (!(maxKg > 0.0) || !double.IsFinite(now) || !double.IsFinite(targetX))
+            return new TrimMoveSolve(0.0, now, Math.Abs(now - targetX), Math.Abs(now - targetX) <= toleranceM);
+        if (Math.Abs(now - targetX) <= toleranceM)
+            return new TrimMoveSolve(0.0, now, Math.Abs(now - targetX), true);
+        const int samples = 24;
+        double bestKg = 0.0, bestX = now, bestMiss = Math.Abs(now - targetX);
+        double prevKg = 0.0, prevErr = now - targetX;
+        for (int i = 1; i <= samples; i++)
+        {
+            double kg = maxKg * i / samples;
+            double x = comXAfter(kg);
+            if (!double.IsFinite(x))
+                continue;
+            double err = x - targetX;
+            if (Math.Abs(err) < bestMiss)
+            {
+                bestKg = kg;
+                bestX = x;
+                bestMiss = Math.Abs(err);
+            }
+            if (Math.Sign(err) != Math.Sign(prevErr) || Math.Abs(err) <= toleranceM)
+            {
+                // Bisect the first crossing for the least amount that reaches the target.
+                double lo = prevKg, hi = kg, loErr = prevErr;
+                for (int k = 0; k < 60 && hi - lo > 1e-3; k++)
+                {
+                    double mid = 0.5 * (lo + hi);
+                    double e = comXAfter(mid) - targetX;
+                    if (Math.Sign(e) == Math.Sign(loErr) && Math.Abs(e) > toleranceM)
+                    {
+                        lo = mid;
+                        loErr = e;
+                    }
+                    else
+                        hi = mid;
+                }
+                double xs = comXAfter(hi);
+                return new TrimMoveSolve(hi, xs, Math.Abs(xs - targetX), Math.Abs(xs - targetX) <= toleranceM);
+            }
+            prevKg = kg;
+            prevErr = err;
+        }
+        return new TrimMoveSolve(bestKg, bestX, bestMiss, false);
+    }
 
     private static double Share(double fraction, double sum)
         => fraction > 0.0 && double.IsFinite(fraction) ? fraction / sum : 0.0;

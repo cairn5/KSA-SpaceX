@@ -204,6 +204,17 @@ lineY = 1
 lineZ = 0
 
 [[fitting]]
+# the ship's catch pins: their underside on the ship's axis, payload bay nose part frame; they stand out along part Y
+part = "KSAStarship_Prefab_NoseBayA"
+name = "Starship catch pins"
+pointX = 2.9387
+pointY = 0
+pointZ = 0
+lineX = 0
+lineY = 1
+lineZ = 0
+
+[[fitting]]
 # Super Heavy's catch pins, under its two lateral grid fins: their underside on the axis, booster tank part frame; out along part Y
 part = "KSAStarship_Prefab_BoosterTankA"
 name = "Super Heavy catch pins"
