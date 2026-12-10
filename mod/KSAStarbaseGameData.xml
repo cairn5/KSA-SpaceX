@@ -111,7 +111,8 @@
   </Part>
 
   <!-- ===== The concrete base: the launch pad prefab of "Starbase OLM A" (KSAStarbaseLaunchSite.xml).
-       Its frame is the landmark at grade; the slab top is 0.3 m up, under one flat box collider. A launch
+       Its frame is the landmark at grade; the slab top is 0.3 m up, under one flat box collider (and each corner's
+       floodlight mast has a slim one of its own). A launch
        there puts the craft's lowest collider at terrain + GroundOffset + SurfaceHeight = the slab top
        (Vehicle.GetInitialKinematicStateForLocation), and so does SEAT TOWER's teleport, whose target is
        within 21 m of the landmark. FootprintRadius: the pad height applies to a spawn whose centre of mass

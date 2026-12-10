@@ -53,6 +53,11 @@
       <HintPath>$(KsaDir)\Planet.Render.Core.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <!-- The base interfaces of KSA's ILightSystem, for the pad's floodlights (PadLightFeature). -->
+    <Reference Include="Brutal.Vulkan.Abstractions">
+      <HintPath>$(KsaDir)\Brutal.Vulkan.Abstractions.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="BepuPhysics">
       <HintPath>$(KsaDir)\BepuPhysics.dll</HintPath>
       <Private>false</Private>

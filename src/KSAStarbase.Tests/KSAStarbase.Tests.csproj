@@ -28,6 +28,8 @@
     <None Include="../../mod/KSAStarshipCameras.toml" Link="Live/KSAStarshipCameras.toml" CopyToOutputDirectory="PreserveNewest" />
     <!-- The payload bay doors as Bundle wrote them, held to the bay's hinges and swing (DoorChecks). -->
     <None Include="../../mod/KSAStarshipDoors.toml" Link="Live/KSAStarshipDoors.toml" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The pad's floodlights as shipped, held to the slab's corners, the tower and the stack (PadLightChecks). -->
+    <None Include="../../mod/KSAStarbaseLights.toml" Link="Live/KSAStarbaseLights.toml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <!-- Only to check that the core's quaternion keeps the game's conventions (doubleQuat, Double3Ex.Transform). -->

@@ -36,6 +36,7 @@ Group("ReplayChecks", ReplayChecks.Run);
 Group("PairChecks", PairChecks.Run);
 Group("FuelChecks", FuelChecks.Run);
 Group("DoorChecks", DoorChecks.Run);
+Group("PadLightChecks", PadLightChecks.Run);
 
 Console.WriteLine(Checks.Failures == 0
     ? $"PASS {Checks.Count} checks"

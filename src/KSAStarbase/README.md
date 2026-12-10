@@ -36,6 +36,17 @@ on the mount's `_connectorBooster`, whose decoupler is the release.
   (and the camera, if it followed the site) to the stack. With the stack as the root, the site leaves and nothing
   changes.
 
+## The pad's floodlights
+
+A lamp mast stands in each corner of the concrete base (`model/KSAStarbase.blend`, built by `build_floodlights` in
+`tools/blender/starbase/base.py`), its lamps 25 m up and turned to the tower. A static object cannot hold lights, so
+the DLL adds them when the game draws the base (`Lights/PadLightFeature.cs`), the way Maximilian Neßlauer's Andoya
+Spaceport lights its pad. They need no craft on the pad. They start to come on with the sun 8° above the horizon
+there and are full at sunset. They cast no shadows.
+
+`mod/KSAStarbaseLights.toml` (by hand) sets each lamp's place, aim, brightness, beam and colour, and is read at game
+start. A mast moved in Blender must be moved there too.
+
 ## How it works in the game
 
 With no declaration in any enabled mod, nothing is patched. Otherwise:

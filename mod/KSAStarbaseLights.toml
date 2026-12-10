@@ -1,0 +1,94 @@
+# KSAStarbaseLights.toml: the floodlights of the Starbase pad, for KSAStarbase.dll (src/KSAStarbase/Lights).
+# Hand-written. A static object has no lights of its own, so the DLL makes them wherever the game draws the object.
+# They come on by themselves as the sun goes down: from 8 deg above the horizon at the pad to full at 0.
+# The file is read once, at game start.
+#
+# One [[light]] per lamp:
+#   object      the static object's id (required)
+#   name        unique per object (required)
+#   posX/Y/Z    the lens centre, metres, in the object's frame: +X up from grade, +Y east, +Z north (required)
+#   aimX/Y/Z    the point it shines at, same frame (required)
+#   range       metres the light reaches; it falls off with distance squared and fades out near the range
+#   intensity   brightness (the light on a surface is intensity / distance^2; full sun is 9)
+#   inner/outer the beam's half angles, degrees: full inside inner, nothing past outer (up to 89)
+#   red/green/blue  the colour, 0 to 1
+#   glow        brightness of the lenses themselves (0: they stay dark; a static object has no glowing materials)
+#
+# The masts are in model/KSAStarbase.blend (tools/blender/starbase/base.py, build_floodlights): move them there and
+# here together. The pad's slab runs 65 m west, 55 m east and 40 m north and south of the launch mount's axis, its top
+# 0.3 m up; each mast stands 1.5 m in from its corner with its lenses 25 m above the slab. The tower is 32 m west of
+# the mount. All four aim at its axis 45 m up, so the wide beam (132 deg across) takes in the tower from foot to roof
+# and the stack on the mount.
+format = 1
+
+[[light]]
+object = "KSAStarbasePad_Prefab_BaseA"
+name = "North-east"
+posX = 25.3
+posY = 52.68
+posZ = 38.13
+aimX = 45.0
+aimY = -32.0
+aimZ = 0.0
+range = 320
+intensity = 9000
+inner = 40
+outer = 66
+red = 1.0
+green = 0.95
+blue = 0.86
+glow = 60
+
+[[light]]
+object = "KSAStarbasePad_Prefab_BaseA"
+name = "South-east"
+posX = 25.3
+posY = 52.68
+posZ = -38.13
+aimX = 45.0
+aimY = -32.0
+aimZ = 0.0
+range = 320
+intensity = 9000
+inner = 40
+outer = 66
+red = 1.0
+green = 0.95
+blue = 0.86
+glow = 60
+
+[[light]]
+object = "KSAStarbasePad_Prefab_BaseA"
+name = "North-west"
+posX = 25.3
+posY = -62.93
+posZ = 37.80
+aimX = 45.0
+aimY = -32.0
+aimZ = 0.0
+range = 320
+intensity = 9000
+inner = 40
+outer = 66
+red = 1.0
+green = 0.95
+blue = 0.86
+glow = 60
+
+[[light]]
+object = "KSAStarbasePad_Prefab_BaseA"
+name = "South-west"
+posX = 25.3
+posY = -62.93
+posZ = -37.80
+aimX = 45.0
+aimY = -32.0
+aimZ = 0.0
+range = 320
+intensity = 9000
+inner = 40
+outer = 66
+red = 1.0
+green = 0.95
+blue = 0.86
+glow = 60
