@@ -39,6 +39,8 @@ internal static class FuelWindow
     private static readonly HashSet<Tank> Picked = new(ReferenceEqualityComparer.Instance);
     private static Tank? _from, _to;
     private static float _amountT = 10f, _rateTS = 1f;
+    private static FuelEntryTrim.Plan? _plan;
+    private static string _planWhy = "";
 
     // The last CG sums, for the markers drawn after the window.
     private static bool _haveCg, _haveAfter;
@@ -71,6 +73,8 @@ internal static class FuelWindow
         _from = _to = null;
         _amountT = 10f;
         _rateTS = 1f;
+        _plan = null;
+        _planWhy = "";
         _haveCg = _haveAfter = false;
     }
 
@@ -119,6 +123,8 @@ internal static class FuelWindow
             _vehicle = vehicle;
             Picked.Clear();
             _from = _to = null;
+            _plan = null;
+            _planWhy = "";
         }
         PartTree parts = vehicle.Parts;
         Span<Tank> span = parts.Modules.Get<Tank>();
@@ -392,6 +398,8 @@ internal static class FuelWindow
         Hint(Fmt("Inert {0:0.0} t; the CoM in the craft frame is X {1:0.00} m (+X to the nose).", inert.Props.Mass / 1000.0, now.Offset.X));
         ImGui.Checkbox("Show the CoM on the craft (blue now, orange after the dump)##KsaFuelMarkers", ref _showMarkers);
 
+        EntrySection(parts, tanks, states, now);
+
         ImGui.Spacing();
         ImGui.Text("Belly-flop trim (belly +Z into the air, flaps at rest)");
         for (int i = 0; i < FuelTrim.MachRows.Length; i++)
@@ -438,6 +446,70 @@ internal static class FuelWindow
             ImGui.EndTable();
         }
         Hint("AoA from nose-first. The sums of AFC's BELLY-FLOP BALANCE window in the vehicle builder, on this craft's aero mesh, in sea-level air.");
+    }
+
+    // SET TRIM FOR ENTRY (FuelEntryTrim): the CoM where the bare body trims at the entry angle, and the one transfer that puts it there.
+    private static void EntrySection(PartTree parts, Tank[] tanks, ReadOnlySpan<MoleState> states, OffsetMassProperties now)
+    {
+        ImGui.Spacing();
+        ImGui.Text("Entry trim");
+        ImGui.SameLine();
+        float aoa = (float)FuelTrim.EntryAoaDeg;
+        ImGui.SetNextItemWidth(ImGui.GetFontSize() * 5f);
+        if (ImGui.DragFloat("Entry AoA, deg##KsaFuelEntryAoa", ref aoa, 0.25f, 20f, 85f, "%.1f"))
+        {
+            FuelTrim.EntryAoaDeg = Math.Clamp(aoa, 20f, 85f);
+            _plan = null;
+            _planWhy = "";
+        }
+        double cp = FuelTrim.EntryCpX;
+        double nose = FuelTrim.NoseX;
+        if (!double.IsFinite(cp) || !double.IsFinite(nose))
+        {
+            Hint(FuelTrim.Note.Length > 0 ? FuelTrim.Note : "No entry centre of pressure yet.");
+            return;
+        }
+        ImGui.Text(Escape(Fmt("The bare body trims at {0:0.#} deg (Mach {1:0}, flaps at rest) with the CoM {2:0.00} m from the nose. Now: {3}.",
+            FuelTrim.EntryAoaDeg, FuelTrim.EntryMach, nose - cp, TrimText(cp, now.Offset.X))));
+        Hint("With the CoM there the flaps start the entry at rest, with all their reach both ways: folding the forward pair pitches the nose down, the aft pair up. AFC's ENTRY AoA is not read here, so set the same angle. The RCS burns propellant through the entry, which moves the CoM again.");
+
+        if (ImGui.Button("Set trim for entry##KsaFuelEntryPlan", (float2?)null))
+            _plan = FuelEntryTrim.Solve(parts, tanks, states, cp, out _planWhy);
+
+        if (_plan is { } stale && (Array.IndexOf(tanks, stale.From) < 0 || Array.IndexOf(tanks, stale.To) < 0))
+        {
+            _plan = null;
+            _planWhy = "A tank of the plan left the craft: set trim again.";
+        }
+        else if (_plan is { } moved && Math.Abs(now.Offset.X - moved.ComNowX) > 0.01)
+        {
+            _plan = null;
+            _planWhy = "The CoM has moved since the plan was made: set trim again.";
+        }
+
+        if (_plan is { } plan)
+        {
+            double shift = plan.ComX - plan.ComNowX;
+            string lands = plan.Reached
+                ? "on the entry trim"
+                : Fmt("{0:0.00} m from it, the closest one transfer gets", plan.MissM);
+            Colored(plan.Reached ? GoodInk : WarnInk, Fmt("Move {0:0.00} t from {1} to {2}: the CoM moves {3:0.00} m towards the {4} and lands {5}.",
+                plan.AmountKg / 1000.0, Label(tanks, Array.IndexOf(tanks, plan.From)), Label(tanks, Array.IndexOf(tanks, plan.To)),
+                Math.Abs(shift), shift >= 0.0 ? "nose" : "tail", lands));
+            if (FuelFlows.Running != null)
+                Hint("A transfer is running: stop it before starting this one.");
+            else if (ImGui.Button("Start the trim transfer##KsaFuelEntryGo", (float2?)null))
+            {
+                _from = plan.From;
+                _to = plan.To;
+                _amountT = (float)(plan.AmountKg / 1000.0);
+                FuelFlows.StartTransfer(plan.From, plan.To, plan.AmountKg, _rateTS * 1000.0);
+                _plan = null;
+                _planWhy = "Trim transfer started at the transfer rate above.";
+            }
+        }
+        else if (_planWhy.Length > 0)
+            Hint(_planWhy);
     }
 
     private static string ComLine(string what, OffsetMassProperties props, double noseX)

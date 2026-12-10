@@ -37,6 +37,9 @@ static partial class StarbaseActuators
     public const string AfcSitesFileName = "AfcLandingSites.toml";
 
     const string ShipPinPart = "KSAStarship_Prefab_NoseA";
+    // Every ship nose with the catch pins, each its own [[catchPoint]] and [[fitting]] (both are keyed on the part):
+    // the plain nose and the payload bay nose, whose pins are the same two spheres in the same part frame.
+    static readonly string[] ShipPinParts = [ShipPinPart, "KSAStarship_Prefab_NoseBayA"];
     const string ShipName = "Starship";
     // Super Heavy: the pins are under the lateral grid fins' root arms, on the tank part (super_heavy.py); the fins reach
     // BoosterFinReachM out from the hull (the DLL's flapReachM: lateral clearance from the arms). Tank frame: its centre,
@@ -277,6 +280,17 @@ static partial class StarbaseActuators
         sb.Append(CatchPointBlock(pins));
         files.Afc.Append(FittingBlock(pins));
         files.Fittings++;
+        foreach (string nose in ShipPinParts.Skip(1))
+        {
+            if (CatchPins(shipAssetsPath, out string noseWhy, nose) is { } np)
+            {
+                sb.Append(CatchPointBlock(np, nose));
+                files.Afc.Append(FittingBlock(np, nose));
+                files.Fittings++;
+            }
+            else
+                Console.WriteLine($"  NOTE no catch point on {nose}: {noseWhy}");
+        }
         if (CatchPins(shipAssetsPath, out string boosterWhy, BoosterPinPart) is { } bp)
         {
             sb.Append(CatchPointBlock(bp, BoosterPinPart));
@@ -332,7 +346,7 @@ static partial class StarbaseActuators
         sb.AppendLine().AppendLine("[[fitting]]");
         sb.AppendLine(booster
             ? "# Super Heavy's catch pins, under its two lateral grid fins: their underside on the axis, booster tank part frame; out along part Y"
-            : "# the ship's catch pins: their underside on the ship's axis, nose part frame; they stand out along part Y");
+            : $"# the ship's catch pins: their underside on the ship's axis, {(part == ShipPinPart ? "nose" : "payload bay nose")} part frame; they stand out along part Y");
         Kv(sb, "part", part);
         Kv(sb, "name", (booster ? BoosterName : ShipName) + " catch pins");
         Kv(sb, "pointX", p.UndersideX); Kv(sb, "pointY", 0.0); Kv(sb, "pointZ", 0.0);
@@ -461,6 +475,10 @@ static partial class StarbaseActuators
         string Norm(string s) => s.Replace("\r\n", "\n");
         bool ok = Norm(File.ReadAllText(towers)).Contains(Norm(CatchPointBlock(pins)))
             && File.Exists(afc) && Norm(File.ReadAllText(afc)).Contains(Norm(FittingBlock(pins)));
+        foreach (string nose in ShipPinParts.Skip(1))
+            if (CatchPins(Path.Combine(modDir, "KSAStarshipAssets.xml"), out _, nose) is { } np)
+                ok &= Norm(File.ReadAllText(towers)).Contains(Norm(CatchPointBlock(np, nose)))
+                    && File.Exists(afc) && Norm(File.ReadAllText(afc)).Contains(Norm(FittingBlock(np, nose)));
         if (CatchPins(Path.Combine(modDir, "KSAStarshipAssets.xml"), out _, BoosterPinPart) is { } bp)
             ok &= Norm(File.ReadAllText(towers)).Contains(Norm(CatchPointBlock(bp, BoosterPinPart)))
                 && File.Exists(afc) && Norm(File.ReadAllText(afc)).Contains(Norm(FittingBlock(bp, BoosterPinPart)));

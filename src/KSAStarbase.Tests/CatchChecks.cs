@@ -114,7 +114,13 @@ internal static class CatchChecks
         var liveNotes = new List<string>();
         CatchDeclarationFile.Parse(live, "live", liveArms, livePoints, liveNotes);
         Check("T0: the live file also declares Super Heavy's catch point (the pins under its lateral grid fins)",
-            livePoints.Count == 2 && livePoints.Any(p => p.PartId == "KSAStarship_Prefab_BoosterTankA"), string.Join(" | ", liveNotes));
+            livePoints.Count == 3 && livePoints.Any(p => p.PartId == "KSAStarship_Prefab_BoosterTankA"), string.Join(" | ", liveNotes));
+        // The payload bay nose carries the same two pin spheres in the same part frame, so its catch point is the plain nose's under its own part.
+        CatchPointSpec? plainNose = livePoints.FirstOrDefault(p => p.PartId == "KSAStarship_Prefab_NoseA");
+        CatchPointSpec? bayNose = livePoints.FirstOrDefault(p => p.PartId == "KSAStarship_Prefab_NoseBayA");
+        Check("T0: the live file declares the payload bay nose's catch point, the plain nose's pins",
+            plainNose != null && bayNose != null && bayNose == plainNose with { PartId = bayNose.PartId },
+            bayNose == null ? "none" : bayNose.ToString());
         livePoints.RemoveAll(p => p.PartId != "KSAStarship_Prefab_NoseA");  // the ship's, as below
         TowerSpec? liveTower = ParseOne(live, "live", out List<string> liveTowerNotes);
         Check("T0: the live file's catch tables read with no note, and the tower parse skips them", liveArms.Count == 1 && livePoints.Count == 1

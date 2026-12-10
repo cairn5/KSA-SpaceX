@@ -20,7 +20,7 @@ Install it first (see [Install](#install) below), then:
 - **The tower window** (**Alt+T**, and it opens by itself near the tower) moves the arms, carriage
   and QD arm, with presets, and shows a catch as it happens.
 - **Catching the ship** needs AdvancedFlightComputer:
-  1. Choose the tower's catch as the landing target.
+  1. Choose the tower's catch as the landing target. Either nose works: both carry the catch pins.
   2. Fly the entry and the bellyflop.
   3. AFC lights the engines, flips the ship upright and flies her down between the arms. The tower
      closes the arms when she arrives, and holds her once she's settled.
@@ -28,6 +28,8 @@ Install it first (see [Install](#install) below), then:
 - **Fuel:** Mods > KSAStarship > Fuel lists the craft's tanks. Move propellant between any two
   (methalox moves CH4 and LOX together, in the mix ratio), dump a tank down to a reserve you set, and
   see where the centre of mass and the belly-flop trim end up if the ticked tanks were dumped.
+  **Set trim for entry** finds the one transfer that puts the centre of mass where the ship trims
+  at the entry angle of attack you set (55° by default, AFC's ENTRY AoA) with the flaps at rest.
 
 ## What's in it
 

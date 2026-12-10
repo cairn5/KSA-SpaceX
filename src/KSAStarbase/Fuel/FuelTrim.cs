@@ -26,8 +26,18 @@ internal static class FuelTrim
     private static AeroMesh? _mesh;
     private static int _mach = -1;
     private static double[] _cpX = [];
+    private static double _entryFor = double.NaN;
 
     internal static int MachRow;
+
+    /// <summary>The Mach of SET TRIM FOR ENTRY's centre of pressure: hypersonic, where an entry spends its range. Above about Mach 5 the stock law's centre of pressure barely moves with Mach.</summary>
+    internal const double EntryMach = 20.0;
+
+    /// <summary>The angle of attack SET TRIM FOR ENTRY trims at, deg from nose-first: AFC's ENTRY AoA, which this mod cannot read, so it is set here.</summary>
+    internal static double EntryAoaDeg = 55.0;
+
+    /// <summary>The centre of pressure's X at <see cref="EntryAoaDeg"/> and <see cref="EntryMach"/>, flaps at rest, NaN until worked out.</summary>
+    internal static double EntryCpX { get; private set; } = double.NaN;
 
     /// <summary>The nose's X in the craft frame (the aero mesh's front), NaN until worked out.</summary>
     internal static double NoseX { get; private set; } = double.NaN;
@@ -47,6 +57,9 @@ internal static class FuelTrim
         NoseX = double.NaN;
         Note = "";
         MachRow = 0;
+        EntryAoaDeg = 55.0;
+        EntryCpX = double.NaN;
+        _entryFor = double.NaN;
     }
 
     /// <summary>Works the centre of pressure out again if the craft's aero mesh or the Mach changed. <paramref name="comAsmb"/> is any reference point (the CoM).</summary>
@@ -65,11 +78,12 @@ internal static class FuelTrim
             Clear("The craft's aero mesh has no surface flow.");
             return;
         }
-        if (ReferenceEquals(aero, _for) && ReferenceEquals(mesh, _mesh) && MachRow == _mach && Note.Length == 0)
+        if (ReferenceEquals(aero, _for) && ReferenceEquals(mesh, _mesh) && MachRow == _mach && EntryAoaDeg.Equals(_entryFor) && Note.Length == 0)
             return;
         _for = aero;
         _mesh = mesh;
         _mach = MachRow;
+        _entryFor = EntryAoaDeg;
 
         (SysVector3 min, SysVector3 max) = aero.WidthBounds;
         NoseX = max.X;
@@ -87,29 +101,15 @@ internal static class FuelTrim
         double temperature = atmosphere.ComputeTemperatureAtAltitude(0.0);
         AtmosphericConditions sea = atmosphere.ComputeConditionsAtAltitude(0.0);
         double mach = MachRows[Math.Clamp(MachRow, 0, MachRows.Length - 1)];
-        double speed = mach * atmosphere.Mixture.ComputeSpeedOfSound(temperature);
-        var law = new LocalInclinationLaw((float)mach, (float)atmosphere.Mixture.ComputeGamma(temperature));
-        var friction = new SkinFrictionLaw(atmosphere.Mixture, temperature, sea.Density, speed, null);
 
-        SysVector3 belly = SysVector3.UnitZ, x = SysVector3.UnitX;
-        SysVector3 pitch = SysVector3.Cross(belly, x);
         var cp = new double[AnglesDeg.Length];
         var pool = new BufferPool();
         try
         {
             var flow = new AeroSurfaceFlow(mesh.Surface, pool);
             for (int i = 0; i < AnglesDeg.Length; i++)
-            {
-                double alpha = AnglesDeg[i] * Math.PI / 180.0;
-                // The craft moves along u = cos(a) x + sin(a) belly, so the air flows along -u.
-                SysVector3 u = (float)Math.Cos(alpha) * x + (float)Math.Sin(alpha) * belly;
-                SysVector3 flowDir = -u;
-                flow.Update(flowDir);
-                SurfaceLoads loads = law.ComputeLoads(flow, in friction, flowDir, SysVector3.Zero, comAsmb);
-                double mPitch = SysVector3.Dot(loads.MomentPerDynamicPressure, pitch);
-                double arm = SysVector3.Dot(SysVector3.Cross(x, loads.ForcePerDynamicPressure), pitch);
-                cp[i] = Math.Abs(arm) > 1e-9 ? comAsmb.X + mPitch / arm : double.NaN;
-            }
+                cp[i] = CpAt(flow, atmosphere, temperature, sea, mach, AnglesDeg[i], comAsmb);
+            EntryCpX = CpAt(flow, atmosphere, temperature, sea, EntryMach, EntryAoaDeg, comAsmb);
         }
         finally
         {
@@ -119,11 +119,31 @@ internal static class FuelTrim
         Note = "";
     }
 
+    /// <summary>The centre of pressure's X at one angle of attack from nose-first and one Mach, belly (+Z) into the air, sea-level air: where the pitch moment about <paramref name="comAsmb"/> has no arm left.</summary>
+    private static double CpAt(AeroSurfaceFlow flow, PhysicalAtmosphere atmosphere, double temperature, AtmosphericConditions sea, double mach, double aoaDeg, SysVector3 comAsmb)
+    {
+        double speed = mach * atmosphere.Mixture.ComputeSpeedOfSound(temperature);
+        var law = new LocalInclinationLaw((float)mach, (float)atmosphere.Mixture.ComputeGamma(temperature));
+        var friction = new SkinFrictionLaw(atmosphere.Mixture, temperature, sea.Density, speed, null);
+        SysVector3 belly = SysVector3.UnitZ, x = SysVector3.UnitX;
+        SysVector3 pitch = SysVector3.Cross(belly, x);
+        double alpha = aoaDeg * Math.PI / 180.0;
+        // The craft moves along u = cos(a) x + sin(a) belly, so the air flows along -u.
+        SysVector3 u = (float)Math.Cos(alpha) * x + (float)Math.Sin(alpha) * belly;
+        SysVector3 flowDir = -u;
+        flow.Update(flowDir);
+        SurfaceLoads loads = law.ComputeLoads(flow, in friction, flowDir, SysVector3.Zero, comAsmb);
+        double mPitch = SysVector3.Dot(loads.MomentPerDynamicPressure, pitch);
+        double arm = SysVector3.Dot(SysVector3.Cross(x, loads.ForcePerDynamicPressure), pitch);
+        return Math.Abs(arm) > 1e-9 ? comAsmb.X + mPitch / arm : double.NaN;
+    }
+
     private static void Clear(string note)
     {
         _for = null;
         _mesh = null;
         _cpX = [];
+        EntryCpX = double.NaN;
         Note = note;
     }
 
