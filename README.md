@@ -56,7 +56,7 @@ Install it first (see [Install](#install) below), then:
 
 | What | Needed for |
 |---|---|
-| Kitten Space Agency v2026.11.25.5949 (built against v2026.11.16.5901) | everything |
+| Kitten Space Agency v2026.12.7.6067 | everything |
 | [StarMap](https://github.com/StarMapLoader/StarMap) | the tower's moving parts, catches and cameras (KSAStarbase.dll) |
 | [KSAero](https://github.com/cairn5/KSAero) | moving flaps (optional) |
 | [AdvancedFlightComputer](https://github.com/Maximilian-Nesslauer/KSA-AdvancedFlightComputer) | flying the ship's entry, bellyflop, landing and tower catch (optional) |
