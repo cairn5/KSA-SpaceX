@@ -70,8 +70,9 @@ static partial class StarbaseActuators
     // The tower hat (2026-12-11, the user: "add a cube around the top of the tower, like a hat. the real ship flips earlier and
     // moves further out, before moving back in for catch. we are also blasting the tower with our engines"). It stands on the
     // tower box's top; its catch-side face starts at the tower's catch-side edge and leans out over the catch, so the way back in
-    // to the arms stays as it was. The size is what AFC flew offline (24 starts): 100 m and 8 deg caught all 24, 150 m (the user's
-    // first size) 21 at 8 deg and 16 upright; at 17 deg no plan held.
+    // to the arms stays as it was. The size is what AFC flew offline (24 starts): 100 m caught all 24 at 8 deg and 21 at 5 deg, 150 m
+    // (the user's first size) 21 at 8 deg and 16 upright; at 17 deg no plan held. Flown in the game: 4 of 4 caught at 8 deg, 3 of 3
+    // at 5 deg; the user kept 8 ("5 is fine, 8 better").
     const double HatHeightM = 100.0, HatWidthM = 150.0, HatLeanDeg = 8.0;
     const double HatClearAboveM = 40.0;       // AFC's CatchCorridorBuilder.ApproachCheckAboveM: the CoM on the catch axis clears the hat up to this far above the plan's end
 
