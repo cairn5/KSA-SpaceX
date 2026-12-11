@@ -9,6 +9,8 @@ Subparts (mesh data names, KSA subpart ids once the pad stem renames them):
                            collider of its own: above grade it is a 0.3 m rise over 0.41 m (a 49 deg slope),
                            and the slab box's vertical 0.3 m edge stands for it; a collider along the slope would
                            be the same 0.3 m obstacle to a wheel or a kitten
+    Floodlight             a 26 m lamp mast, four objects: one in each corner, its lamp bank turned to the tower. The mesh
+                           is only the fitting; KSAStarbase.dll makes the light (mod/KSAStarbaseLights.toml)
 
 Frame: the base's root sits at -SPEC["base_top"], so its own frame (the static object's: origin = the landmark at
 grade, +X up) has grade at 0 and the slab top at base_top, while the scene keeps the slab top at z 0, where the
@@ -75,6 +77,84 @@ def _face_up(ob):
     return ob
 
 
+def _floodlight(sb, S):
+    """One lamp mast about the world origin, its foot on the slab (z 0) and its lamps facing +X, tilted up."""
+    import bmesh
+    mb = sb.MeshBuilder()
+    h, t = S["flood_lens_z"], math.radians(S["flood_tilt"])
+    f, u, s = Vector((math.cos(t), 0, math.sin(t))), Vector((-math.sin(t), 0, math.cos(t))), Vector((0, 1, 0))
+    R = Matrix((f, s, u)).transposed()                       # local x out of the lenses, y across, z up the bank
+    lens = Vector((S["flood_lens_out"], 0, h))               # the bank's centre, on the lenses' face
+
+    def at(a, b, c):
+        return lens + f * a + s * b + u * c
+
+    # footing (through the slab, so it shows no gap), flange, tapered pole, cabinet at the foot
+    mb.box((0, 0, -0.1), (1.6, 1.6, 1.2), mat="concrete")
+    mb.tube((0, 0, 0.5), (0, 0, 0.56), 0.6, seg=8, mat="steel_grey", smooth=False)
+    mb.tube((0, 0, 0.56), (0, 0, h + 1.2), 0.36, 0.17, seg=8, mat="steel_grey", smooth=False)
+    mb.box((-0.55, 0, 1.3), (0.4, 0.8, 1.2), mat="stainless")
+    # ladder up the back of the pole, to a small railed platform behind the bank
+    zp = h - 1.5
+    for y in (-0.22, 0.22):
+        mb.beam((-0.5, y, 2.2), (-0.5, y, zp + 1.0), 0.05, 0.05, mat="steel_grey")
+    for k in range(int((zp - 2.2) / 0.6) + 1):
+        mb.beam((-0.5, -0.22, 2.4 + 0.6 * k), (-0.5, 0.22, 2.4 + 0.6 * k), 0.035, 0.035, mat="steel_grey")
+    mb.box((-0.15, 0, zp), (1.1, 2.6, 0.08), mat="grating")
+    for y in (-1.3, 1.3):
+        mb.beam((-0.7, y, zp), (-0.7, y, zp + 1.1), 0.05, 0.05, mat="yellow")
+        mb.beam((0.4, y, zp), (0.4, y, zp + 1.1), 0.05, 0.05, mat="yellow")
+        mb.beam((-0.7, y, zp + 1.1), (0.4, y, zp + 1.1), 0.05, 0.05, mat="yellow")
+    for y0, y1 in ((-1.3, -0.35), (0.35, 1.3)):              # open at the ladder
+        mb.beam((-0.7, y0, zp + 1.1), (-0.7, y1, zp + 1.1), 0.05, 0.05, mat="yellow")
+    # lamp bank: 4 x 3 square floodlights on a frame, held off the pole by two arms
+    for c in (-0.72, 0.0, 0.72):
+        mb.beam(at(-0.42, -1.5, c), at(-0.42, 1.5, c), 0.1, 0.1, mat="steel_grey")
+        for b in (-1.14, -0.38, 0.38, 1.14):
+            mb.box(at(-0.2, b, c), (0.34, 0.62, 0.58), R, mat="steel_dark")
+            mb.box(at(-0.02, b, c), (0.04, 0.52, 0.48), R, mat="lamp")
+    for b in (-0.76, 0.76):
+        mb.beam(at(-0.5, b, -1.0), at(-0.5, b, 1.0), 0.1, 0.1, mat="steel_grey")
+        mb.beam((0, 0, h), at(-0.5, b, 0.0), 0.12, 0.12, mat="steel_grey")
+    # no n-gons: Blender computes no tangents for them and the glTF exporter would drop the whole mesh's
+    bmesh.ops.triangulate(mb.bm, faces=[p for p in mb.bm.faces if len(p.verts) > 4])
+    return mb
+
+
+def floodlight_places(S):
+    """The four masts: (corner name, foot (x, y), turn about +Z that faces the lamps at the tower's axis)."""
+    (x0, x1), (y0, y1), d = S["base_x"], S["base_y"], S["flood_inset"]
+    tx, ty = S["tower_centre"]
+    out = []
+    for name, x, y in (("NE", x1 - d, y1 - d), ("NW", x0 + d, y1 - d), ("SE", x1 - d, y0 + d), ("SW", x0 + d, y0 + d)):
+        out.append((name, (x, y), math.atan2(ty - y, tx - x)))
+    return out
+
+
+def build_floodlights(sb, root, coll):
+    """The masts on the base's root, each with one slim box collider (the static object's)."""
+    import bpy
+    S = sb.SPEC
+    made = {}
+    mesh = None
+    for name, (x, y), turn in floodlight_places(S):
+        label = f"Floodlight {name}"
+        if mesh is None:
+            ob = _floodlight(sb, S).to_object(sb.SUB + "Floodlight", label, coll)
+            mesh = ob.data
+        else:
+            ob = bpy.data.objects.new(label, mesh)
+            coll.objects.link(ob)
+        ob.parent = root
+        ob.matrix_parent_inverse = root.matrix_world.inverted()
+        ob.matrix_world = Matrix.Translation((x, y, 0.0)) @ Matrix.Rotation(turn, 4, 'Z')
+        made["floodlight_" + name.lower()] = ob
+        top = S["flood_lens_z"] + 1.2
+        made["floodlight_collider_" + name.lower()] = sb.collider("Box", "Floodlight" + name, root, (x, y, 0.5 * top),
+                                                                  (0.8, 0.8, top))
+    return made
+
+
 # (column, row) -> (variant, quarter turns); the first object of each variant by name is unturned: it is the one
 # the textures are baked from (sb_uv.bake_source).
 LAYOUT = [((0, 0), "A", 0), ((1, 0), "B", 0), ((2, 0), "A", 1), ((0, 1), "B", 2), ((1, 1), "A", 3), ((2, 1), "B", 1)]
@@ -116,4 +196,5 @@ def build(sb, ctx):
     depth = 1.5
     c = Vector((0.5 * (x0 + x1), 0.5 * (y0 + y1), -0.5 * (S["base_top"] + depth) + 0.0))
     made["base_collider"] = sb.collider("Box", "BaseSlab", root, c, (x1 - x0, y1 - y0, S["base_top"] + depth))
+    made.update(build_floodlights(sb, root, coll))
     return made

@@ -20,7 +20,8 @@ namespace KSAStarbase;
 /// draws and unloads ahead of the tower code, so it works whether or not a tower is declared. So do the part cameras
 /// (<see cref="Cameras.CameraFeature"/>), the fuel page (<see cref="Fuel.FuelFeature"/>) and the payload bay doors
 /// (<see cref="Doors.DoorFeature"/>); all of them sit under the
-/// menu bar's Mods > KSAStarship (<see cref="StarshipMenu"/>).
+/// menu bar's Mods > KSAStarship (<see cref="StarshipMenu"/>). The pad's floodlights
+/// (<see cref="Lights.PadLightFeature"/>) load the same way and have no window: they follow the sun.
 /// </summary>
 [StarMapMod]
 public sealed class Mod
@@ -44,6 +45,8 @@ public sealed class Mod
         Fuel.FuelFeature.Load();
         // The payload bay doors (KSAStarshipDoors.toml) need no tower either, and catch their own exceptions.
         Doors.DoorFeature.Load();
+        // The pad's floodlights (KSAStarbaseLights.toml) need no tower either, and catch their own exceptions.
+        Lights.PadLightFeature.Load();
         Perf.Context = PerfContext;
 
         string gameVersion = VersionInfo.Current.VersionString;
@@ -163,6 +166,7 @@ public sealed class Mod
         Cameras.CameraFeature.Unload();
         Fuel.FuelFeature.Unload();
         Doors.DoorFeature.Unload();
+        Lights.PadLightFeature.Unload();
         _harmony?.UnpatchAll(HarmonyId);
         _harmony = null;
         TowerPatches.Reset();

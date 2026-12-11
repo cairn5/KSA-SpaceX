@@ -94,6 +94,13 @@ SPEC = {
     "base_top": 0.3,                     # slab top above grade = the static's SurfaceHeight
     "base_skirt": 1.2,                   # the edge slopes this far out and down into the ground
 
+    # Floodlight masts, one in each corner of the concrete base (base.py). A static object has no lights of its own:
+    # KSAStarbase.dll lights them from mod/KSAStarbaseLights.toml, which holds the same lens positions and aim.
+    "flood_inset": 1.5,                  # mast axis in from the slab's edges
+    "flood_lens_z": 25.0,                # the lamp bank's centre above the slab
+    "flood_lens_out": 0.9,               # and out from the mast's axis, toward the tower
+    "flood_tilt": 17.0,                  # deg up: between the west (22) and east (12) masts' lines to the aim point
+
     # Super Heavy (reference only, not exported)
     "booster_d": 9.0,
     "booster_h": 71.0,
@@ -112,6 +119,7 @@ PALETTE = {
     "yellow":       ((0.85, 0.65, 0.10), 0.55, 0.0),    # safety rails, hydraulic ram covers
     "grating":      ((0.30, 0.31, 0.32), 0.70, 1.0),    # floor grating / walkways
     "ref":          ((0.80, 0.30, 0.20), 0.50, 0.0),    # reference-only objects
+    "lamp":         ((0.95, 0.95, 0.93), 0.40, 0.0),    # floodlight lenses (white: their glow light shows on them)
 }
 
 
