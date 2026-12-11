@@ -35,11 +35,11 @@ internal static class CameraChecks
         Check("the tower camera aims at the carriage", tower is { Aim: not null, AimSubpart: "KSAStarbase_Subpart_Carriage", Subpart: "" });
         if (tower?.Aim is { } aim)
         {
-            // The carriage's rest pose in the tower part (KSAStarbaseAssets.xml): its aim point must sit on the booster axis.
-            doubleQuat turn = QuaternionEx.CreateFromXyzRadians(new double3(3.1416, 0.0, 1.5708));
-            double3 inTower = new double3(120.0, 8.6267, 0.0) + new double3(aim.X, aim.Y, aim.Z).Transform(turn);
-            Check("the tower camera's aim point is on the booster axis (tower Y 32)", Math.Abs(inTower.Y - 32.0) < 0.1 && Math.Abs(inTower.Z) < 0.1,
-                $"{inTower.X:F2} {inTower.Y:F2} {inTower.Z:F2}");
+            // Through the game's quaternions, so not against CI's reference assemblies (KinematicsChecks).
+            if (Environment.GetEnvironmentVariable("KSASTARBASE_NO_GAME") == "1")
+                Console.WriteLine("skip: tower camera aim (KSASTARBASE_NO_GAME=1, built against reference assemblies)");
+            else
+                TowerAim(aim);
             Check("the tower camera sits above the carriage's top travel (129 m + 7.6 m of carriage)", tower.Position.X > 136.6 && tower.Position.Y > 11.25);
         }
 
@@ -76,28 +76,42 @@ internal static class CameraChecks
 
         Check("no camera rides a forward flap any more", !mounts.Any(m => m.PartId.StartsWith("KSAStarship_Prefab_FlapForward") || m.Subpart.StartsWith("KSAStarship_Subpart_FlapForward")));
         CameraMountSpec? flap = mounts.Find(m => m.PartId == "KSAStarship_Prefab_NoseA");
-        Check("the forward flap camera is fixed on the nose on the port side, looking forward", flap is { Subpart: "", Aim: null } f
-            && f.Position.Y < 0 && f.Forward.X > 0);
+        Check("the forward flap camera is fixed on the nose on the port side, looking aft", flap is { Subpart: "", Aim: null } f
+            && f.Position.Y < 0 && f.Forward.X < 0);
         if (flap != null)
         {
             // Nose frame, from the .blend: the port forward flap's hinge runs from (10.387, -3.848, 0.144) aft along
             // (-0.9685, -0.2491, 0.0023); the flap's aftmost point is 3.92 m along it and its root's 2.69 m.
             TowerVec3 p = flap.Position;
             TowerVec3 hinge = new(-0.9685, -0.2491, 0.0023);
-            double along = TowerVec3.Dot(new TowerVec3(p.X - 10.3868, p.Y + 3.8476, p.Z - 0.1442), hinge) / hinge.Length();
-            Check("the flap camera is aft of every point of the flap along its hinge by 0.2 m or more, so no fold reaches it", along >= 3.92 + 0.2, along.ToString("F2"));
+            TowerVec3 off = new(p.X - 10.3868, p.Y + 3.8476, p.Z - 0.1442);
+            double along = TowerVec3.Dot(off, hinge) / hinge.Length();
+            // Folding turns the flap about its hinge, so a point keeps its place along the hinge and its distance from it. In those two the trailing edge is one line at
+            // every fold, from the root's aft end (2.69, 0) to the outboard corner (3.92, 2.6): the camera's distance aft of that line is its least to the flap.
+            double from = Math.Sqrt(Math.Max(0.0, TowerVec3.Dot(off, off) - along * along));
+            double clear = (2.6 * (along - 2.69) - (3.92 - 2.69) * from) / Math.Sqrt(2.6 * 2.6 + (3.92 - 2.69) * (3.92 - 2.69));
+            Check("the flap camera is 0.5 m or more aft of the flap's trailing edge at every fold", clear >= 0.5, clear.ToString("F2"));
             Check("the flap camera is just aft of the flap: within 2 m of its root's aft end", along <= 2.69 + 2.0, along.ToString("F2"));
             // The nose is a cylinder r 4.5 below X 6 and tapers to r 4.447 at X 7: 0.2 m or more off it (heat shield tiles 0.04 m).
             double r = Math.Sqrt(p.Y * p.Y + p.Z * p.Z);
             double hull = p.X <= 6.0 ? 4.5 : 4.5 - (p.X - 6.0) * 0.053;
             Check("the flap camera stands 0.25 m or more off the nose (and its tiles), and under 0.6 m", r - hull >= 0.25 && r - hull <= 0.6, (r - hull).ToString("F2"));
             Check("the flap camera is in the nose's cylinder-to-taper stretch (X 5 to 7.5)", p.X > 5.0 && p.X < 7.5, p.X.ToString("F2"));
-            // The blade at its built pose, two thirds out: in the middle of the picture (within 15 deg of the look).
-            TowerVec3 toBlade = new(9.879 - p.X, -5.695 - p.Y, -0.773 - p.Z);
-            double cos = TowerVec3.Dot(toBlade, flap.Forward) / (toBlade.Length() * flap.Forward.Length());
-            Check("the flap camera looks at the blade", cos > Math.Cos(15.0 * Math.PI / 180.0), (Math.Acos(cos) * 180 / Math.PI).ToString("F1"));
+            // It looks aft down the body (since 2026-11-30): the port aft flap's hinge (body X -10.62, which is nose X -27.12, r 4.5) near the middle of the picture.
+            TowerVec3 toAftFlap = new(-27.12 - p.X, -4.5 - p.Y, -p.Z);
+            double cos = TowerVec3.Dot(toAftFlap, flap.Forward) / (toAftFlap.Length() * flap.Forward.Length());
+            Check("the flap camera looks at the port aft flap, within 5 deg", cos > Math.Cos(5.0 * Math.PI / 180.0), (Math.Acos(cos) * 180 / Math.PI).ToString("F1"));
         }
         Check("every live camera keeps a fov inside the game's range", mounts.All(m => m.FovDeg >= 15 && m.FovDeg <= 120));
+    }
+
+    /// <summary>The carriage's rest pose in the tower part (KSAStarbaseAssets.xml): the tower camera's aim point must sit on the booster axis.</summary>
+    private static void TowerAim(TowerVec3 aim)
+    {
+        doubleQuat turn = QuaternionEx.CreateFromXyzRadians(new double3(3.1416, 0.0, 1.5708));
+        double3 inTower = new double3(120.0, 8.6267, 0.0) + new double3(aim.X, aim.Y, aim.Z).Transform(turn);
+        Check("the tower camera's aim point is on the booster axis (tower Y 32)", Math.Abs(inTower.Y - 32.0) < 0.1 && Math.Abs(inTower.Z) < 0.1,
+            $"{inTower.X:F2} {inTower.Y:F2} {inTower.Z:F2}");
     }
 
     private static void Rules()

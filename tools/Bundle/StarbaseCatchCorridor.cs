@@ -19,6 +19,8 @@ using KSA;
 ///   CatchCore holds it when ARMED; declared on the carriage, which the arms ride), every other actuator's subpart (the
 ///   QD arm, on its own subpart, so it moves with it), and the site part on the tower's pad (the launch mount). There
 ///   is no box across the gap between the arms.
+/// * One [[approachKeepOut]] table, the tower hat: air over the tower's top, not structure, that has a ship flip further
+///   out and come back in under it (TowerHat). AFC's plans keep the hull out of it; its wave-offs do not count it.
 ///
 /// Checks (PROBLEMs): every box has positive half sizes; the funnel at the arms, with the ship's lever to its pins at
 /// the upright limit, stays inside the capture box (the check AFC makes, final.md B.1); the ship hanging in the catch
@@ -65,11 +67,20 @@ static partial class StarbaseActuators
     // Keep-out margins: what AFC keeps clear of each box on top of the hull's own size.
     const double TowerMarginM = 5.0, CarriageMarginM = 3.0, ArmMarginM = 1.0, MountMarginM = 3.0, OtherMarginM = 3.0;
 
+    // The tower hat (2026-12-11, the user: "add a cube around the top of the tower, like a hat. the real ship flips earlier and
+    // moves further out, before moving back in for catch. we are also blasting the tower with our engines"). It stands on the
+    // tower box's top; its catch-side face starts at the tower's catch-side edge and leans out over the catch, so the way back in
+    // to the arms stays as it was. The size is what AFC flew offline (24 starts): 100 m caught all 24 at 8 deg and 21 at 5 deg, 150 m
+    // (the user's first size) 21 at 8 deg and 16 upright; at 17 deg no plan held. Flown in the game: 4 of 4 caught at 8 deg, 3 of 3
+    // at 5 deg; the user kept 8 ("5 is fine, 8 better").
+    const double HatHeightM = 100.0, HatWidthM = 150.0, HatLeanDeg = 8.0;
+    const double HatClearAboveM = 40.0;       // AFC's CatchCorridorBuilder.ApproachCheckAboveM: the CoM on the catch axis clears the hat up to this far above the plan's end
+
     readonly record struct Extent(double3 P, double R);
 
     /// <summary>A keep-out box in its declaring part's frame (as AFC reads it) and in the tower frame at rest (the checks).</summary>
     sealed record KeepOut(string Part, string Name, string Note, double MarginM, double3 Centre, double3 Up, double3 Along,
-        double HalfAlong, double HalfAcross, double HalfUp, double3 TowerCentre, double3 TowerUp, double3 TowerAlong, bool RidesCarriage);
+        double HalfAlong, double HalfAcross, double HalfUp, double3 TowerCentre, double3 TowerUp, double3 TowerAlong, bool RidesCarriage, bool ApproachOnly = false);
 
     sealed class Gathered
     {
@@ -156,7 +167,7 @@ static partial class StarbaseActuators
             (double3 pos, doubleQuat rot) = PlacementOf(sp);
             Gather(SubpartComponents(root, r), p => pos + p.Transform(rot), v => v.Transform(rot), _ => true, tg);
         }
-        AddBox(boxes, part, "tower lattice and crown", "the tower part's colliders and its fixed subparts'", TowerMarginM, tg, up,
+        AddBox(boxes, part, TowerBoxName, "the tower part's colliders and its fixed subparts'", TowerMarginM, tg, up,
             p => p, v => v, false, problems);
 
         // The carriage, in its own frame.
@@ -239,10 +250,16 @@ static partial class StarbaseActuators
             problems.Add($"catch corridor of {part}: no site part on its pad '{pad}' (the launch mount's keep-out box)");
 
         CheckCorridor(boxes, carriage, gp, axis, standoff, waveOffM, waveOffAcrossM, bandTop, tname, problems);
+        if (boxes.FirstOrDefault(b => b.Name == TowerBoxName) is { } lattice)
+        {
+            KeepOut hat = TowerHat(lattice, open);
+            CheckHat(hat, axis, tname, problems);
+            boxes.Add(hat);
+        }
 
         foreach (KeepOut b in boxes)
         {
-            f.AppendLine().AppendLine("[[keepOut]]");
+            f.AppendLine().AppendLine(b.ApproachOnly ? "[[approachKeepOut]]" : "[[keepOut]]");
             f.AppendLine($"# {b.Name}: {b.Note}; the declaring part's frame");
             Kv(f, "part", b.Part);
             Kv(f, "catch", tname);
@@ -256,6 +273,39 @@ static partial class StarbaseActuators
             Kv(f, "marginM", b.MarginM);
         }
         files.KeepOuts += boxes.Count;
+    }
+
+    const string TowerBoxName = "tower lattice and crown";
+
+    /// <summary>How far a box reaches from its centre toward <paramref name="d"/> (a unit vector, tower frame).</summary>
+    static double Reach(KeepOut b, double3 d) =>
+        b.HalfUp * Math.Abs(double3.Dot(b.TowerUp, d)) + b.HalfAlong * Math.Abs(double3.Dot(b.TowerAlong, d))
+        + b.HalfAcross * Math.Abs(double3.Dot(double3.Cross(b.TowerUp, b.TowerAlong), d));
+
+    /// <summary>
+    /// The hat on the tower box <paramref name="tower"/> (the tower part's frame, in which the box is upright): a box
+    /// HatWidthM wide turned HatLeanDeg about the line of the tower's top, catch-side edge, HatHeightM high along that edge.
+    /// </summary>
+    static KeepOut TowerHat(KeepOut tower, double3 open)
+    {
+        double t = HatLeanDeg * Math.PI / 180.0, c = Math.Cos(t), s = Math.Sin(t), half = HatHeightM / c / 2;
+        double3 x = double3.UnitX, edge = tower.TowerCentre + x * Reach(tower, x) + open * Reach(tower, open);
+        static double3 Unit(double3 v) => double3.Normalize(new double3(Math.Round(v.X, 4), Math.Round(v.Y, 4), Math.Round(v.Z, 4)));
+        double3 up = Unit(x * c + open * s), along = Unit(open * c - x * s);
+        double3 centre = edge + up * half - along * (HatWidthM / 2);
+        return new KeepOut(tower.Part, "tower hat", $"air over the tower's top, not structure: {Num(HatHeightM)} m high, its catch-side face leaning out {Num(HatLeanDeg)} deg from the tower's edge",
+            TowerMarginM, centre, up, along, HatWidthM / 2, HatWidthM / 2, half, centre, up, along, false, ApproachOnly: true);
+    }
+
+    /// <summary>The hat closes the catch axis high up, but not over the arms: the upright ship with its CoM up to HatClearAboveM over where it hangs clears it by its margin, as AFC checks it.</summary>
+    static void CheckHat(KeepOut hat, double3 axis, string tname, List<string> problems)
+    {
+        double hullBelowPins = ShipHullBelowM + OffsetBelowPinsM;
+        var bottom = new double3(axis.X - hullBelowPins, axis.Y, axis.Z);
+        (double clear, double at) = HullClearance(hat.TowerCentre, hat, bottom, ShipHullBelowM + ShipHullAboveM + HatClearAboveM, ShipHullRadiusM + ShipFlapReachM);
+        if (clear < 0.0)
+            problems.Add($"catch corridor of {tname}: the ship on the catch axis within {Num(HatClearAboveM)} m over the catch is {Num(-clear)} m inside the {hat.Name} box's margin ({Num(hat.MarginM)} m) at {Num(at)} m up");
+        Console.WriteLine($"  NOTE catch corridor of {tname}: the {hat.Name}, {Num(HatHeightM)} m high and leaning {Num(HatLeanDeg)} deg, clears the ship over the arms by {Num(clear)} m past its margin");
     }
 
     /// <summary>The checks of the corridor against the boxes, in the tower frame at rest (a carriage value moves the riding boxes).</summary>
@@ -417,7 +467,7 @@ static partial class StarbaseActuators
                 if (!(Len(double3.Cross(double3.Normalize(up), double3.Normalize(open))) > 0.2))
                     problems.Add($"{where}: open is not across up");
             }
-            else if (kind == "keepOut")
+            else if (kind is "keepOut" or "approachKeepOut")
             {
                 string name = t.GetValueOrDefault("name", "?");
                 if (!(N(t, "halfAlongM") > 0.0 && N(t, "halfAcrossM") > 0.0 && N(t, "halfUpM") > 0.0 && N(t, "marginM") >= 0.0))
