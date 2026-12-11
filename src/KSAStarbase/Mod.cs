@@ -26,7 +26,7 @@ namespace KSAStarbase;
 [StarMapMod]
 public sealed class Mod
 {
-    private const string TestedGameVersion = "v2026.11.16.5901";
+    private const string TestedGameVersion = "v2026.12.7.6067";
 
     /// <summary>The Harmony id, kept apart from KSAero's "ksaero" and AFC's own, so each mod unpatches only its own.</summary>
     internal const string HarmonyId = "ksastarbase";
