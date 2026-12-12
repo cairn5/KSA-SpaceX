@@ -33,10 +33,11 @@ waveOffLateM = 80
 waveOffHoverUpM = 40
 waveOffHoverOutM = 30
 funnelRadiusM = 0.8
-funnelSlope = 0.02
-funnelNeckM = 40
+funnelSlope = 0.25
+funnelNeckM = 10
 funnelTopM = 300
 funnelRadiusTopM = 90
+funnelOpenFlare = 5
 approachDecelMs2 = 0
 approachEndSpeedMs = 1
 
@@ -193,22 +194,22 @@ halfUpM = 12.05
 marginM = 3
 
 [[approachKeepOut]]
-# tower hat: air over the tower's top, not structure: 100 m high, its catch-side face leaning out 8 deg from the tower's edge; the declaring part's frame
+# tower hat: air over the tower's top, not structure: 50 m high, its catch-side face leaning out 5 deg from the tower's edge; the declaring part's frame
 part = "KSAStarbase_Prefab_TowerA"
 catch = "OLIT-1"
 name = "tower hat"
-centerX = 203.4396
-centerY = -54.0895
+centerX = 174.5399
+centerY = -59.3738
 centerZ = -0.8839
-upX = 0.9903
-upY = 0.1392
+upX = 0.9962
+upY = 0.0872
 upZ = 0
-alongX = -0.1392
-alongY = 0.9903
+alongX = -0.0872
+alongY = 0.9962
 alongZ = 0
 halfAlongM = 75
 halfAcrossM = 75
-halfUpM = 50.4914
+halfUpM = 25.0955
 marginM = 5
 
 [[fitting]]
