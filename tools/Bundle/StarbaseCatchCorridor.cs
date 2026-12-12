@@ -45,7 +45,15 @@ static partial class StarbaseActuators
     // 2026-11-30 (catch optimisation): 0.8 m at the catch point (the arms), the wave-off's own gate, not 3 m: nothing priced
     // centring above the arms, so plans came down 3 m off and centred late. The upright window that once made a narrow funnel
     // carry phantom velocity is off (UprightTiltDeg 0). The slope and flare above are unchanged.
-    const double FunnelRadiusM = 0.8, FunnelSlope = 0.02, FunnelNeckM = 40.0, FunnelTopM = 300.0, FunnelRadiusTopM = 90.0;
+    // 2026-12-12: a 14 deg cone from 10 m (slope 0.25, neck 10 m; was 0.02 and 40 m) and five times the flare on the open side (FunnelOpenFlare). The
+    // user: "the funnel is still way too tight". The flip throws the ship past the axis to the open side (20 m at 120 m on the 10:57 catch), where the
+    // old wall was 2.5 m at 60 m: the plan braked to 8 m/s by 90 m to get back in, and the three-engine floor (about a hover) never let it speed up again.
+    // Off-axis toward the open side is fine as long as the ship ends up in the right place; the arms and tower are kept out by their own boxes. The catch
+    // point's 0.8 m is unchanged. The open side's wall is FunnelOpenFlare times as far out from that 0.8 m as the far side's (the whole growth, not only the
+    // flare: the 11:45 catch rode a flare-only open wall at 31 m from 75 to 87 m up, braked hard to turn back and crawled 35 s at about a hover).
+    // Pins height above the catch point -> far side / open side: 20 m 5.8 / 25.9, 40 m 11.0 / 51.6, 60 m 16.2 / 78.0, 100 m 27.2 / 132.6.
+    const double FunnelRadiusM = 0.8, FunnelSlope = 0.25, FunnelNeckM = 10.0, FunnelTopM = 300.0, FunnelRadiusTopM = 90.0;
+    const double FunnelOpenFlare = 5.0;   // AFC's funnelOpenFlare: the open side's wall is this many times as far from the catch point's radius as the far side's (1: round)
     static readonly bool WriteCaptureBox = false;   // AFC reads the capture box only to narrow the funnel at the arms
     static readonly double UprightTiltDeg = 0.0;      // no upright window: the plan already ends upright (2026-11-29: the 3 deg window made the late plans carry phantom velocity)
     const double UprightRampM = 30.0;
@@ -73,7 +81,10 @@ static partial class StarbaseActuators
     // to the arms stays as it was. The size is what AFC flew offline (24 starts): 100 m caught all 24 at 8 deg and 21 at 5 deg, 150 m
     // (the user's first size) 21 at 8 deg and 16 upright; at 17 deg no plan held. Flown in the game: 4 of 4 caught at 8 deg, 3 of 3
     // at 5 deg; the user kept 8 ("5 is fine, 8 better").
-    const double HatHeightM = 100.0, HatWidthM = 150.0, HatLeanDeg = 8.0;
+    // 2026-12-12, the user: 50 m high, leaning 5 deg. At 100 m / 8 deg the leaning face reached to about 5 m short of the catch axis 123 m up,
+    // so a ship falling on the tower side had to be on the axis or past it from about 150 m down to 80 m: a forced sideways move at floor
+    // thrust, a throw 27-34 m past the axis and a crawl back.
+    const double HatHeightM = 50.0, HatWidthM = 150.0, HatLeanDeg = 5.0;
     const double HatClearAboveM = 40.0;       // AFC's CatchCorridorBuilder.ApproachCheckAboveM: the CoM on the catch axis clears the hat up to this far above the plan's end
 
     readonly record struct Extent(double3 P, double R);
@@ -135,6 +146,7 @@ static partial class StarbaseActuators
         Kv(f, "funnelNeckM", FunnelNeckM);
         Kv(f, "funnelTopM", FunnelTopM);
         Kv(f, "funnelRadiusTopM", FunnelRadiusTopM);
+        Kv(f, "funnelOpenFlare", FunnelOpenFlare);
         if (WriteCaptureBox)
         {
             Kv(f, "captureAlongM", CaptureAlongM);
@@ -457,6 +469,8 @@ static partial class StarbaseActuators
                 var wall = new FunnelWall(N(t, "funnelRadiusM"), N(t, "funnelSlope"), N(t, "funnelNeckM"), N(t, "funnelTopM"), N(t, "funnelRadiusTopM"));
                 if (!(wall.NeckM < wall.TopM) || !(wall.C >= 0.0))
                     problems.Add($"{where}: the funnel does not flare (c {wall.C:0.######})");
+                if (t.ContainsKey("funnelOpenFlare") && !(N(t, "funnelOpenFlare") >= 1.0))
+                    problems.Add($"{where}: funnelOpenFlare is under 1");
                 if (t.ContainsKey("captureBandBottomM") || t.ContainsKey("captureBandTopM"))
                 {
                     double bottom = N(t, "captureBandBottomM"), top = N(t, "captureBandTopM");
