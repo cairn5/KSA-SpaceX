@@ -899,22 +899,28 @@
        plate (Mach 0.5 to 2). docs/DEVELOPMENT.md has the working.
 
        THE NUMBER is LengthZ (chord, m) = area / 3 m of span. Only the chord grows, and only upward: part +Z is down the
-       stack, so the plate's lower edge stays at Z = +1 (1 m under the hinge, where the 3 x 2 m plate's was) and its span
-       stays 0.25 m to 3.25 m out (the flapReachM the tower's arms clear), so what the arms, the pins and the ground can
-       touch is as before; the new area is all above, up to 3.67 m over the hinge, 0.25 m off the skin, clear of the
-       hot stage struts (4.6 m radius) below the ring. KSA has no aero-only collider: every collider is both what stock
-       aero meshes and what touches. LocationAsmb Z = 1 - LengthZ / 2 keeps the lower edge (the check in tools/Bundle says
-       if it does not). -->
+       stack. Its span stays 0.25 m to 3.25 m out (the flapReachM the tower's arms clear).
+
+       THE FINS ARE THE CATCH PINS (the user, 2026-12-12: "on the v3 booster, the fins ARE the pins. the pins should be the
+       bottom of the fin at zero deflection"). The plate's lower edge is the lattice's own bottom, Z = +0.3 (0.3 m under the
+       hinge, half the 0.6 m deep fin), where the booster tank's two pin spheres have their underside, so at zero deflection
+       the fin and its pin land on the arm's rail together. It was at Z = +1 (where the old 3 x 2 m plate's was), 0.53 m
+       under the pins, and the plate, not the pins, met the rail first and unsprung: 3.4 g and the fins and engines broke
+       off (2026-12-12 17:22). The top cannot rise past the tank's top (the ring above it; the check in tools/Bundle), 3.93 m
+       over the hinge, so the chord is 4.2 m and the plate 12.6 m2 (it was 14 m2 with its lower edge 1 m down): inside the
+       10-16 m2 above. KSAero parks the fins at zero below 2 kPa (KSAeroSurfaces.xml), so they are at zero when caught.
+       KSA has no aero-only collider: every collider is both what stock aero meshes and what touches. LocationAsmb Z =
+       0.3 - LengthZ / 2 keeps the lower edge (the check in tools/Bundle says if it does not). -->
   <SubPart Id="KSAStarship_Subpart_GridFin" Modify="Patch">
     <Components Modify="Extend">
       <Collider Key="BladeCollider">
         <Colliders>
           <Box Key="BladeBox">
-            <LocationAsmb X="-1.75" Y="0" Z="-1.3333" />
+            <LocationAsmb X="-1.75" Y="0" Z="-1.8" />
             <Collider2Asmb X="0" Y="0" Z="0" />
             <LengthX M="3" />
             <LengthY M="0.01" />
-            <LengthZ M="4.6667" />
+            <LengthZ M="4.2" />
           </Box>
         </Colliders>
       </Collider>

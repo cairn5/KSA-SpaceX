@@ -189,8 +189,8 @@ internal static class FlapCheck
         return failures;
     }
 
-    /// <summary>The grid fin plate's lower edge under its hinge, m: where the 3 x 2 m plate's was, so the arms, pins and ground touch as before.</summary>
-    internal const double GridFinLowerEdgeM = 1.0;
+    /// <summary>The grid fin plate's lower edge under its hinge, m: the lattice's own bottom (half its 0.6 m depth), where the catch pins' underside is: the fins are the pins (2026-12-12; it was 1.0, 0.53 m under the pins).</summary>
+    internal const double GridFinLowerEdgeM = 0.3;
 
     /// <summary>The least gap, m, between the grid fin plate's root edge and the 9 m skin.</summary>
     internal const double GridFinRootGapM = 0.2;

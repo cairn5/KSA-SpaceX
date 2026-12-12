@@ -16,10 +16,21 @@
 
   Each flap's baked heat shield is a second, look-only subpart (no collider: no aero of its own),
   listed beside the flap so it turns with it.
+
+  THE PARKS (KSAero's ParkBelowKPa, 2026-12-12, the user: "force zeroing of the fins below a certain
+  dynamic pressure, overriding the plan ... add this to starship, commanding a full fold of the fins, like it
+  does IRL"). Below the pressure, with an engine lit (ParkOnlyLit), KSAero holds the surface whatever AFC or
+  anything else commands, and AFC is told so and stops counting on it; it stays held until the pressure is
+  back over 1.25 times the line, so a catch that cuts the engine keeps it. Only with an engine lit because
+  the ship's belly flop falls at 1.35-1.47 kPa and an entry starts in no air at all.
+   - Super Heavy's grid fins: zero below 2 kPa (about 58 m/s near the ground), so the fins, which are the
+     catch pins, land on the arms square: the booster passed 2 kPa about 5 s before the arms took it.
+   - Starship's flaps: folded flat against the hull (ParkFoldDeg 0) below 0.8 kPa, once the flip is done
+     (the 17:29 catch passed it about 130 m up, after its flip): the flip keeps its flaps for torque.
 -->
 <KSAeroSurfaces>
   <!-- Aft flaps, port and starboard (mirror images). -->
-  <Flap FoldRangeDeg="60.5" RestFoldDeg="60" RateDegS="30">
+  <Flap FoldRangeDeg="60.5" RestFoldDeg="60" RateDegS="30" ParkBelowKPa="0.8" ParkFoldDeg="0" ParkOnlyLit="true">
     <Subpart Id="KSAStarship_Subpart_FlapAftPort" />
     <Subpart Id="KSAStarship_Subpart_HeatShieldFlapAftPort" />
     <Subpart Id="KSAStarship_Subpart_FlapAftStarboard" />
@@ -27,7 +38,7 @@
   </Flap>
 
   <!-- Forward flaps, port and starboard. -->
-  <Flap FoldRangeDeg="60.5" RestFoldDeg="60" RateDegS="30">
+  <Flap FoldRangeDeg="60.5" RestFoldDeg="60" RateDegS="30" ParkBelowKPa="0.8" ParkFoldDeg="0" ParkOnlyLit="true">
     <Subpart Id="KSAStarship_Subpart_FlapForwardPort" />
     <Subpart Id="KSAStarship_Subpart_HeatShieldFlapForwardPort" />
     <Subpart Id="KSAStarship_Subpart_FlapForwardStarboard" />
@@ -37,7 +48,7 @@
   <!-- Super Heavy's grid fins (three, on _connectorGridFinA-C): all-moving fins about part X (the span, out
        from the hard point at the hull), flying as a flat plate collider (KSAStarshipGameData.xml); the lattice
        (the "KSA Grid Fin" geometry nodes) is only their look. KSAero's fin defaults: +/-45 deg at 30 deg/s. -->
-  <Fin>
+  <Fin ParkBelowKPa="2" ParkDeg="0" ParkOnlyLit="true">
     <Subpart Id="KSAStarship_Subpart_GridFin" />
   </Fin>
 </KSAeroSurfaces>
