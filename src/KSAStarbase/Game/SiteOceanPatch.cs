@@ -119,7 +119,10 @@ internal static class SiteOceanPatch
             new TowerVec3(centre.X, centre.Y, centre.Z),
             new TowerVec3(props.BoundingBoxAsmb.HalfWidth, props.BoundingBoxAsmb.HalfHeight, props.BoundingBoxAsmb.HalfLength));
         double margin = SiteOceanContact.MarginM(s.ComputeSurfaceVelocityBub().Length());
-        double ocean = s.Environment.OceanRadius;
+        double still = s.Environment.ClosestParent is Celestial body && body.BodyTemplate.OceanReference is { } sea
+            ? body.MeanRadius + (double)sea.Level
+            : double.NaN;
+        double ocean = SiteOceanContact.StillWaterRadiusM(s.Environment.OceanRadius, still);
         if (!SiteOceanContact.OceanBitIsFalse(situation, lowest, ocean, margin))
             return;
         Vehicle vehicle = state.ReadOnlyVehicle;
