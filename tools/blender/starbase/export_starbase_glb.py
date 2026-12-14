@@ -5,7 +5,7 @@ model/KSAStarbase.blend. tools/Bundle runs it; it doesn't save the .blend.
 
 The .blend has the site assembled in place (build_starbase.py): a root empty per prefab with every object of it
 parented under it. A root with custom property ksa_part is a vehicle part (stem KSAStarbase: the tower and the
-launch mount); one with ksa_static is a static object (stem KSAStarbasePad: the concrete base, a launch pad
+launch mount); one with ksa_static is a static object (stem KSAStarbasePad: the floodlights, a launch pad
 prefab). Each stem gets its own
 glb set, as KSA's converters want (PartAssetBundler / StaticObjectAssetBundler). This compiles KSA's layout in this
 session only, as export_glb.py does for the ship:

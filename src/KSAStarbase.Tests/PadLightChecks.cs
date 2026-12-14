@@ -24,9 +24,10 @@ internal static class PadLightChecks
     {
         List<PadLightSpec> lights = Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Live", PadLightFile.FileName)), out List<string> notes);
         Check("the live light file reads with no notes", notes.Count == 0, string.Join(" | ", notes));
-        Check("the live light file has four lights on the concrete base", lights.Count == 4 && lights.All(l => l.ObjectId == "KSAStarbasePad_Prefab_BaseA"));
-        // The slab: 65 m west to 55 m east, 40 m north and south of the mount's axis (sb_common.SPEC base_x, base_y).
-        Check("one light stands in each corner of the slab", lights.Select(l => (East: l.Position.Y > 0, North: l.Position.Z > 0)).Distinct().Count() == 4
+        Check("the live light file has four lights on the pad object", lights.Count == 4 && lights.All(l => l.ObjectId == "KSAStarbasePad_Prefab_BaseA"));
+        // The masts stand at the old slab's corners: 65 m west to 55 m east, 40 m north and south of the mount's axis
+        // (sb_common.SPEC flood_masts).
+        Check("one light stands in each corner of the site", lights.Select(l => (East: l.Position.Y > 0, North: l.Position.Z > 0)).Distinct().Count() == 4
             && lights.All(l => l.Position.Y is > -65 and < 55 && Math.Abs(l.Position.Z) < 40
                 && Math.Min(l.Position.Y + 65, 55 - l.Position.Y) < 4 && 40 - Math.Abs(l.Position.Z) < 4));
         foreach (PadLightSpec l in lights)
@@ -35,7 +36,7 @@ internal static class PadLightChecks
             foreach ((string what, double y, double top) in new[] { ("tower", -32.0, 143.0), ("stack", 0.0, 141.0) })
             {
                 double worst = 0.0;
-                for (double x = 0.3; x <= top; x += 1.0)
+                for (double x = 0.0; x <= top; x += 1.0)
                 {
                     TowerVec3 to = new(x - l.Position.X, y - l.Position.Y, -l.Position.Z);
                     worst = Math.Max(worst, Math.Acos(Math.Clamp(TowerVec3.Dot(to, l.Direction) / to.Length(), -1.0, 1.0)) * 180.0 / Math.PI);

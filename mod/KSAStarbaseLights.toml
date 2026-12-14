@@ -15,8 +15,8 @@
 #   glow        brightness of the lenses themselves (0: they stay dark; a static object has no glowing materials)
 #
 # The masts are in model/KSAStarbase.blend (tools/blender/starbase/base.py, build_floodlights): move them there and
-# here together. The pad's slab runs 65 m west, 55 m east and 40 m north and south of the launch mount's axis, its top
-# 0.3 m up; each mast stands 1.5 m in from its corner with its lenses 25 m above the slab. The tower is 32 m west of
+# here together (SPEC flood_masts). The masts stand at the corners of the old slab (65 m west, 55 m east and 40 m north
+# and south of the launch mount's axis, 1.5 m in), on the ground, with their lenses 25 m above grade. The tower is 32 m west of
 # the mount. All four aim at its axis 45 m up, so the wide beam (132 deg across) takes in the tower from foot to roof
 # and the stack on the mount.
 format = 1
@@ -24,7 +24,7 @@ format = 1
 [[light]]
 object = "KSAStarbasePad_Prefab_BaseA"
 name = "North-east"
-posX = 25.3
+posX = 25.0
 posY = 52.68
 posZ = 38.13
 aimX = 45.0
@@ -42,7 +42,7 @@ glow = 60
 [[light]]
 object = "KSAStarbasePad_Prefab_BaseA"
 name = "South-east"
-posX = 25.3
+posX = 25.0
 posY = 52.68
 posZ = -38.13
 aimX = 45.0
@@ -60,7 +60,7 @@ glow = 60
 [[light]]
 object = "KSAStarbasePad_Prefab_BaseA"
 name = "North-west"
-posX = 25.3
+posX = 25.0
 posY = -62.93
 posZ = 37.80
 aimX = 45.0
@@ -78,7 +78,7 @@ glow = 60
 [[light]]
 object = "KSAStarbasePad_Prefab_BaseA"
 name = "South-west"
-posX = 25.3
+posX = 25.0
 posY = -62.93
 posZ = -37.80
 aimX = 45.0

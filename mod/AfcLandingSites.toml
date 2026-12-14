@@ -2,8 +2,8 @@
 # Written by KSAStarship tools/Bundle (StarbaseCatch.cs) from model/KSAStarbase.blend; edit that, not this.
 
 [[site]]
-# the wave-off apron: on the base slab at "Starbase OLM A", 38 m east and 0 m north of the mount's
-# axis (the landmark); the slab top is 0.3 m above the terrain AFC queries. An AFC that reads the catch's waveOffM
+# the wave-off apron: on the ground at "Starbase OLM A", 38 m east and 0 m north of the mount's
+# axis (the landmark), at the terrain height AFC queries (there is no slab). An AFC that reads the catch's waveOffM
 # lands a waved-off ship that far from the catch axis as the tower stands (AfcCatchPoints.toml), not here; this
 # site stays for the LAND AT list and for older AFCs (the catch's divertSite)
 id = "KSAStarship.Starbase.OLMA.Apron"
