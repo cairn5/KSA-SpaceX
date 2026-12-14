@@ -49,19 +49,19 @@ internal static class OceanChecks
             Check($"{name} is not on the ground", !SiteOceanContact.OnGround(s));
     }
 
-    // The Starbase site as built: assembly +X up, the slab 65 m above the sea, the box 151 m tall with the centre of
+    // The Starbase site as built: assembly +X up, standing on the levelled Pad A 2.9 m above the sea, the box 151 m tall with the centre of
     // mass 40 m above its base.
     private static readonly TowerVec3 SiteCentre = new(35.5, 16.0, 0.0);
     private static readonly TowerVec3 SiteHalf = new(75.5, 30.0, 15.0);
-    private const double SlabAboveSeaM = 65.0;
+    private const double PadAboveSeaM = 2.9;
     private const double ComAboveBaseM = 40.0;
 
     private static void Bound()
     {
-        double r = R + SlabAboveSeaM + ComAboveBaseM;
+        double r = R + PadAboveSeaM + ComAboveBaseM;
         TowerVec3 com = new(r, 0.0, 0.0);
         double lowest = SiteOceanContact.LowestRadiusBound(com, TowerQuat.Identity, SiteCentre, SiteHalf);
-        Check("upright site: the bound is the box's base", Math.Abs(lowest - (R + SlabAboveSeaM)) < 1e-6, (lowest - R).ToString("R"));
+        Check("upright site: the bound is the box's base", Math.Abs(lowest - (R + PadAboveSeaM)) < 1e-6, (lowest - R).ToString("R"));
 
         // KSA's sphere test for the same craft: |centre| - (bounding sphere radius, body) <= ocean radius.
         double sphere = SiteHalf.Length() + SiteCentre.Length();
@@ -133,7 +133,7 @@ internal static class OceanChecks
 
     private static void Decision()
     {
-        double r = R + SlabAboveSeaM + ComAboveBaseM;
+        double r = R + PadAboveSeaM + ComAboveBaseM;
         double onLand = SiteOceanContact.LowestRadiusBound(new TowerVec3(r, 0, 0), TowerQuat.Identity, SiteCentre, SiteHalf);
         double inSea = SiteOceanContact.LowestRadiusBound(new TowerVec3(R + 20.0, 0, 0), TowerQuat.Identity, SiteCentre, SiteHalf);
         double m0 = SiteOceanContact.MarginM(0.0);
@@ -151,6 +151,20 @@ internal static class OceanChecks
         Check("a NaN bound keeps it", !SiteOceanContact.OceanBitIsFalse((byte)Situation.Bottomed, double.NaN, R, m0));
         Check("no ocean (radius 0) keeps it", !SiteOceanContact.OceanBitIsFalse((byte)Situation.Bottomed, onLand, 0.0, m0));
         Check("a NaN ocean radius keeps it", !SiteOceanContact.OceanBitIsFalse((byte)Situation.Bottomed, onLand, double.NaN, m0));
+
+        // Thin margins on the real pad: 2.9 m above still sea, 1 m fixed margin.
+        Check("on Pad A at rest it loses it (1.9 m to spare)",
+            SiteOceanContact.OceanBitIsFalse((byte)Situation.Bottomed, R + PadAboveSeaM, R, m0));
+        Check("on Pad A moving at 1 m/s it keeps it (margin 3 m)",
+            !SiteOceanContact.OceanBitIsFalse((byte)Situation.Dragging, R + PadAboveSeaM, R, SiteOceanContact.MarginM(1.0)));
+        Check("on Pad A a 2 m wave crest would keep it, if compared against",
+            !SiteOceanContact.OceanBitIsFalse((byte)Situation.Bottomed, R + PadAboveSeaM, R + 2.0, m0));
+        double still = SiteOceanContact.StillWaterRadiusM(R + 2.0, R);
+        Check("the rule compares against still sea level, not the crest", still == R
+            && SiteOceanContact.OceanBitIsFalse((byte)Situation.Bottomed, R + PadAboveSeaM, still, m0));
+        Check("no ocean here (local radius 0): no still water, it keeps it", double.IsNaN(SiteOceanContact.StillWaterRadiusM(0.0, R))
+            && !SiteOceanContact.OceanBitIsFalse((byte)Situation.Bottomed, onLand, SiteOceanContact.StillWaterRadiusM(0.0, R), m0));
+        Check("a NaN still sea level keeps it", double.IsNaN(SiteOceanContact.StillWaterRadiusM(R, double.NaN)));
     }
 
     // The bit sums against KSA's own SituationEx, for all eight situations.
