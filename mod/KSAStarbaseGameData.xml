@@ -110,20 +110,17 @@
     </InertMasses>
   </Part>
 
-  <!-- ===== The concrete base: the launch pad prefab of "Starbase OLM A" (KSAStarbaseLaunchSite.xml).
-       Its frame is the landmark at grade; the slab top is 0.3 m up, under one flat box collider (and each corner's
-       floodlight mast has a slim one of its own). A launch
-       there puts the craft's lowest collider at terrain + GroundOffset + SurfaceHeight = the slab top
-       (Vehicle.GetInitialKinematicStateForLocation), and so does SEAT TOWER's teleport, whose target is
-       within 21 m of the landmark. FootprintRadius: the pad height applies to a spawn whose centre of mass
-       is within it of the landmark (Vehicle.GetLaunchPadHeightAtDirCcf). The slab runs 65 m west, 55 m east
-       and 40 m north and south of the landmark, so 77 m reaches its farthest corner (76.3 m): no spawn over
-       the slab is put at grade, inside its collider. A craft spawned off the slab but within 77 m (40..77 m
-       north or south, or 55..77 m east) drops 0.3 m to the ground. Ground clutter is cleared to
-       FootprintRadius + 50 m = 127 m. ===== -->
+  <!-- ===== The floodlights: the launch pad prefab of "Starbase OLM A" (KSAStarbaseLaunchSite.xml).
+       Its frame is the landmark at grade. There is no slab: the object holds only the four floodlight masts (each
+       with a slim collider) and replaces the stock pad, and the craft stand on the ground itself, which
+       EarthStream levels at the real Pad A. A launch there puts the craft's lowest collider at
+       terrain + GroundOffset + SurfaceHeight = the terrain (Vehicle.GetInitialKinematicStateForLocation), and so
+       does SEAT TOWER's teleport. FootprintRadius: the reach of the pad height (here 0) from the landmark
+       (Vehicle.GetLaunchPadHeightAtDirCcf), kept at 77 m so ground clutter stays cleared to
+       FootprintRadius + 50 m = 127 m, beyond the masts. ===== -->
   <StaticObject Id="KSAStarbasePad_Prefab_BaseA" Modify="Patch">
     <GroundOffset M="0" />
-    <SurfaceHeight M="0.3" />
+    <SurfaceHeight M="0" />
     <FootprintRadius M="77" />
   </StaticObject>
 

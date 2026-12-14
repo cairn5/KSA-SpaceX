@@ -40,6 +40,7 @@ LEG_R_GRADE = 7.8
 LEG_RADIAL_TOP, LEG_RADIAL_FOOT = 2.3, 3.6      # clad section, radial depth
 LEG_TANG_TOP, LEG_TANG_FOOT = 2.4, 3.0          # clad section, tangential width (trapezoid face in the photo)
 COLLAR_Z = 1.0                                  # flush concrete collar at the foot (the clad legs run to grade)
+FOUNDATION_Z = -3.0                             # concrete runs this far below grade (mesh only; colliders stop at z 0)
 COLLAR_OUT = 0.15                               # collar margin round the clad foot
 
 # BQD hood: in the NW photo it spans 1.8 .. 7.6 m right of the ring centre, in front of the band, 12.8 .. 24.1 m
@@ -210,9 +211,11 @@ def _leg(sb, S):
     # Flush concrete collar at grade
     ha0, hb0 = _leg_half(0.0)
     ha1, hb1 = _leg_half(COLLAR_Z)
+    # (a plain wall below grade, to FOUNDATION_Z, so ground a little off the levelled pad shows no gap)
+    deep = _octagon((_leg_r(0.0), 0), ex, ey, ha0 + COLLAR_OUT, hb0 + COLLAR_OUT, 0.2, FOUNDATION_Z)
     lo = _octagon((_leg_r(0.0), 0), ex, ey, ha0 + COLLAR_OUT, hb0 + COLLAR_OUT, 0.2, -0.1)
     hi = _octagon((_leg_r(COLLAR_Z), 0), ex, ey, ha1 + 0.05, hb1 + 0.05, 0.2, COLLAR_Z)
-    mb.loft([lo, hi], mat="concrete")
+    mb.loft([deep, lo, hi], mat="concrete")
     # bearing cap at the leg top, set up into the table (the legs run straight up into the dark truss layer)
     rt = _leg_r(tb)
     cap_in = max(rt - 0.5 * LEG_RADIAL_TOP - 0.15, S["olm_opening_d"] / 2 - 0.1)    # keep it off the opening
@@ -316,7 +319,7 @@ def _bqd(sb, S):
 # --------------------------------------------------------------------------------------------------------
 def _deluge(sb, S):
     mb = sb.MeshBuilder()
-    up_lo, up_hi = (0, 0, -0.2), (0, 0, 0.25)
+    up_lo, up_hi = (0, 0, FOUNDATION_Z), (0, 0, 0.25)
     mb.tube(up_lo, up_hi, DELUGE_R + 1.5, seg=24, mat="concrete", smooth=False)                  # concrete base
     # the steel plate: a solid rim, the perforated top (water sprays up through it) inside
     mb.annulus((0, 0), 9.0, DELUGE_R, 0.25, 0.6, seg=24, mat="steel_dark", smooth=False)

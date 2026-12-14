@@ -43,8 +43,9 @@ Install it first (see [Install](#install) below), then:
 - One methalox propellant system: the header tank in the nose is kept for the landing burn.
 
 **Starbase**
-- The launch tower, the orbital launch mount and its concrete pad. They replace the stock pad at the
-  **Starbase OLM A** launch site.
+- The launch tower, the orbital launch mount and the pad floodlights. They replace the stock pad at the
+  **Starbase OLM A** launch site and stand on the real Pad A ground that EarthStream provides. Updating
+  from a build with the concrete slab: recover craft at Starbase OLM A first (there is no save migration).
 - Working tower machinery: the carriage, the quick-disconnect arm, and the chopsticks.
 - **Tower catches.** The chopsticks swing together to meet an incoming ship and close on her lifting
   pins. The rails on top of the arms are spring-loaded shock absorbers. Then the arms clamp and hold

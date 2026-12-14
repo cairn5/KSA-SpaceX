@@ -76,11 +76,11 @@ def build(only=None, force=False):
     cx, cy = sb.SPEC["tower_centre"]
     ctx["tower_root"] = sb.part_root(sb.STEM + "_Prefab_TowerA", "Tower", ctx["coll_tower"], (cx, cy, 0))
     # The launch mount is a vehicle part again, the root of the site vehicle (the tower hangs on it); the stock
-    # pad at "Starbase OLM A" gives way to a plain concrete base (a static object) for that vehicle to stand on.
+    # pad at "Starbase OLM A" gives way to a static object that holds only the floodlights; the vehicle stands on the
+    # ground, which EarthStream levels there.
     ctx["mount_root"] = sb.part_root(sb.STEM + "_Prefab_MountA", "Mount", ctx["coll_mount"], (0, 0, 0))
-    # The base's own frame has grade at 0 and its top at base_top; in the scene its top is z 0 (base.py).
-    ctx["base_root"] = sb.static_root(sb.PAD_STEM + "_Prefab_BaseA", "Base", ctx["coll_base"],
-                                      (0, 0, -sb.SPEC["base_top"]))
+    # The base's own frame has grade at 0, as the scene does (base.py).
+    ctx["base_root"] = sb.static_root(sb.PAD_STEM + "_Prefab_BaseA", "Base", ctx["coll_base"], (0, 0, 0))
 
     # Reference Super Heavy + Starship on the mount (not exported)
     S = sb.SPEC
@@ -190,10 +190,11 @@ def _declare(sb, ctx):
         "boosterAxis": [0.0, 0.0, 0.0],          # world: the mount's axis at grade
         "pad": "Starbase OLM A",
         # Where AFC lands a ship the catch waves off (Bundle writes it to AfcLandingSites.toml, and names it as
-        # the catch's divertSite in AfcCatchPoints.toml): on the base slab east of the mount, out along the
-        # open end of the chopsticks (the tower is to the west, the arms reach about 14 m east of the axis when
-        # closed). The mount's deluge plate and feed lines reach 13 m east, so 38 m east leaves 20 m beside a
-        # 9 m ship, and 12.5 m to the slab's east edge (55 m). World metres from the mount axis (x east, y north).
+        # the catch's divertSite in AfcCatchPoints.toml): on the ground east of the mount, out along the open end
+        # of the chopsticks (the tower is to the west, the arms reach about 14 m east of the axis when closed). The
+        # mount's deluge plate and feed lines reach 13 m east, so 38 m east leaves 20 m beside a 9 m ship. World
+        # metres from the mount axis (x east, y north). TODO: 38 m east sits on the real pad's edge step (about
+        # 1.4 m); move it onto the levelled Pad A once its outline is settled (EarthStream flatten polygon).
         "divertPad": {"id": "KSAStarship.Starbase.OLMA.Apron", "name": "Starbase OLM A apron",
                       "group": "Starbase", "at": [38.0, 0.0], "usableRadius": 15.0},
     })

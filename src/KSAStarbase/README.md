@@ -21,7 +21,8 @@ mod's folder, so the KSAStarship folder is found whatever it is called. In that 
 
 The mount and the tower are one craft: the mount is the root, the tower hangs on the mount's `_connectorTower` by its
 `_connectorMount`, 32 m west, corner-on, as modelled (KSAStarship `vehicles/starbase/vehicle.xml`). It stands on the
-plain concrete base that replaces the stock pad at "Starbase OLM A" (`mod/KSAStarbaseLaunchSite.xml`). A stack goes
+ground at "Starbase OLM A", which EarthStream levels at the real Pad A; a static object that holds only the floodlights
+replaces the stock pad there (`mod/KSAStarbaseLaunchSite.xml`). A stack goes
 on the mount's `_connectorBooster`, whose decoupler is the release.
 
 - **Launch.** Launch the site craft at "Starbase OLM A". A launch puts its centre of mass over the landmark, so with
@@ -38,7 +39,7 @@ on the mount's `_connectorBooster`, whose decoupler is the release.
 
 ## The pad's floodlights
 
-A lamp mast stands in each corner of the concrete base (`model/KSAStarbase.blend`, built by `build_floodlights` in
+A lamp mast stands at each corner of the site (where the old concrete slab's corners were) (`model/KSAStarbase.blend`, built by `build_floodlights` in
 `tools/blender/starbase/base.py`), its lamps 25 m up and turned to the tower. A static object cannot hold lights, so
 the DLL adds them when the game draws the base (`Lights/PadLightFeature.cs`), the way Maximilian Neßlauer's Andoya
 Spaceport lights its pad. They need no craft on the pad. They start to come on with the sun 8° above the horizon
@@ -171,7 +172,9 @@ EntryAssembly = "KSAStarbase"
 Without the DLL the tower parts still load but nothing moves, no poses are saved and there is no window, with no log
 line to say so. The vent plume needs the DLL as well: without it `KSAStarshipVents.xml` loads but nothing spawns it.
 Before taking `KSAStarbaseLaunchSite.xml` out of `mod.toml`, recover any craft standing at Starbase OLM A: it was
-saved on the 0.3 m slab and would load inside the stock pad's colliders.
+saved on the ground where the stock pad stands and would load inside the stock pad's colliders. Updating from a
+build with the 0.3 m slab: recover craft at Starbase OLM A first. There is no save migration; a craft saved on the
+slab (65 m above the sea before EarthStream) loads about 62 m up, asleep, until woken.
 
 For the vent alone, leave `KSAStarbaseTowers.toml` out of the deployed folder: then no tower patches load.
 

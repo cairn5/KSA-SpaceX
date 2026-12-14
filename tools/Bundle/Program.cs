@@ -142,7 +142,7 @@ static int ExportBlend(string repo, string blend, string source, string script)
 
 // The launch tower set: model/KSAStarbase.blend -> model/source/KSAStarbase*_*.glb
 // (tools/blender/starbase/export_starbase_glb.py), one glb set per stem: KSAStarbase (the tower and the launch
-// mount, vehicle parts) and KSAStarbasePad (the concrete base, a static object: the launch pad prefab). Each becomes
+// mount, vehicle parts) and KSAStarbasePad (the floodlights, a static object: the launch pad prefab). Each becomes
 // mod/<stem>Assets.xml with its meshes and palette texture set; the tower's actuators become
 // mod/KSAStarbaseTowers.toml, which the mod's own KSAStarbase.dll reads (StarbaseActuators.cs).
 static bool BundleStarbase(string repo, string source, string mod, string ksaDir, bool export)

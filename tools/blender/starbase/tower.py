@@ -254,8 +254,8 @@ def build(sb, ctx):
     # TowerBase: grade .. 27.5 (concrete piers, ground floor, clad mezzanine, deck, three steel bays)
     # =========================================================================================================
     mb = sb.MeshBuilder()
-    # plinth under the whole footprint
-    mb.box((0, 0, -0.25), (2 * a + 2.0, 2 * a + 2.0, 0.7), mat="concrete")
+    # plinth under the whole footprint, 3 m into the ground (mesh only; the colliders stop at grade)
+    mb.box((0, 0, -1.45), (2 * a + 2.0, 2 * a + 2.0, 3.1), mat="concrete")
     # concrete corner piers, then clad column stubs up to the deck
     for su in (-1, 1):
         for sw in (-1, 1):

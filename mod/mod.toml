@@ -3,7 +3,7 @@ name = "KSAStarship"
 # Part definitions, loaded by the game itself. The assets file is written by tools/Bundle from
 # model/source; the game data patches it, so it loads second. The RCS wiring is written by tools/Bundle too.
 # The Starbase launch tower set (model/KSAStarbase.blend) follows the same order: Bundle writes the tower and
-# launch mount parts (one vehicle: vehicles/starbase) and the concrete base (a static object), the game data
+# launch mount parts (one vehicle: vehicles/starbase) and the floodlight masts (a static object; the site stands on EarthStream's ground), the game data
 # patches them, and the launch site file puts the base in place of the stock pad at "Starbase OLM A".
 # KSAStarbase.dll (src/KSAStarbase, loaded by StarMap) moves the tower's
 # chopsticks, carriage and QD arm, from KSAStarbaseTowers.toml beside this file (Bundle writes it).
@@ -16,7 +16,10 @@ name = "KSAStarship"
 # never hand-edit the deployed copy (the next copy of mod/ would undo the edit without a word).
 #   * The launch site file replaces the stock Starbase pad in every save with this mod.
 #   * To turn the site off, comment out its line below. First recover any craft standing at Starbase OLM A:
-#     it was saved on the 0.3 m slab and would load inside the stock pad's colliders.
+#     it was saved on the ground where the stock pad stands and would load inside the stock pad's colliders.
+#   * Updating from a build with the 0.3 m slab (65 m above the sea before EarthStream): recover any craft at
+#     Starbase OLM A first. There is no save migration: a craft saved on the slab loads about 62 m up, asleep,
+#     until woken.
 #   * To turn the DLL off, comment out the [StarMap] lines. A site craft then keeps its parts but loses SEAT
 #     TOWER, the tower's actuation and the release hand-over, and the vent plume.
 # `dotnet run --project tools/Bundle -- merge` runs the game's patch merge over stock Core and every file

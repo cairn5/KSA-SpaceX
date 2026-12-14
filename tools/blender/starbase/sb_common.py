@@ -25,7 +25,7 @@ import bpy
 from mathutils import Matrix, Vector
 
 STEM = "KSAStarbase"                     # the vehicle parts: the tower and the launch mount
-PAD_STEM = "KSAStarbasePad"              # the concrete base: a static object (launch pad prefab), its own glb set
+PAD_STEM = "KSAStarbasePad"              # the floodlights: a static object (launch pad prefab), its own glb set
 SUB = STEM + "_Subpart_"
 
 # --------------------------------------------------------------------------------------------------------
@@ -86,18 +86,17 @@ SPEC = {
     # each other along the tower-mount axis (build_starbase._connect).
     "tower_joint": (-22.5, 0.0, 0.0),
 
-    # The concrete base (a static object at "Starbase OLM A", base.py): a rectangle of 40 m tiles, its top
-    # SurfaceHeight above grade. Why this extent: base.py's docstring.
-    "base_x": (-65.0, 55.0),             # west .. east edge (m from the mount axis)
-    "base_y": (-40.0, 40.0),             # south .. north edge
-    "base_tile": 40.0,
-    "base_top": 0.3,                     # slab top above grade = the static's SurfaceHeight
-    "base_skirt": 1.2,                   # the edge slopes this far out and down into the ground
+    # The base (a static object at "Starbase OLM A", base.py): no slab any more. The vehicle and the masts stand
+    # on the ground itself (EarthStream levels the real Pad A to one height), so the static's top is grade.
+    "base_top": 0.0,                     # = the static's SurfaceHeight
 
-    # Floodlight masts, one in each corner of the concrete base (base.py). A static object has no lights of its own:
-    # KSAStarbase.dll lights them from mod/KSAStarbaseLights.toml, which holds the same lens positions and aim.
-    "flood_inset": 1.5,                  # mast axis in from the slab's edges
-    "flood_lens_z": 25.0,                # the lamp bank's centre above the slab
+    # Floodlight masts (base.py). A static object has no lights of its own: KSAStarbase.dll lights them from
+    # mod/KSAStarbaseLights.toml, which holds the same lens positions and aim. Mast foot (x east, y north), m from
+    # the mount axis: the old slab's corners, 1.5 m in. Where they stand on the real pad is still to be decided
+    # (the SE one is off the levelled pad, on ground about 2 m lower).
+    "flood_masts": {"NE": (53.5, 38.5), "NW": (-63.5, 38.5), "SE": (53.5, -38.5), "SW": (-63.5, -38.5)},
+    "flood_footing": 3.0,                # footings and mast colliders run this far below grade
+    "flood_lens_z": 25.0,                # the lamp bank's centre above grade
     "flood_lens_out": 0.9,               # and out from the mast's axis, toward the tower
     "flood_tilt": 17.0,                  # deg up: between the west (22) and east (12) masts' lines to the aim point
 

@@ -44,7 +44,7 @@ VIEWS = {
 }
 PREFABS = [("KSAStarbase_Prefab_TowerA.glb", "KSAStarbase", (*sb.SPEC["tower_centre"], 0.0)),
            ("KSAStarbase_Prefab_MountA.glb", "KSAStarbase", (0.0, 0.0, 0.0)),
-           ("KSAStarbasePad_Prefab_BaseA.glb", "KSAStarbasePad", (0.0, 0.0, -sb.SPEC["base_top"]))]
+           ("KSAStarbasePad_Prefab_BaseA.glb", "KSAStarbasePad", (0.0, 0.0, 0.0))]
 
 
 def _material(stem, tset, cache):
