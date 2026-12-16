@@ -244,6 +244,32 @@ numbers are the ones to trust.
 
 ![preview](../preview.png)
 
+## V3 steel
+
+The body, nose, booster tank and booster bay use the V3 finish in
+`tools/blender/starship_steel.py`. The baked maps carry the seams, brown spot rows and
+shallow relief. Preserve the continuous highlight across the barrel when editing the
+material. The separate flap finish still uses the earlier bake adjustments.
+
+After baking, compare the same surfaces in both lighting setups from the repository root.
+
+```text
+blender -b model/KSAStarship.blend --python-exit-code 1 -P tools/blender/steel_preview.py -- studio
+blender -b model/KSAStarship.blend --python-exit-code 1 -P tools/blender/steel_preview.py -- orbit
+```
+
+Each command writes two PNGs under `artifacts/`. The orbital study uses Cycles and a
+sunlit blue sphere. Check for pale dots against black space and loss of ring definition
+in the reflection. The studio view shows whether the brown spots survive texture filtering.
+
+With StarMap, `SteelFeature` resolves the four non-streaming PBR handles after texture
+binding. `SteelReflection` adds a soft, sunlit Earth disc and rim to these materials in
+both mesh passes. Its inputs are the nearby planet's radius and position, the sun,
+view, normal, roughness and metallic fraction. It uses an Earth-sized atmosphere check
+and fades in with the game's atmospheric falloff. It does not sample terrain or clouds.
+When EarthStream owns part shader compilation, the hook feeds its building splice
+the modified shader source. With the DLL disabled the baked materials use stock lighting.
+
 ## Building from source
 
 Git holds only source: the .blend files, the scripts, the hand-written mod files and the craft. Everything

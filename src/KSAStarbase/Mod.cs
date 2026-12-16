@@ -33,6 +33,9 @@ public sealed class Mod
 
     private static Harmony? _harmony;
 
+    [StarMapImmediateLoad]
+    public void OnImmediateLoad(KSA.Mod mod) => SteelFeature.Load();
+
     [StarMapAllModsLoaded]
     public void OnFullyLoaded()
     {
@@ -162,6 +165,7 @@ public sealed class Mod
     {
         Perf.Flush();
         Perf.Reset();
+        SteelFeature.Unload();
         Vent.VentFeature.Unload();
         Cameras.CameraFeature.Unload();
         Fuel.FuelFeature.Unload();

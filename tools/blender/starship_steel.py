@@ -16,7 +16,7 @@ Layers
   * Grid: welded barrel rings (every Ring Height) and internal stringers
     (Stringers around), each a soft Gaussian dip. Each line gets its own
     strength and fades in and out along its length; none vanish entirely.
-  * Spot welds: a faint line of dimples down every stringer.
+  * Spot welds: brown rows down each stringer and paired along V3 barrel joints.
   * Large-scale unevenness: low-detail 3D noise, waves over several panels.
   * Segment variants: the skin is cut into tiles (Tile Bays stringer bays x one
     ring). Most are plain; a few carry greebles, mostly small dark crisp marks
@@ -84,6 +84,7 @@ INPUTS = [  # (panel, name, type, default, min, max, description)
     ("Grid", "Tall Ring Ripples", F, 1, 0, 10, "Nose: waves up each tall-ring panel, within its one sheet (no cell edges)"),
     ("Spot Welds", "Weld Pitch", F, 0.05, 0.005, 1, "Spacing of spot welds down a stringer (m)"),
     ("Spot Welds", "Weld Radius", F, 0.006, 0.001, 0.05, "(m)"),
+    ("Spot Welds", "Spot Colour", F, 0, 0, 1, "Brown spot welds on the bare sheets"),
     ("Spot Welds", "Weld Depth", F, 0.00015, 0, 0.005, "Dimple depth (m); keep faint"),
     ("Unevenness", "Unevenness", F, 0.02, 0, 0.3, "Amplitude of large-scale skin waviness (m)"),
     ("Unevenness", "Unevenness Scale", F, 0.22, 0, 10, "Noise frequency per metre (0.22 = waves over several panels)"),
@@ -411,7 +412,15 @@ def build_group():
     nW = M('ROUND', div(G("Ring Height"), G("Weld Pitch")))  # whole number per ring: no seam at the welds
     wv = mul(r, nW)
     wdv = mul(sub(M('FRACT', wv), 0.5), div(G("Ring Height"), nW))
-    welds = lbl(mul(mul(gauss(length2(mul(es, bayW), wdv), G("Weld Radius")), G("Weld Depth")),
+    spotDistance = length2(mul(es, bayW), wdv)
+    # Paired rows beside barrel joints. Use an integral count so they close around the hull.
+    around = mul(es, 5.0)
+    across = mul(sub(around, M('ROUND', around)), div(bayW, 5.0))
+    beside = length2(across, sub(dR, 0.049))
+    spotDistance = mn(spotDistance, add(beside, mx(planar, mx(in2, in3))))
+    spot = mul(smooth(div(spotDistance, G("Weld Radius")), 0.65, 1.15, 1.0, 0.0),
+               mul(G("Spot Colour"), sub(1.0, G("Plain"))))
+    welds = lbl(mul(mul(gauss(spotDistance, G("Weld Radius")), G("Weld Depth")),
                     madd(strS, 0.6, 0.4)), "spot weld depth")
 
     # ---------------- unevenness ----------------
@@ -748,7 +757,8 @@ def build_group():
     steel = new('ShaderNodeVectorMath', operation='SCALE')
     L.new(G("Steel Color"), steel.inputs[0]); L.new(tint, steel.inputs['Scale'])
     roll = noise(vmul(P, (25.0, 25.0, 0.6)), 1.0, 6.0, 0.6, "roll streaks")
-    rough = add(G("Roughness"), add(mul(rand_pm(roll), G("Roughness Streaks")), mul(rand_pm(ringRand), 0.03)))
+    ringSheen = madd(planar, sub(0.03, G("Roughness Streaks")), G("Roughness Streaks"))
+    rough = add(G("Roughness"), add(mul(rand_pm(roll), G("Roughness Streaks")), mul(rand_pm(ringRand), ringSheen)))
     rough = add(rough, mul(rand_pm(panC), G("Panel Roughness Random")))
     # a stain tints and dims the reflection; much roughness and it catches the sky and goes white
     rough = lbl(madd(streaks, 0.04, rough), "steel roughness")
@@ -785,6 +795,8 @@ def build_group():
     col = mixc(grime, col, gcol, "weld grime")
     col = mixc(weldLine, col, G("Oxidation Color"), "weld line")
     col = mixc(dirt, col, G("Dirt Color"), "dirt")
+    # Heat marks in steel stay metallic. Diffuse dots turn white when lit against black space.
+    col = mixc(spot, col, G("Mark Brown"), "brown spot welds")
     # rust or darker, picked per 12 cm cell so each mark mostly gets one colour
     pickR = white(xyz(M('FLOOR', div(fu, 0.12)), M('FLOOR', div(z, 0.12)), 83.0), "mark rust pick").outputs['Value']
     cut = sub(1.0, G("Rust Frequency"))
@@ -1111,7 +1123,19 @@ FLAP_OVERRIDES = {  # flaps: a flat grid in the flap's own plane, smaller cells 
 }
 
 
-NOSE_OVERRIDES = {  # the nose: its three sections, a touch rougher, greebles off for now
+# Continuous reflections over the V3 barrel. Keep colour and relief independent so
+# the rows remain visible when the grazing highlight passes over the welds.
+V3_STEEL = {
+    "Pillow": 0, "Nose Panel Pillow": 0, "Unevenness": 0.002, "Panel Roughness Random": 0,
+    "Stringer Groove Depth": 0.00006, "Ring Groove Width": 0.032, "Ring Groove Depth": 0.00045,
+    "Weld Depth": 0.00004, "Spot Colour": 1, "Weld Pitch": 0.078, "Weld Radius": 0.013,
+    "Weld Line": 1, "Weld Line Width": 0.011, "Oxidation Color": (0.075, 0.045, 0.028, 1),
+    "Mark Brown": (0.070, 0.026, 0.012, 1), "Ring Grime": 0.18, "Groove Dirt": 0.025,
+    "Roughness": 0.235, "Roughness Streaks": 0.009, "Ring Tint Random": 0.012,
+}
+
+
+NOSE_OVERRIDES = {  # the nose: same finish across its three sections, greebles off
     # bottom: the constant-radius part, the body's rings carried on (3 rings, ending where the taper
     # starts); then the rest up to the heat shield's hoop (x 29.84) split 2 : 1 along the surface:
     # the tall ring, then a short band of square panels disappearing under the shield
@@ -1119,11 +1143,7 @@ NOSE_OVERRIDES = {  # the nose: its three sections, a touch rougher, greebles of
     # square panels, four bays wide, their seams a quarter panel off the tall ring's)
     "Nose Sections": 1, "Section 1 End": 21.93, "Section 2 End": 27.25,
     "Middle Panel Bays": 4, "Top Panel Bays": 4, "Top Panel Height": 1.3, "Top Panel Offset": 0.25,
-    "Roughness": 0.33, "Groove Dirt": 0.35, "Weld Line": 0.5,     # seams read as dark lines, as in the photo
-    # the barrel's oil-canning (BODY_OVERRIDES) on the nose too; above the rings one sheet per panel
-    "Nose Panel Pillow": 0.04, "Tall Ring Ripples": 3, "Oil-can Rows": 3, "Pillow": 0.006,
-    # weld grime in patches on the ring welds and the big panels' vertical seams, as strong as the body's
-    "Seam Grime": 1.0, "Ring Grime": 1.35, "Ring Grime Bias": 6.8, "Grime Width Below": 0.38, "Unevenness": 0.025, "Unevenness Scale": 0.45, "Panel Roughness Random": 0.04,
+    **V3_STEEL, "Seam Grime": 1.0,
     "Doubler Chance": 0, "Port Chance": 0, "Ladder Chance": 0, "Bay Group Chance": 0, "Dash Row Chance": 0,
     "Fleck Density": 0, "Spacers per Ring": 0, "Dense Ring Chance": 0, "Dense Bottom Rings": 0, "Ridged Ring": 0,
 }
@@ -1131,9 +1151,8 @@ NOSE_OVERRIDES = {  # the nose: its three sections, a touch rougher, greebles of
 NOSE_BASE = NOSE_OVERRIDES["Section 1 End"] - 3 * 1.83
 
 
-BODY_OVERRIDES = {  # the fins' character on the barrel: smaller oil-canning cells, livelier waviness,
-    # each sheet its own sheen
-    "Oil-can Rows": 3, "Pillow": 0.004, "Unevenness": 0.025, "Unevenness Scale": 0.45, "Panel Roughness Random": 0.04,
+BODY_OVERRIDES = {
+    **V3_STEEL,
     "Greeble Relief": 0, "Greebles On Hull": 0,   # its greebles are geometry (greebles.py)
 }
 
