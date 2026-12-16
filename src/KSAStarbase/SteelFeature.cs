@@ -1,0 +1,87 @@
+using System.Text;
+using Brutal.Logging;
+using Brutal.ShaderCApi;
+using Brutal.VulkanApi;
+using HarmonyLib;
+using KSA;
+using RenderCore;
+using RenderCore.Shaders;
+
+namespace KSAStarbase;
+
+internal static class SteelFeature
+{
+    private const string Id = "ksastarship.steel";
+    private static readonly Harmony Hooks = new(Id);
+    private static int[] _handles = [];
+
+    public static void Load()
+    {
+        try
+        {
+            Hooks.Patch(AccessTools.DeclaredMethod(typeof(ModLibrary), nameof(ModLibrary.Bind)),
+                postfix: new HarmonyMethod(typeof(SteelFeature), nameof(AfterBind)));
+        }
+        catch (Exception ex) { Warn(ex.Message); }
+    }
+
+    public static void Unload()
+    {
+        Hooks.UnpatchAll(Id);
+        _handles = [];
+    }
+
+    private static void Warn(string reason) =>
+        DefaultCategory.Log.Warning($"[KSAStarship] Using stock steel lighting: {reason}");
+
+    private static void AfterBind()
+    {
+        try
+        {
+            string[] names = ["Body", "Nose", "BoosterTank", "BoosterBay"];
+            int[] handles = names.Select(name => ModLibrary.Get<TextureReference>($"KSAStarship_{name}_PBR"))
+                .Where(t => t.IsBound && !t.Stream && t.Mod?.Id == "KSAStarship" && t.BindlessHandle > 0)
+                .Select(t => t.BindlessHandle).Distinct().ToArray();
+            if (handles.Length != names.Length) { Warn("missing steel textures"); return; }
+            if (_handles.Length != 0) { _handles = handles; return; }
+            var compile = AccessTools.DeclaredMethod(typeof(ShaderReference),
+                nameof(ShaderReference.CompileVariantWithCustomOptions), [typeof(CompileOptions)]);
+            // EarthStream already compiles these variants itself. Feed its public splice
+            // the augmented source so its glow and fade still run in the same module.
+            var city = Harmony.GetPatchInfo(compile)?.Prefixes.FirstOrDefault(p =>
+                p.PatchMethod.DeclaringType?.FullName == "EarthStream.Shader.PartGlowHook");
+            if (city != null)
+            {
+                var type = city.PatchMethod.Module.Assembly.GetType("EarthStream.Shader.PartGlowPatch", true);
+                var build = AccessTools.DeclaredMethod(type, "Build");
+                if (build?.GetParameters() is not [_, { ParameterType: var text }] || text != typeof(string))
+                { Warn("unknown EarthStream version"); return; }
+                Hooks.Patch(build, prefix: new HarmonyMethod(typeof(SteelFeature), nameof(BeforeCity)));
+            }
+            else
+                Hooks.Patch(compile, prefix: new HarmonyMethod(typeof(SteelFeature), nameof(BeforeCompile)));
+            _handles = handles;
+            DefaultCategory.Log.Info($"[KSAStarship] Orbital steel enabled (EarthStream: {city != null}).");
+        }
+        catch (Exception ex) { Warn(ex.Message); }
+    }
+
+    private static void BeforeCity(ref string __1) =>
+        __1 = SteelReflection.Insert(__1, _handles) ?? __1;
+
+    private static bool BeforeCompile(ShaderReference __instance, CompileOptions options, ref VkShaderModule? __result)
+    {
+        if (__instance.Id is not ("PrePassIndirectFrag" or "MeshIndirectFrag") || __instance.Mod?.Id != "Core")
+            return true;
+        try
+        {
+            string path = Path.GetFullPath(__instance.ModPath);
+            string? source = SteelReflection.Insert(File.ReadAllText(path), _handles);
+            if (source == null) { Warn("mesh shader changed"); return true; }
+            __result = ShaderModuleUtils.FromString(KSA.Program.GetRenderer()!.Device, Encoding.UTF8.GetBytes(source),
+                VkShaderStageFlags.FragmentBit, options, Encoding.UTF8.GetBytes(path + "\0"));
+            return __result == null;
+        }
+        catch (Exception ex) { Warn(ex.Message); return true; }
+    }
+}
