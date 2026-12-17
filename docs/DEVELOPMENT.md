@@ -244,6 +244,46 @@ numbers are the ones to trust.
 
 ![preview](../preview.png)
 
+## V3 steel
+
+The body, nose, booster tank and booster bay use the V3 finish in
+`tools/blender/starship_steel.py`. The baked maps carry the seams, brown spot rows and
+shallow relief. Preserve the continuous highlight across the barrel when editing the
+material. The separate flap finish still uses the earlier bake adjustments.
+
+After baking, compare the same surfaces in both lighting setups from the repository root.
+
+```text
+blender -b model/KSAStarship.blend --python-exit-code 1 -P tools/blender/steel_preview.py -- studio
+blender -b model/KSAStarship.blend --python-exit-code 1 -P tools/blender/steel_preview.py -- orbit
+```
+
+Each command writes two PNGs under `artifacts/`. The orbital study uses Cycles and a
+sunlit blue sphere. Check for pale dots against black space and loss of ring definition
+in the reflection. The studio view shows whether the brown spots survive texture filtering.
+
+Enable **Cubemap Reflections (Experimental)** in KSA graphics settings and restart.
+With StarMap, `SteelFeature` resolves four non-streaming PBR handles after texture
+binding. The mesh pre-pass carries the followed vessel's probe flag through the PBR
+target's spare alpha value 254 on ordinary steel pixels. The deferred lighting pass
+then uses KSA's filtered scene capture in place of its standard sky reflection.
+Forward rendering already supports the probe. EarthStream's building shader hook
+receives the same mesh change when present.
+
+KSA excludes the followed vessel from its capture. With no capture or the option
+off, stock lighting applies. The Cycles sphere above is only a material study.
+The game has no synthetic blue layer. Check the ground-facing side in daylight
+and the passage of coastlines and clouds across the steel in low orbit.
+
+For the followed Starship or booster, `ProbeBudget` limits the default single-face
+capture to 12 updates per second when the surroundings change slowly. KSA's
+`Idle` keeps the existing cube and skips both rendering and filtering until the
+next update. The face order stays intact. A metre of movement or 0.5% of altitude,
+whichever is larger, triggers an earlier capture. KSA still controls initialisation,
+target changes and manual multi-face updates. Moving vehicles or fast clouds can
+lag by about half a second at rest. Look for `Adaptive cubemap updates enabled`
+in the log to confirm the hook installed.
+
 ## Building from source
 
 Git holds only source: the .blend files, the scripts, the hand-written mod files and the craft. Everything

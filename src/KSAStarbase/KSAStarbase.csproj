@@ -23,6 +23,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Reference Include="$(KsaDir)\Brutal.ShaderC.dll;$(KsaDir)\Brutal.Vulkan.dll">
+      <Private>false</Private>
+    </Reference>
     <Reference Include="KSA">
       <HintPath>$(KsaDir)\KSA.dll</HintPath>
       <Private>false</Private>

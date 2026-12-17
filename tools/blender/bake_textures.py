@@ -14,9 +14,9 @@ same. The copies go again afterwards; the .blend is left as it was (not saved).
 
 The game's raster shading is not Cycles: stock KSA metal sits at roughness ~0.4-0.7 (median 0.5) and its
 normal maps tilt up to ~0.6 at panel edges, where the steel's true-to-scale grooves (2 mm deep, 9 cm
-wide) tilt 0.04 and read flat, and roughness 0.28 reads as polished chrome under the sun. So the bake
-sets GAME_PBR on the steel for the PBR pass and scales the RELIEF inputs by RELIEF_GAIN for the normal
-pass. With metallic 1 the base colour is the mirror reflectance: stock metal's is ~0.23 (linear,
+wide) tilt 0.04 and read flat, and roughness 0.28 reads as polished chrome under the sun. The older flap bake
+sets GAME_PBR for the PBR pass and scales the RELIEF inputs for the normal pass. V3 steel instead
+keeps the authored sheen and narrow seam slopes. With metallic 1 the base colour is the mirror reflectance: stock metal's is ~0.23 (linear,
 median), true steel's ~0.6, and at 0.6 the hull reads as chrome in KSA's lighting; the diffuse pass
 scales it by GAME_BASE_SCALE. The material in the .blend (and Cycles renders) keep their own values.
 """
@@ -260,6 +260,9 @@ def bake(sets=STEEL_SETS, samples=8):
                 with GameHeights():
                     ao = _greeble_ao(obj, size, occluders)
             try:
+                # The V3 barrel finish has narrow welds. Preserve the authored slopes
+                # and sheen instead of amplifying them like the older flap material.
+                v3 = set_name in ("Body", "Nose", "BoosterTank", "BoosterBay")
                 for kind, cs, how, sock in (("Diffuse", 'sRGB', 'EMIT', g.outputs['Base Color']),
                                             ("PBR", 'Non-Color', 'EMIT', None),
                                             ("Normal", 'Non-Color', 'NORMAL', None)):
@@ -278,8 +281,8 @@ def bake(sets=STEEL_SETS, samples=8):
                         f.inputs[1].default_value = -(1.0 - GAME_BASE_SCALE); f.inputs[2].default_value = 1.0
                         nt.links.new(f.outputs[0], extra.inputs['Scale'])
                         sock = extra.outputs[0]
-                    with _Inputs(g, values=GAME_PBR if kind == "PBR" else None,
-                                 gains=RELIEF if kind == "Normal" else None):
+                    with _Inputs(g, values=GAME_PBR if kind == "PBR" and not v3 else None,
+                                 gains=RELIEF if kind == "Normal" and not v3 else None):
                         _bake(obj, mat, img, how, sock)
                     if extra is not None:
                         nt.nodes.remove(extra)
