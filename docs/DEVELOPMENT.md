@@ -275,6 +275,15 @@ off, stock lighting applies. The Cycles sphere above is only a material study.
 The game has no synthetic blue layer. Check the ground-facing side in daylight
 and the passage of coastlines and clouds across the steel in low orbit.
 
+For the followed Starship or booster, `ProbeBudget` limits the default single-face
+capture to 12 updates per second when the surroundings change slowly. KSA's
+`Idle` keeps the existing cube and skips both rendering and filtering until the
+next update. The face order stays intact. A metre of movement or 0.5% of altitude,
+whichever is larger, triggers an earlier capture. KSA still controls initialisation,
+target changes and manual multi-face updates. Moving vehicles or fast clouds can
+lag by about half a second at rest. Look for `Adaptive cubemap updates enabled`
+in the log to confirm the hook installed.
+
 ## Building from source
 
 Git holds only source: the .blend files, the scripts, the hand-written mod files and the craft. Everything

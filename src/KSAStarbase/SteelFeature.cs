@@ -29,6 +29,7 @@ internal static class SteelFeature
     public static void Unload()
     {
         Hooks.UnpatchAll(Id);
+        ProbeBudget.Reset();
         _handles = [];
         _cityOwnsMesh = false;
     }
@@ -68,6 +69,7 @@ internal static class SteelFeature
             _cityOwnsMesh = city != null;
             Hooks.Patch(compile, prefix: new HarmonyMethod(typeof(SteelFeature), nameof(BeforeCompile)));
             _handles = handles;
+            ProbeBudget.Install(Hooks);
             DefaultCategory.Log.Info($"[KSAStarship] Vessel cubemap steel enabled (EarthStream: {city != null}).");
         }
         catch (Exception ex) { Warn(ex.Message); }
