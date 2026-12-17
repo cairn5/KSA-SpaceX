@@ -889,32 +889,20 @@
        catch the booster under, and C on the back). Built as KSAero's fins are: span out along part -X
        from the root, turned about part X. It flies as this flat plate, 10 mm thick; the lattice is only its look.
 
-       The plate is faked larger than the fin, to the lattice's effective area: 14 m2 (was 3 x 2 m, 6 m2). That is the
-       sum over the lattice's webs and frame of each face's area times the square of its normal's tangential part,
-       13.9 m2, measured on the "KSA Grid Fin" mesh (2.81 m span x 3.8 m frame, 0.55 m deep, 0.48 m diamond cells): turning the
-       fin by d about its span gives each web an incidence d (n.t) and a force along n, d (n.t)^2 of it sideways, so
-       under KSA's local-inclination law, which presses every sheet as it presses this plate, the webs and a 14 m2 plate
-       make the same side force at any Mach. A plate of the fin's outline would be 10.2 m2; a wind-tunnel grid fin with
-       cells and chord in the same proportion (Hiroshima and Tatsumi, ICAS 2004, square cells) scales to 10-16 m2 of KSA
-       plate (Mach 0.5 to 2). docs/DEVELOPMENT.md has the working.
-
-       THE NUMBER is LengthZ (chord, m) = area / 3 m of span. Only the chord grows, and only upward: part +Z is down the
-       stack, so the plate's lower edge stays at Z = +1 (1 m under the hinge, where the 3 x 2 m plate's was) and its span
-       stays 0.25 m to 3.25 m out (the flapReachM the tower's arms clear), so what the arms, the pins and the ground can
-       touch is as before; the new area is all above, up to 3.67 m over the hinge, 0.25 m off the skin, clear of the
-       hot stage struts (4.6 m radius) below the ring. KSA has no aero-only collider: every collider is both what stock
-       aero meshes and what touches. LocationAsmb Z = 1 - LengthZ / 2 keeps the lower edge (the check in tools/Bundle says
-       if it does not). -->
+       The plate spans 3 m and has a 4.2 m chord (12.6 m2). Its lower edge sits 0.3 m below the hinge,
+       level with the catch pins at zero deflection. The top clears the hot stage ring. The old plate
+       extended below the pins and could strike a rail before the springs took the load.
+       Part +Z points down the stack, so LocationAsmb Z = 0.3 - LengthZ / 2. See docs/DEVELOPMENT.md. -->
   <SubPart Id="KSAStarship_Subpart_GridFin" Modify="Patch">
     <Components Modify="Extend">
       <Collider Key="BladeCollider">
         <Colliders>
           <Box Key="BladeBox">
-            <LocationAsmb X="-1.75" Y="0" Z="-1.3333" />
+            <LocationAsmb X="-1.75" Y="0" Z="-1.8" />
             <Collider2Asmb X="0" Y="0" Z="0" />
             <LengthX M="3" />
             <LengthY M="0.01" />
-            <LengthZ M="4.6667" />
+            <LengthZ M="4.2" />
           </Box>
         </Colliders>
       </Collider>

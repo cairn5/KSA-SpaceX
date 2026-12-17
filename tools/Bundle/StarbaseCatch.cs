@@ -41,7 +41,7 @@ static partial class StarbaseActuators
     // the plain nose and the payload bay nose, whose pins are the same two spheres in the same part frame.
     static readonly string[] ShipPinParts = [ShipPinPart, "KSAStarship_Prefab_NoseBayA"];
     const string ShipName = "Starship";
-    // Super Heavy: the pins are under the lateral grid fins' root arms, on the tank part (super_heavy.py); the fins reach
+    // Super Heavy: the pins are the lateral grid fins' bottom at zero deflection (the fins are the pins, 2026-12-12), on the tank part (super_heavy.py); the fins reach
     // BoosterFinReachM out from the hull (the DLL's flapReachM: lateral clearance from the arms). Tank frame: its centre,
     // 35 m to each end; below it the 4 m engine section, above it the 1.8 m hot stage ring.
     const string BoosterPinPart = "KSAStarship_Prefab_BoosterTankA";
@@ -308,8 +308,8 @@ static partial class StarbaseActuators
         sb.AppendLine().AppendLine("[[catchPoint]]");
         if (booster)
         {
-            sb.AppendLine($"# Super Heavy's catch pins (KSAStarbase.dll), from the two pin spheres on {part} in KSAStarshipAssets.xml, under");
-            sb.AppendLine("# the two lateral grid fins' root arms (part frame); the catch point is offsetBelowPinsM below their underside;");
+            sb.AppendLine($"# Super Heavy's catch pins (KSAStarbase.dll), from the two pin spheres on {part} in KSAStarshipAssets.xml, at");
+            sb.AppendLine("# the bottom of the two lateral grid fins at zero deflection, the fins being the pins (part frame); the catch point is offsetBelowPinsM below their underside;");
             sb.AppendLine("# the hull runs down to the engine section's foot and up to the hot stage ring's top; flapReachM is the fins' reach");
         }
         else
@@ -345,7 +345,7 @@ static partial class StarbaseActuators
         var sb = new StringBuilder();
         sb.AppendLine().AppendLine("[[fitting]]");
         sb.AppendLine(booster
-            ? "# Super Heavy's catch pins, under its two lateral grid fins: their underside on the axis, booster tank part frame; out along part Y"
+            ? "# Super Heavy's catch pins, the bottom of its two lateral grid fins at zero deflection: their underside on the axis, booster tank part frame; out along part Y"
             : $"# the ship's catch pins: their underside on the ship's axis, {(part == ShipPinPart ? "nose" : "payload bay nose")} part frame; they stand out along part Y");
         Kv(sb, "part", part);
         Kv(sb, "name", (booster ? BoosterName : ShipName) + " catch pins");

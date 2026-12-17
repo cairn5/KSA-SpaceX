@@ -10,6 +10,7 @@ name = "KSAStarship"
 # AfcCatchPoints.toml and AfcLandingSites.toml beside it (Bundle writes them too, with the towers file) tell
 # AdvancedFlightComputer, when it is installed, where the chopsticks catch a ship and where a waved-off ship lands.
 # KSAStarbaseLights.toml (by hand) sets the pad's corner floodlights; the DLL lights them after dark.
+# AfcLaunchClamps.toml (by hand) tells AFC the mount and the tower are launch clamps: never a stage, released on thrust.
 #
 # The launch site file and the DLL are ON here, and this file is the only switch: deploy it as it is, and
 # never hand-edit the deployed copy (the next copy of mod/ would undo the edit without a word).

@@ -255,8 +255,8 @@ offsetBelowPinsM = 3
 catchX = -0.0613
 
 [[catchPoint]]
-# Super Heavy's catch pins (KSAStarbase.dll), from the two pin spheres on KSAStarship_Prefab_BoosterTankA in KSAStarshipAssets.xml, under
-# the two lateral grid fins' root arms (part frame); the catch point is offsetBelowPinsM below their underside;
+# Super Heavy's catch pins (KSAStarbase.dll), from the two pin spheres on KSAStarship_Prefab_BoosterTankA in KSAStarshipAssets.xml, at
+# the bottom of the two lateral grid fins at zero deflection, the fins being the pins (part frame); the catch point is offsetBelowPinsM below their underside;
 # the hull runs down to the engine section's foot and up to the hot stage ring's top; flapReachM is the fins' reach
 part = "KSAStarship_Prefab_BoosterTankA"
 name = "Super Heavy"
@@ -268,13 +268,13 @@ upZ = 0
 pinLineX = 0
 pinLineY = 1
 pinLineZ = 0
-pinUndersideX = 30.5973
+pinUndersideX = 30.7723
 pinReachM = 4.9359
 pinSphereR = 0.15
 pinCentreZ = 0
 bodyRadiusM = 4.5
 offsetBelowPinsM = 3
-catchX = 27.5973
-hullBelowM = 66.5973
-hullAboveM = 9.2027
+catchX = 27.7723
+hullBelowM = 66.7723
+hullAboveM = 9.0277
 flapReachM = 3.25
