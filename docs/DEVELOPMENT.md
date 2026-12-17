@@ -24,14 +24,13 @@ rebuild over that.
 | Part | Size | What it is |
 |---|---|---|
 | Super Heavy Hot Stage Ring | 9 m × 1.8 m | vented ring, about 8 t; the decoupler the ship stands on (`_connectorTop`) |
-| Super Heavy Tank | 9 m × 70 m | 68 m methalox tank (true radius, about 3,400 t), 70 t of structure, a flight computer (control, battery, avionics) so it flies alone after staging; three grid fin hard points `_connectorGridFinA`-`C` (one symmetry group; A starboard and B port are the lateral pair, C on the back), placed where the fins sit in the .blend; the catch pins (two sphere colliders) under A and B's root arms, so the tower's arms catch the booster under its lateral fins (`-- starbase` declares them beside the ship's); 8 RCS roll ports under the hot stage ring (see RCS below) |
+| Super Heavy Tank | 9 m × 70 m | 68 m methalox tank (true radius, about 3,400 t), 70 t of structure, a flight computer (control, battery, avionics) so it flies alone after staging; three grid fin hard points `_connectorGridFinA`-`C` (one symmetry group; A starboard and B port are the lateral pair, C on the back), placed where the fins sit in the .blend; the catch pins (two sphere colliders) at the lower edges of A and B at zero deflection, so the tower's arms catch the booster under its lateral fins (`-- starbase` declares them beside the ship's); 8 RCS roll ports under the hot stage ring (see RCS below) |
 | Super Heavy Engines (33 Raptors) | 9 m × 4 m | aft skirt, 33 sea-level Raptors in one part: 3 centre + 10 inner gimbal (15° at 20°/s), 20 outer fixed (in the .blend the outer ring is an Array modifier on one engine; the export places each copy as its own engine); about 68 t; `_connectorBottom` at the skirt's foot is a decoupler, for the launch mount |
-| Super Heavy Grid Fin | 3.25 m span | KSAero all-moving fin, 3 t: flies as a flat plate collider (GameData) faked larger than the fin, 3 × 4.67 m, 14 m² (see below; was 3 × 2 m); the lattice (the "KSA Grid Fin" geometry nodes, `tools/blender/grid_fin.py`, Segments 20: about 61k triangles a fin) is only its look |
+| Super Heavy Grid Fin | 3.25 m span | KSAero all-moving fin, 3 t: uses a 3 m by 4.2 m plate collider (12.6 m²) for both aerodynamics and contact. The lattice (the "KSA Grid Fin" geometry nodes, `tools/blender/grid_fin.py`, Segments 20: about 61k triangles a fin) is only its look |
 
 **Grid fin aero area.** The fin flies as its box collider, a 10 mm plate on the fin's span axis (KSAero
-turns it about the span, part X, through the root), and stock aero meshes that box. It is faked larger than the lattice,
-to the lattice's effective area, **14 m²**, set by one number, the box's `LengthZ` (chord) in `KSAStarshipGameData.xml`:
-chord = area / 3 m of span.
+turns it about the span, part X, through the root), and stock aero meshes that box. The plate covers **12.6 m²**. Its 4.2 m chord leaves clearance for the hot stage ring
+and puts the lower edge level with the catch pins.
 - **The estimates**, from the fin as modelled (frame 3.8 m wide × 2.81 m out from a 0.45 m root arm, 0.55 m deep;
   0.48 m diamond cells, 14 mm blades, 47 mm frame; a 0.5 m bevel on each corner):
   - the outline (the face the air flows through): 10.2 m²;
@@ -47,24 +46,15 @@ chord = area / 3 m of span.
     16.4 m² at Mach 2 (by the tunnel fin's web area instead, 9.2 and 14.4 m²). Against a real planar fin of the same
     outline (about 2 /rad subsonic at its aspect ratio) the grid fin gives about 2.4 times the force subsonic and 1.6 at
     Mach 2; transonic, choked cells cut it (the tunnel fins' "bucket" near Mach 0.8 to 1.2), which KSA does not model.
-  - 14 m², the web sum, is the pick: it is the lattice's own geometry, it matches under KSA's law at every Mach, and it
-    sits between the tunnel figures in KSA terms.
-- **The shape.** Only the chord grows, and only upward: the plate's lower edge stays 1 m under the hinge and its span
-  0.25 to 3.25 m out, where the 3 × 2 m plate's were, so the contact shape below the hinge (the arms and the catch pins
-  under fins A and B) and the reach the tower's arms clear (`flapReachM` 3.25) are as before. The new area is above,
-  up to 3.67 m over the hinge, 0.26 m under the hot stage ring and 0.25 m off the skin (the ring's struts reach 4.6 m
-  radius). 3 × 4.67 m is near the fin's own outline (2.81 × 3.8 m) turned on its side. `tools/Bundle -- check`
-  seats the plate on the three hard points and says if the lower edge, root, tip or top move (and the `LocationAsmb`
-  Z, 1 − chord / 2, that keeps the lower edge).
-- **Why not aero only.** KSA has no aero-only collider: every collider is both what stock aero meshes
-  (`AeroMeshSource.Gather`) and what touches (the vehicle's collider compound), and KSAero's `<Fin>` has no option for a
-  separate aero shape. Keeping the contact shape would need a KSAero change (its `Gather` postfix swapping a grown box
-  into the aero shape set only); the plate grows where nothing touches instead.
-- **Meshed.** Stock drops about half a panel round a sheet's edges: KSAero.Tests' mesher (32 panels across, as KSAero
-  meshes a vehicle with surfaces) keeps about 7.8 m² of the 14 (56 %, the flaps keep 52-74 %) on a 9 m hull, against
-  3.4 m² of the 3 × 2 m plate.
-- **Below the pins.** The plate's lower edge (kept from the 3 × 2 m plate) is 0.5 m under the catch pins' underside, at
-  0.25 to 3.25 m out, so as the arms take the pins they may meet the plates of fins A and B too; not flown yet.
+- **Catch geometry.** The previous 14 m² plate projected 0.53 m below the pins and could hit the
+  rail before the springs took the load. The new plate extends from 0.3 m below the hinge to 3.9 m
+  above it, with an unchanged reach of 0.25 to 3.25 m from the skin. Its centre is at local Z = -1.8 m.
+  Bundle checks the lower edge and clearance on all three hard points.
+- **Surface parking.** With an engine lit, KSAero parks Super Heavy's grid fins at zero below
+  2 kPa dynamic pressure and folds Starship's flaps flat below 0.8 kPa. The engine condition leaves
+  the flaps available during the unpowered belly flop.
+- **Launch clamps.** `mod/AfcLaunchClamps.toml` identifies the mount and tower to AdvancedFlightComputer
+  so they stay on the pad and do not count as rocket stages.
 
 The tank and the skirt ("Booster engine bay") wear the ship's own steel: `tools/blender/booster_steel.py`
 gave each a copy of the body's material with a texture set of its own (`BoosterTank` 4096, with a frost

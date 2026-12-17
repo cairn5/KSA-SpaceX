@@ -40,7 +40,8 @@ ENGINES_X = SHIP_BASE - RING_H - TANK_L
 PIVOT_X = -1.0                                      # engine gimbal pivot below the cluster top; bells end at -4
 FIN_X = TANK_L / 2 - 3.9277                         # grid fin hard points, below the tank's top (as placed 2026-12-06)
 FIN_ANGLES = (90.0, 270.0, 0.0)                     # A starboard (+Z), B port (-Z): the pair the arms catch; C on +Y
-PIN_R, PIN_REACH = 0.15, 4.9359                     # catch pins as the ship's (same arms), under the lateral fins' root arms
+PIN_R, PIN_REACH = 0.15, 4.9359                     # catch pins as the ship's (same arms), at the lateral fins' bottom
+FIN_BOTTOM = 0.3                                    # the fin's bottom under its hinge (half its 0.6 m depth): the fins are the pins (2026-12-12)
 
 BOOSTER_SET, BOOSTER_SIZE = "Booster", 256
 BOOSTER_SRGB, BOOSTER_PBR = (168, 170, 174), (1.0, 0.45, 1.0)   # bare stainless, as stock metal (rough ~0.5)
@@ -277,8 +278,8 @@ for k, deg in enumerate(FIN_ANGLES):
     m = at(TANK_X + FIN_X) @ Matrix.Translation(n * R) @ rot
     hard_points.append(m)
     empty(f"_connectorGridFin{'ABC'[k]}", c, m @ Matrix.Diagonal((0.5, 0.5, 0.5, 1.0)), parent=root)
-for tag, sign in (("Port", -1.0), ("Starboard", 1.0)):              # under the root arm (0.35 deep) of fins B and A
-    pin = empty(f"_ColPrim_SphereCatchPin{tag}", c, at(TANK_X + FIN_X - 0.175 - PIN_R, 0.0, sign * (PIN_REACH - PIN_R))
+for tag, sign in (("Port", -1.0), ("Starboard", 1.0)):              # their underside at the bottom of fins B and A at zero deflection
+    pin = empty(f"_ColPrim_SphereCatchPin{tag}", c, at(TANK_X + FIN_X - FIN_BOTTOM + PIN_R, 0.0, sign * (PIN_REACH - PIN_R))
                 @ Matrix.Diagonal((2 * PIN_R, 2 * PIN_R, 2 * PIN_R, 1.0)), display='SPHERE', size=0.5, parent=root)
     pin.hide_render = True
 

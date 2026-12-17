@@ -1,0 +1,11 @@
+# The launch clamps of KSAStarbase, for AdvancedFlightComputer (AFC reads this file; KSAStarbase does not).
+# A clamp holds a craft on the pad and stays behind at lift-off, as KSP's do: AFC counts no clamp in any stage,
+# reroots a craft built on the mount onto its rocket, and releases the mount's decoupler only once the engines
+# carry the rocket's weight. Hand-written: one [[launchClamp]] per full part that stays on the pad.
+format = 1
+
+[[launchClamp]]
+part = "KSAStarbase_Prefab_MountA"
+
+[[launchClamp]]
+part = "KSAStarbase_Prefab_TowerA"
