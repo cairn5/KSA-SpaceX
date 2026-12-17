@@ -14,6 +14,7 @@ internal static class SteelFeature
     private const string Id = "ksastarship.steel";
     private static readonly Harmony Hooks = new(Id);
     private static int[] _handles = [];
+    private static bool _cityOwnsMesh;
 
     public static void Load()
     {
@@ -29,6 +30,7 @@ internal static class SteelFeature
     {
         Hooks.UnpatchAll(Id);
         _handles = [];
+        _cityOwnsMesh = false;
     }
 
     private static void Warn(string reason) =>
@@ -38,6 +40,11 @@ internal static class SteelFeature
     {
         try
         {
+            if (!GameSettings.Current.Graphics.VesselCubemapReflections)
+            {
+                Warn("Cubemap Reflections is off");
+                return;
+            }
             string[] names = ["Body", "Nose", "BoosterTank", "BoosterBay"];
             int[] handles = names.Select(name => ModLibrary.Get<TextureReference>($"KSAStarship_{name}_PBR"))
                 .Where(t => t.IsBound && !t.Stream && t.Mod?.Id == "KSAStarship" && t.BindlessHandle > 0)
@@ -58,10 +65,10 @@ internal static class SteelFeature
                 { Warn("unknown EarthStream version"); return; }
                 Hooks.Patch(build, prefix: new HarmonyMethod(typeof(SteelFeature), nameof(BeforeCity)));
             }
-            else
-                Hooks.Patch(compile, prefix: new HarmonyMethod(typeof(SteelFeature), nameof(BeforeCompile)));
+            _cityOwnsMesh = city != null;
+            Hooks.Patch(compile, prefix: new HarmonyMethod(typeof(SteelFeature), nameof(BeforeCompile)));
             _handles = handles;
-            DefaultCategory.Log.Info($"[KSAStarship] Orbital steel enabled (EarthStream: {city != null}).");
+            DefaultCategory.Log.Info($"[KSAStarship] Vessel cubemap steel enabled (EarthStream: {city != null}).");
         }
         catch (Exception ex) { Warn(ex.Message); }
     }
@@ -71,13 +78,17 @@ internal static class SteelFeature
 
     private static bool BeforeCompile(ShaderReference __instance, CompileOptions options, ref VkShaderModule? __result)
     {
-        if (__instance.Id is not ("PrePassIndirectFrag" or "MeshIndirectFrag") || __instance.Mod?.Id != "Core")
-            return true;
+        // The forward mesh path already uses the capture. EarthStream owns only
+        // the mesh shaders, so the deferred lighting hook always runs here.
+        bool lighting = __instance.Id == "PbrMaterialFrag";
+        if (!lighting && (_cityOwnsMesh || __instance.Id != "PrePassIndirectFrag")) return true;
+        if (__instance.Mod?.Id != "Core") return true;
         try
         {
             string path = Path.GetFullPath(__instance.ModPath);
-            string? source = SteelReflection.Insert(File.ReadAllText(path), _handles);
-            if (source == null) { Warn("mesh shader changed"); return true; }
+            string stock = File.ReadAllText(path);
+            string? source = lighting ? SteelReflection.Lighting(stock) : SteelReflection.Insert(stock, _handles);
+            if (source == null) { Warn($"shader changed: {__instance.Id}"); return true; }
             __result = ShaderModuleUtils.FromString(KSA.Program.GetRenderer()!.Device, Encoding.UTF8.GetBytes(source),
                 VkShaderStageFlags.FragmentBit, options, Encoding.UTF8.GetBytes(path + "\0"));
             return __result == null;

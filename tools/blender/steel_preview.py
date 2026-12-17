@@ -40,8 +40,8 @@ def studio(world, root):
 
 
 def orbit(world):
-    # A scaled matte sphere matching the GLSL planet's angular size and albedo.
-    # Cycles traces the rays here. Only the game draws the analytic atmospheric rim.
+    # A scaled matte sphere for a repeatable low-orbit material study.
+    # Cycles traces the rays here. KSA samples its own scene capture.
     world.node_tree.nodes['Background'].inputs[1].default_value = 0
     bpy.ops.mesh.primitive_uv_sphere_add(segments=192, ring_count=96, radius=6371, location=(0, 3450, -5810))
     earth = bpy.context.object

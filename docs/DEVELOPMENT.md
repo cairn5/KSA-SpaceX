@@ -262,13 +262,18 @@ Each command writes two PNGs under `artifacts/`. The orbital study uses Cycles a
 sunlit blue sphere. Check for pale dots against black space and loss of ring definition
 in the reflection. The studio view shows whether the brown spots survive texture filtering.
 
-With StarMap, `SteelFeature` resolves the four non-streaming PBR handles after texture
-binding. `SteelReflection` adds a soft, sunlit Earth disc and rim to these materials in
-both mesh passes. Its inputs are the nearby planet's radius and position, the sun,
-view, normal, roughness and metallic fraction. It uses an Earth-sized atmosphere check
-and fades in with the game's atmospheric falloff. It does not sample terrain or clouds.
-When EarthStream owns part shader compilation, the hook feeds its building splice
-the modified shader source. With the DLL disabled the baked materials use stock lighting.
+Enable **Cubemap Reflections (Experimental)** in KSA graphics settings and restart.
+With StarMap, `SteelFeature` resolves four non-streaming PBR handles after texture
+binding. The mesh pre-pass carries the followed vessel's probe flag through the PBR
+target's spare alpha value 254 on ordinary steel pixels. The deferred lighting pass
+then uses KSA's filtered scene capture in place of its standard sky reflection.
+Forward rendering already supports the probe. EarthStream's building shader hook
+receives the same mesh change when present.
+
+KSA excludes the followed vessel from its capture. With no capture or the option
+off, stock lighting applies. The Cycles sphere above is only a material study.
+The game has no synthetic blue layer. Check the ground-facing side in daylight
+and the passage of coastlines and clouds across the steel in low orbit.
 
 ## Building from source
 
