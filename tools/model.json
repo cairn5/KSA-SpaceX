@@ -1,0 +1,11 @@
+{
+    "tag":  "model-20261218",
+    "asset":  "KSA-SpaceX-model-20261218.zip",
+    "sha256":  "f596ab310f4ad5ad9586d8630b3c0a0c2cfedb1b7a67012f373abff5e6a58ea7",
+    "commit":  "f5dd7f71a95542f9101b057d1c029847066e55dd",
+    "sources":  {
+                    "model":  "2908fdb800350debd5930e708cfbae3141fae1ad",
+                    "tools/blender":  "1866164e8a0ebd1b204cfd5d0687dd5bd5aa5eb8",
+                    "tools/Bundle":  "930b02abd01fd6b14946562c93c6b4913dce1570"
+                }
+}

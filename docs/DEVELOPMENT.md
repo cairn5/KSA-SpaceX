@@ -295,13 +295,24 @@ From a fresh clone, with the game and Blender installed:
 
 **CI** (`.github/workflows/ci.yml`) builds KSAStarbase.dll and tools/Bundle against KSA reference
 assemblies from the private `ksarefs` B2 bucket (for `TestedGameVersion` in `src/KSAStarbase/Mod.cs`; secrets
-`KSAREFS_ID` and `KSAREFS_KEY`), runs KSAStarbase.Tests and compiles the Python. The reference assemblies
-cannot run, so the converter, `-- check` and `-- merge` run only on a machine with the game.
+`KSAREFS_ID` and `KSAREFS_KEY`), runs KSAStarbase.Tests, compiles the Python, and packs the mod release zip
+(a run artifact). The reference assemblies cannot run, so the converter, `-- check` and `-- merge` run only on a
+machine with the game. Their output, with the baked textures, comes from a pinned pre-release:
 
-**Releases** are built on that machine: `./tools/release.ps1 -Version 0.1.0` builds HEAD in a clean worktree
-(with this checkout's baked textures), runs the checks, packs `artifacts/release/KSA-SpaceX-0.1.0.zip` (one
-`KSAStarship/` folder: the built `mod/` and `LICENSE`), tags `v0.1.0`, pushes the tag and creates a draft
-GitHub release with the zip. `-NoPublish` stops after the zip. No game is launched and nothing is deployed.
+- **After changing a .blend, the Blender scripts, tools/Bundle or a texture bake**, run `./tools/publish_model.ps1`
+  on that machine. It bundles HEAD in a clean worktree (with this checkout's `model/textures`), runs the checks, and
+  uploads what Bundle writes into `mod/` (`Meshes/`, `Textures/`, `*Assets.xml`, `KSAStarshipRcsWiring.xml`) as a
+  pre-release tagged `model-<date>`. It writes `tools/model.json`: commit that with the change. CI refuses to pack
+  when `model/`, `tools/blender/` or `tools/Bundle/` differ from what the pin was built from. Texture bakes are not
+  in git, so after a rebake alone nothing reminds you: run it then too.
+- **Nightly** (`nightly.yml`) publishes CI's zip as a pre-release `v<next patch>-nightly.<date>` once a day when
+  `main` has moved. **Promote** (`promote.yml`, by hand) turns a nightly into a draft release with the same bytes.
+  Publishing the draft is the release.
+
+`model-*` tags don't start with `v`, and the Borea listing has `tag_prefix = "v"`, so they are never taken for a
+version of the mod.
+
+`./tools/release.ps1 -Version 0.1.0` still builds and drafts a release entirely on this machine, as before.
 
 ## Layout
 

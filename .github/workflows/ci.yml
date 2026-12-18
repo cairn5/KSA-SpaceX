@@ -1,9 +1,10 @@
 name: CI
 
-# Builds KSAStarbase.dll and tools/Bundle against KSA reference assemblies and runs the offline checks.
-# The reference assemblies have no method bodies, so nothing here can run game code: Bundle (KSA's part
-# converter), `-- check` and `-- merge` need the real game and run on the user's machine
-# (tools/release.ps1 runs them for a release).
+# Builds KSAStarbase.dll and tools/Bundle against KSA reference assemblies, runs the offline checks, and packs the
+# mod release zip. The reference assemblies have no method bodies, so nothing here can run game code: Bundle (Blender
+# and KSA's part converter), `-- check` and `-- merge` need the real game and run on a PC with it
+# (tools/publish_model.ps1). Their output (meshes, textures, asset XML) comes from the pre-release that
+# tools/model.json pins. nightly.yml runs these same jobs and publishes the zip.
 
 on:
   pull_request:
@@ -11,6 +12,7 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -59,6 +61,25 @@ jobs:
         env:
           KSASTARBASE_NO_GAME: "1"
         run: dotnet run --project src/KSAStarbase.Tests -c Release "-p:KsaDir=${{ runner.temp }}/ksa-refs"
+
+      # Refuses when the .blend files, the Blender scripts or tools/Bundle changed after the pinned build.
+      - name: Fetch the model build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./build/ci/fetch-model.ps1
+
+      - name: Pack the mod
+        shell: pwsh
+        run: ./build/ci/pack-mod.ps1 -Zip dist/KSAStarship.zip
+
+      - name: Upload mod package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: KSAStarship
+          path: dist/KSAStarship.zip
+          if-no-files-found: error
+          retention-days: 7
 
   python:
     name: python syntax
