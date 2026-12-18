@@ -158,14 +158,6 @@ RECIPES = {
     "water_lines": R(col=(140, 142, 140), rough=0.6, mottle=0.06, streaks=0.2, dust=0.2),
     "apron": R(col=(170, 160, 145), rough=0.9, mottle=0.12, mottle_scale=4.0, grain=0.06, joints=(6.0, 0.03),
                soot=0.9, soot_mode="radial", soot_a=8.0, soot_b=25.0, relief=0.002),
-    # the concrete base (base.py): light broom-finished slab, 5 m expansion joints (sawn, dark-filled), each
-    # panel a touch lighter or darker, water and rubber stains, a few oil spots; the joints line up across
-    # tiles (tile centres sit on the 5 m grid, base.py)
-    "pad_concrete": R(col=(182, 178, 168), rough=0.88, mottle=0.08, mottle_scale=6.0, grain=0.05,
-                      joints=(5.0, 0.025), panel_var=0.05, stains=0.3, stain_scale=5.0, spots=0.5,
-                      rough_var=0.06, relief=0.0015),
-    "pad_edge": R(col=(170, 166, 156), rough=0.9, mottle=0.1, mottle_scale=3.0, grain=0.06, grime=0.0,
-                  streaks=0.25, streak_col=(110, 100, 85), stains=0.2, relief=0.002),
 }
 
 DEFAULTS = {
@@ -197,9 +189,6 @@ OVERRIDES = {
     ("MountDeluge", "steel_dark"): "rusty_rim",
     ("MountDeluge", "steel_grey"): "water_lines",
     ("MountDeluge", "concrete"): "apron",
-    ("BaseTileA", "concrete"): "pad_concrete",
-    ("BaseTileB", "concrete"): "pad_concrete",
-    ("BaseEdge", "concrete"): "pad_edge",
 }
 
 

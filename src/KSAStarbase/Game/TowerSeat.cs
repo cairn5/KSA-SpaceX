@@ -20,7 +20,7 @@ internal readonly record struct SeatAnchor(Part Part, TowerVec3 Axis, string Pad
 /// own (a tower launched on its own, the older layout) (<see cref="SeatMath.PickAnchor"/>). It is one
 /// Vehicle.TeleportToLocation, whose latitude and longitude are the pad's, shifted by the axis-to-centre-of-mass
 /// offset (<see cref="SeatMath.TryTeleportTarget"/>). The height comes from the craft's collider box, which the
-/// teleport reads, and the pad's height (the concrete base's top) applies there as at a launch. It runs only from the
+/// teleport reads, and the pad's height (0: the site stands on the ground) applies there as at a launch. It runs only from the
 /// button, and only while the craft stands still on the ground near the pad with no other craft at the pad, so it
 /// never teleports into another craft. A craft of site parts and a stack (a stack on the mount) may be seated: the
 /// stack goes with it. A tower in a craft with no site part may not. Requests are carried out in the tower tick, on

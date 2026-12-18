@@ -417,8 +417,8 @@ static partial class StarbaseActuators
         string id = d.GetProperty("id").GetString()!;
         StringBuilder f = files.Sites;
         f.AppendLine().AppendLine("[[site]]");
-        f.AppendLine($"# the wave-off apron: on the base slab at \"{landmark}\", {Num(at[0])} m east and {Num(at[1])} m north of the mount's");
-        f.AppendLine("# axis (the landmark); the slab top is 0.3 m above the terrain AFC queries. An AFC that reads the catch's waveOffM");
+        f.AppendLine($"# the wave-off apron: on the ground at \"{landmark}\", {Num(at[0])} m east and {Num(at[1])} m north of the mount's");
+        f.AppendLine("# axis (the landmark), at the terrain height AFC queries (there is no slab). An AFC that reads the catch's waveOffM");
         f.AppendLine("# lands a waved-off ship that far from the catch axis as the tower stands (AfcCatchPoints.toml), not here; this");
         f.AppendLine("# site stays for the LAND AT list and for older AFCs (the catch's divertSite)");
         Kv(f, "id", id);

@@ -37,7 +37,6 @@ SETS = {
     "TowerRoof": 1024, "TowerRails": 1024, "TowerGround": 1024, "TowerPipes": 1024, "Bqd": 1024,
     "MountDeluge": 1024,
     "QdArmMount": 512, "MountLeg": 512,
-    "BaseTileA": 2048, "BaseTileB": 2048, "BaseEdge": 1024,
 }
 VERSION = 1                 # bump when the algorithm changes (it is part of the hash)
 GUTTER = 4                  # px between charts at the Diffuse size
